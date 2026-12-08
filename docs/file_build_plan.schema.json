@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iamahsanmehmood/saie/blob/main/docs/file_build_plan.schema.json",
+  "title": "SAIE file_build Geometry Plan",
+  "description": "Declarative geometry plan written to a native SketchUp (.skp) file via OpenSKP. Describes explicit geometry (materials, tags, reusable definitions, placed instances with transforms, faces with optional holes, scenes, and attributes) without automatic framing or domain-specific generation rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "units": {
+      "type": "string",
+      "enum": ["mm", "m", "in"],
+      "default": "mm",
+      "description": "Coordinate unit for all points, translations, and camera positions in the plan. Converted internally to SketchUp inches."
+    },
+    "format": {
+      "type": "string",
+      "enum": ["vff", "classic"],
+      "default": "vff",
+      "description": "Target SketchUp container format: 'vff' (SketchUp 2021+, default) or 'classic' (SketchUp 2017)."
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributeDictionaries",
+      "description": "Optional model-level attribute dictionaries ({dict_name: {key: value}})."
+    },
+    "materials": {
+      "type": "array",
+      "description": "Named materials with RGB/RGBA color and optional opacity.",
+      "items": {
+        "$ref": "#/$defs/material"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "description": "Named SketchUp tags (layers). Entries may be plain tag name strings or objects with optional color, hidden flag, and attributes.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/tag"
+          }
+        ]
+      }
+    },
+    "definitions": {
+      "type": "array",
+      "description": "Reusable component or group definitions. Definitions may nest other definitions acyclically in any order.",
+      "items": {
+        "$ref": "#/$defs/definition"
+      }
+    },
+    "faces": {
+      "type": "array",
+      "description": "Optional root-level loose faces.",
+      "items": {
+        "$ref": "#/$defs/face"
+      }
+    },
+    "instances": {
+      "type": "array",
+      "description": "Root-level placed component or group instances.",
+      "items": {
+        "$ref": "#/$defs/instance"
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "description": "Optional saved camera scenes (pages).",
+      "items": {
+        "$ref": "#/$defs/scene"
+      }
+    }
+  },
+  "$defs": {
+    "point3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "3D finite point [x, y, z] in the plan's declared units."
+    },
+    "ring": {
+      "type": "array",
+      "minItems": 3,
+      "items": { "$ref": "#/$defs/point3" },
+      "description": "Ordered planar polygon ring of at least 3 finite 3D points."
+    },
+    "rgbOrRgba": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "minItems": 3,
+          "maxItems": 4
+        },
+        {
+          "type": "string",
+          "pattern": "^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        }
+      ],
+      "description": "RGB/RGBA channel list (0-255) or hex string ('RRGGBB' / '#RRGGBB' / '#RRGGBBAA')."
+    },
+    "attributeDictionaries": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": ["string", "number", "boolean", "null"]
+        }
+      },
+      "description": "Map of attribute dictionary name -> {key: scalar value}."
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "color"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/rgbOrRgba" },
+        "opacity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/rgbOrRgba" },
+        "hidden": { "type": "boolean", "default": false },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points"],
+      "properties": {
+        "points": { "$ref": "#/$defs/ring" },
+        "holes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ring" },
+          "description": "Optional coplanar inner cutout loops, each with at least 3 points."
+        },
+        "material": { "type": "string", "minLength": 1 },
+        "back_material": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "hidden": { "type": "boolean", "default": false },
+        "soft_edges": { "type": "boolean", "default": false },
+        "smooth_edges": { "type": "boolean", "default": false },
+        "hidden_edges": { "type": "boolean", "default": false },
+        "auto_triangulate": { "type": "boolean", "default": false },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "rotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["axis", "angle_deg"],
+      "properties": {
+        "axis": { "$ref": "#/$defs/point3" },
+        "angle_deg": { "type": "number" }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition"],
+      "properties": {
+        "definition": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "translation": { "$ref": "#/$defs/point3" },
+        "matrix3x3": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 9,
+              "maxItems": 9
+            },
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/point3" },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ],
+          "description": "Row-major 3x3 linear transform (9 flat numbers or 3x3 rows). Mutually exclusive with rotation/scale."
+        },
+        "rotation": {
+          "$ref": "#/$defs/rotation",
+          "description": "Axis-angle rotation in degrees. Mutually exclusive with matrix3x3."
+        },
+        "scale": {
+          "oneOf": [
+            { "type": "number" },
+            { "$ref": "#/$defs/point3" }
+          ],
+          "description": "Non-zero uniform scale or [sx, sy, sz] axis scale. Mutually exclusive with matrix3x3."
+        },
+        "material": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "hidden": { "type": "boolean", "default": false },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "is_group": { "type": "boolean", "default": false },
+        "always_faces_camera": { "type": "boolean", "default": false },
+        "shadows_face_sun": { "type": "boolean", "default": false },
+        "faces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/face" }
+        },
+        "instances": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/instance" }
+        },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "eye", "target"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "eye": { "$ref": "#/$defs/point3" },
+        "target": { "$ref": "#/$defs/point3" },
+        "up": { "$ref": "#/$defs/point3" },
+        "perspective": { "type": "boolean", "default": true },
+        "fov": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180 },
+        "ortho_height": { "type": "number", "exclusiveMinimum": 0 },
+        "hidden_tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

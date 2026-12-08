@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Declarative Offline `.skp` Builder (`file_build`)
+- **New offline MCP tool `file_build(plan, out_path, overwrite=False)` (bringing server total to 77 tools, 9 offline `file_*` tools)** and CLI subcommand **`saie file build <plan.json> <out_path> [--overwrite] [--json]`**:
+  - Writes a new `.skp` file (VFF 2025 default or classic v17) directly from a declarative JSON geometry plan using OpenSKP's public writer (`openskp.create_vff()` / `openskp.create()`): reusable definitions (topologically sorted so acyclic nesting works in any declaration order), placed instances with transforms (`translation` plus `matrix3x3` or `rotation`/`scale`), faces with optional holes, materials (RGB/RGBA or hex + optional `opacity`), tags, scenes, and attribute dictionaries.
+  - Strict fail-fast plan validation (`validate_build_plan`) before touching disk: rejects unknown keys everywhere, faces or holes with fewer than 3 points, non-finite numbers (`NaN`/`Infinity`), booleans in numeric fields, out-of-range colors/opacity, unknown material/tag/definition references, empty definitions or empty root models, singular matrices, zero rotation axis/scale, conflicting transform keys, and cyclic definition chains.
+  - Overwrite safety: refuses to overwrite an existing `out_path` unless `overwrite=True` (`--overwrite`), validates `.skp` extension and non-directory target, and writes atomically via a sibling temp file.
+  - Purely declarative geometry writer — describes explicit geometry only and never auto-frames walls/panels or embeds vendor framing rules.
+- **Published JSON Schema & guide**: Added [docs/file_build_plan.schema.json](docs/file_build_plan.schema.json) (Draft 2020-12) and [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md).
+- **1,000-member LGS-style wall proof & unit tests**: Extended `tests/unit/test_file_mode.py` with a single-call 1,000-member LGS-style stud wall build (`3` tracks + `250` studs + `747` noggins = `1,000` placed instances, `6,000` faces, `1,000` manifold solids) read back via OpenSKP (`file_info`, `file_quantities`, `openskp.SkpFile`) verifying exact counts, bounds (`149,440 × 90 × 2,520 mm`), and analytical volume, plus feature, validation, overwrite-guard, CLI, and offline MCP stdio tests.
+
 ### Changed — File Export Coverage & Safety (`file_export`)
 - **All 9 OpenSKP 1.8.0 exporters exposed (`glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, `dxf`)**: Added `ply` (ASCII and `--binary-ply` / `binary_ply=True`) and `json` (`openskp.export.json_export`) to `core/file_mode.py`, the `file_export` MCP tool (server total remains 76 tools), and `saie file export`.
 - **Overwrite protection & `out_path` support**: `file_export` now accepts `out_path` (alongside backward-compatible `output_path`), strictly refuses to overwrite the input `.skp` file, and returns `supported_formats` when an unknown format is requested.

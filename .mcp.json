@@ -2,7 +2,7 @@
   "$schema": "https://modelcontextprotocol.io/schema/server-manifest/v1.json",
   "name": "saie",
   "displayName": "SAIE — SketchUp Automation & Intelligence Engine",
-  "description": "AI-powered architectural modeling for SketchUp 2025 (SketchUp 2026 not yet tested) plus offline .skp file mode via OpenSKP (no SketchUp needed). Build walls, cut openings, place components, inspect/quantify/compare/scrub/export .skp files on disk, run clash detection, and generate walkthroughs via 76 MCP tools. Includes a browser-friendly HTTP MJPEG live view.",
+  "description": "AI-powered architectural modeling for SketchUp 2025 (SketchUp 2026 not yet tested) plus offline .skp file mode via OpenSKP (no SketchUp needed). Build walls, cut openings, place components, inspect/build/quantify/compare/scrub/export .skp files on disk, run clash detection, and generate walkthroughs via 77 MCP tools. Includes a browser-friendly HTTP MJPEG live view.",
   "version": "1.0.0",
   "homepage": "https://github.com/iamahsanmehmood/saie",
   "license": "MIT",

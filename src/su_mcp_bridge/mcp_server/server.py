@@ -58,7 +58,7 @@ log = get_logger(__name__)
 mcp = MCPServer(
     "SAIE — SketchUp Automation & Intelligence Engine",
     instructions=(
-        "Control SketchUp 2025 for architectural modeling or inspect and export "
+        "Control SketchUp 2025 for architectural modeling or inspect, build, and export "
         ".skp files directly on disk using file_* tools with no SketchUp running. "
         "Before calling tools, read the relevant domain skill via MCP prompts or "
         "MCP resources (see AGENTS.md at the repo root for when to read each): "
@@ -1868,6 +1868,40 @@ def file_scrub(
         remove=remove,
         keep=keep,
     )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_build(
+    plan: dict[str, Any],
+    out_path: str,
+    overwrite: bool = False,
+) -> str:
+    """Write a new .skp file from a declarative JSON geometry plan without SketchUp.
+
+    Uses OpenSKP's writer to build definitions, placed instances with transforms,
+    faces (with optional holes), materials with colours/opacity, tags, scenes,
+    and attribute dictionaries in a single call. The plan describes explicit
+    geometry only (no automatic framing or layout generation).
+
+    Validates the full plan before touching disk (rejects unknown keys, faces or
+    holes with fewer than 3 points, non-finite numbers, unknown references,
+    singular transforms, and cyclic definitions). Never overwrites an existing
+    file unless ``overwrite=True``.
+
+    See ``docs/FILE_BUILD_SCHEMA.md`` and ``docs/file_build_plan.schema.json``
+    for the full JSON plan schema.
+
+    Args:
+        plan: Declarative JSON geometry plan dictionary (``units``, ``format``,
+            ``materials``, ``tags``, ``definitions``, ``faces``, ``instances``,
+            ``scenes``, ``attributes``).
+        out_path: Destination ``.skp`` file path.
+        overwrite: If True, allow replacing an existing ``out_path`` (default False).
+    """
+    from su_mcp_bridge.core.file_mode import file_build as _file_build
+
+    result = _file_build(plan=plan, out_path=out_path, overwrite=overwrite)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
