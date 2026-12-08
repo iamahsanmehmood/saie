@@ -93,7 +93,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Writing a new `.skp` directly from explicit geometry in one call** (`file_build`: validates a declarative JSON plan of definitions, instances with transforms, faces with holes, materials, tags, and scenes—see `docs/FILE_BUILD_SCHEMA.md`—and writes a `.skp` file via OpenSKP without overwriting unless `overwrite=True`; open the resulting file in SketchUp with `open_file` if live editing or rendering is needed).
 
 ### Use Live SketchUp Mode (bridge-backed tools) when:
-- **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`).
+- **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `cut_openings`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`, `undo`).
 - **Controlling the camera, selection, or isolation** (`orbit_view`, `zoom_extents`, `set_camera`, `select_entity`, `isolate_entity`, `show_all`).
 - **Seeing the model visually** (`view_snapshot` for inline AI inspection, `capture_view`, `capture_canonical`, `capture_hq_render`, `start_live_view`, `generate_walkthrough`).
 - **Reading/writing live BIM attributes or running AABB clash detection** (`set_entity_attribute`, `set_entity_attributes_bulk`, `find_entities_by_attribute`, `detect_clashes`).
@@ -118,7 +118,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 3. **Build in named, ordered steps** (prefer `batch_operations` for related groups of ops when clean):
    - Ground slab (`create_slab`)
    - Exterior walls first, then interior partitions (`create_wall`)
-   - Openings (`cut_opening` — note known caveat: multiple sequential boolean cuts on a single wall can fail in SketchUp; verify after each cut or group walls cleanly)
+   - Openings (`cut_opening` for one opening, or `cut_openings` to cut multiple openings on the same wall in a single boolean subtract via `ops.opening.batch_cut`; pass `generate_frame="door"` or `"window"` to build aligned frames in the wall's local coordinate transform)
    - Door/window components (`place_component`)
    - Roof (`create_roof` with `base_z_mm` set to wall head height)
    - Tags/layers (`upsert_layer`, `assign_layer`), materials (`upsert_material`, `assign_material`), and BIM attributes (`set_entity_attributes_bulk`)

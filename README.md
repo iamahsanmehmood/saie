@@ -23,8 +23,8 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **77** MCP tools over stdio (or SSE / streamable HTTP), including 9 offline `.skp` file-mode tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
-- A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 66 JSON-RPC methods.
+- A **Python MCP server** (`saie-mcp`) — registers **79** MCP tools over stdio (or SSE / streamable HTTP), including 9 offline `.skp` file-mode tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 67 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
 - A **central config file** (`saie.toml`) — shared schema loaded by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
@@ -266,15 +266,15 @@ Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (77)
+## MCP Tools (79)
 
-The MCP server registers **77** tools:
+The MCP server registers **79** tools:
 
 **Scene queries**
 `ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model` `verify_saved`
 
 **Geometry**
-`create_wall` `modify_wall` `delete_wall` `cut_opening` `modify_opening` `delete_opening` `create_slab` `create_roof` `delete_roof` `create_primitive` `place_component` `delete_component` `create_dimension` `delete_entity`
+`create_wall` `modify_wall` `delete_wall` `cut_opening` `cut_openings` `modify_opening` `delete_opening` `create_slab` `create_roof` `delete_roof` `create_primitive` `place_component` `delete_component` `create_dimension` `delete_entity`
 
 **Materials & layers**
 `upsert_material` `assign_material` `upsert_layer` `assign_layer`
@@ -292,7 +292,7 @@ The MCP server registers **77** tools:
 `generate_report` `detect_clashes` `parse_dxf_plan`
 
 **Lifecycle & projects**
-`new_file` `open_file` `save_file` `save_as` `clear_model` `create_project` `set_active_project` `list_all_projects`
+`new_file` `open_file` `save_file` `save_as` `clear_model` `undo` `create_project` `set_active_project` `list_all_projects`
 
 **Animation**
 `generate_walkthrough`
@@ -344,11 +344,11 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [AGENTS.md](AGENTS.md) | Agent skill index: when to read `sketchup-modelling`, `reading-drawings`, `construction-basics`, `lgs-framing`, and `takeoff-and-quantities` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 77 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 79 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
 | [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 23 `saie` / `sb` subcommands |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 66 JSON-RPC handlers |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 67 JSON-RPC handlers |
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Raw JSON-RPC 2.0 method catalog |
 | [PROJECT_SYSTEM.md](docs/PROJECT_SYSTEM.md) | Per-project folder layout and Python API |
 | [action_schema.md](docs/action_schema.md) | Declarative action wire contract |

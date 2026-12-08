@@ -22,7 +22,7 @@ saie ping
 ```
 
 ### `saie status`
-Show bridge status, plugin version, protocol version (`v1.0`), registered method count (66), and scene summary.
+Show bridge status, plugin version, protocol version (`v1.0`), registered method count (67), and scene summary.
 ```bash
 saie status
 ```
@@ -117,7 +117,7 @@ Delete all entities and reset the `ai_id` cache (`ops.clear_model`). *(See [docs
 Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).
 
 ### `saie undo`
-Attempts to trigger SketchUp undo. *(Known issue: `cmd_undo` currently sends RPC method `"eval"`, which is not registered in `main.rb` — see [docs/LIMITATIONS.md](LIMITATIONS.md).)*
+Undo the last operation in SketchUp via the declarative `ops.undo` JSON-RPC handler (`Sketchup.undo`).
 
 ---
 

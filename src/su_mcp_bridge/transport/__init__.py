@@ -5,6 +5,7 @@ from .ws_client import (
     BridgeError,
     BridgeTimeout,
     SketchUpWSClient,
+    resolve_bridge_port,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "BridgeError",
     "BridgeTimeout",
     "BridgeConnectionError",
+    "resolve_bridge_port",
 ]

@@ -6,7 +6,7 @@ displayName: "SAIE — SketchUp Automation & Intelligence Engine"
 description: >
   AI-powered architectural modeling for SketchUp 2025 (SketchUp 2026 not yet tested)
   and offline .skp file inspection, building, quantity takeoff, diffing, scrubbing,
-  provenance, and export via OpenSKP over the Model Context Protocol. Exposes 77 MCP tools
+  provenance, and export via OpenSKP over the Model Context Protocol. Exposes 79 MCP tools
   (including 9 offline file_* tools that need no SketchUp running) and includes a live
   HTTP MJPEG stream so humans can watch the viewport in real time.
 license: MIT

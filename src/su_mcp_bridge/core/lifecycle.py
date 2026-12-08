@@ -137,10 +137,14 @@ def start_sketchup(
 
 def _wait_for_bridge_connection(timeout: int = 30) -> bool:
     """Poll until the WebSocket bridge accepts connections."""
-    from su_mcp_bridge.transport.ws_client import BridgeConnectionError, SketchUpWSClient
+    from su_mcp_bridge.transport.ws_client import (
+        BridgeConnectionError,
+        SketchUpWSClient,
+        resolve_bridge_port,
+    )
 
     host = os.environ.get("SKETCHUP_HOST", "localhost")
-    port = int(os.environ.get("SKETCHUP_PORT", "9876"))
+    port = resolve_bridge_port()
 
     start = time.time()
     while time.time() - start < timeout:
@@ -159,10 +163,10 @@ def _wait_for_bridge_connection(timeout: int = 30) -> bool:
 
 def close_sketchup() -> dict:
     """Send close command to SketchUp via the bridge."""
-    from su_mcp_bridge.transport.ws_client import SketchUpWSClient
+    from su_mcp_bridge.transport.ws_client import SketchUpWSClient, resolve_bridge_port
 
     host = os.environ.get("SKETCHUP_HOST", "localhost")
-    port = int(os.environ.get("SKETCHUP_PORT", "9876"))
+    port = resolve_bridge_port()
 
     try:
         client = SketchUpWSClient(host=host, port=port, timeout=10)

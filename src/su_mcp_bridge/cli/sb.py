@@ -45,11 +45,10 @@ if _src not in sys.path:
 
 def _get_client():
     """Lazy-import and return a connected bridge client."""
-    from su_mcp_bridge.transport.ws_client import SketchUpWSClient
+    from su_mcp_bridge.transport.ws_client import SketchUpWSClient, resolve_bridge_port
 
     host = os.environ.get("SKETCHUP_HOST", "localhost")
-    port_env = os.environ.get("SKETCHUP_PORT")
-    port = int(port_env) if port_env else None
+    port = resolve_bridge_port()
     # Use a large timeout (600s) because cinematic walkthroughs or heavy renders can take minutes.
     client = SketchUpWSClient(host=host, port=port, timeout=600.0)
     client.connect()
@@ -810,17 +809,17 @@ def cmd_sketchup(args):
 
 
 def cmd_undo(_args):
-    """Trigger SketchUp undo."""
+    """Undo the last operation in SketchUp via ops.undo."""
     client = _get_client()
-    # SketchUp Undo via send_action
-    client.send_request("lifecycle.model_info")  # Verify connection first
-    # Use Sketchup.send_action via a simple eval
     try:
-        client.send_request("eval", {"code": "Sketchup.send_action('editUndo:')"})
-        print("Undo triggered")
-    except Exception:
-        print("Undo: sent (no confirmation available)")
-    client.disconnect()
+        result = client.send_request("ops.undo")
+    finally:
+        client.disconnect()
+    if isinstance(result, dict) and result.get("error"):
+        print(f"ERROR: {result['error']}", file=sys.stderr)
+        sys.exit(1)
+    status = result.get("status", "undone") if isinstance(result, dict) else "undone"
+    print(f"Undo: {status}")
 
 
 def cmd_house(args):

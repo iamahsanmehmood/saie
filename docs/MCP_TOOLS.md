@@ -1,6 +1,6 @@
 # MCP Tools Reference
 
-Complete reference for all **77** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **79** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
@@ -61,7 +61,7 @@ Returns `status` (`"verified"` or `"mismatch"`), `passed`, `checks_run`, `checks
 
 ---
 
-## Walls & Openings (6)
+## Walls & Openings (7)
 
 ### `create_wall(ai_id, centerline, thickness_mm=150, height_mm=2800, level="GF")`
 Create (or upsert if `ai_id` exists) a wall from a two-point centerline `[[x1, y1], [x2, y2]]` in mm. Calls `ops.wall.create`.
@@ -72,8 +72,11 @@ Modify an existing wall (erases and recreates). Caller must re-cut openings afte
 ### `delete_wall(ai_id)`
 Delete a wall by `ai_id`. Calls `ops.wall.delete`.
 
-### `cut_opening(ai_id, wall_id, offset_mm, width_mm, height_mm, sill_mm=0)`
-Cut a door or window opening in a wall via boolean subtraction (`sill_mm=0` for doors, e.g. `900` for windows). Calls `ops.opening.cut`. Note: see [docs/LIMITATIONS.md](LIMITATIONS.md) regarding multiple sequential boolean cuts on one wall.
+### `cut_opening(ai_id, wall_id, offset_mm, width_mm, height_mm, sill_mm=0, generate_frame=None)`
+Cut a door or window opening in a wall via boolean subtraction (`sill_mm=0` for doors, e.g. `900` for windows). Optional `generate_frame` (`"door"` or `"window"`) builds an aligned frame inside the wall's local coordinate transform. Calls `ops.opening.cut`. For multiple openings on the same wall, prefer `cut_openings` (see [docs/LIMITATIONS.md](LIMITATIONS.md)).
+
+### `cut_openings(wall_id, openings, tags=None)`
+Cut multiple door/window openings on one wall in a **single** boolean subtract via `ops.opening.batch_cut`, avoiding the progressive geometry corruption caused by sequential single-opening cuts on the same wall. Each entry in `openings` is a dict with `offset_mm`, `width_mm`, `height_mm`, optional `sill_mm` (default `0`), optional `ai_id`, and optional `generate_frame` (`"door"` or `"window"`). Optional `tags` applies tags to the resulting wall group.
 
 ### `modify_opening(ai_id, wall_id="", offset_mm=0, width_mm=0, height_mm=0, sill_mm=0)`
 Modify an existing opening by rebuilding its host wall and re-cutting openings. Non-zero values are forwarded. Calls `ops.opening.modify`.
@@ -234,7 +237,7 @@ Parse a local 2D `.dxf` file using `ezdxf` and return wall creation dicts (`LINE
 
 ---
 
-## Lifecycle & Project Management (8)
+## Lifecycle & Project Management (9)
 
 ### `new_file()`
 Create a new empty SketchUp model. Calls `lifecycle.new`.
@@ -250,6 +253,9 @@ Save the active model to a new `.skp` path. Calls `lifecycle.save_as`.
 
 ### `clear_model()`
 Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(Note: see [docs/LIMITATIONS.md](LIMITATIONS.md) regarding clearing very large models.)*
+
+### `undo()`
+Undo the last operation in SketchUp (`Sketchup.undo`) via the declarative `ops.undo` handler (never routes through raw Ruby / `eval`).
 
 ### `create_project(name, base_dir="")`
 Create a local project folder under `base_dir` (default `~/Documents/SU_MCP_Projects`) and set it active. Does not require SketchUp.

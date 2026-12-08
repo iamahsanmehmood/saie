@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed & Added — Limitations Fixes (`ops.undo`, Port Discovery & Batch/Framed Openings)
+- **Declarative `ops.undo` handler, `undo` MCP tool, and fixed `saie undo` CLI** (Ruby JSON-RPC methods `66 → 67`; MCP tools `77 → 79`):
+  - Added `Ops::Lifecycle.undo` (`Sketchup.undo`, same error shape as `save`/`save_as`/`save_copy`) in `ruby_plugin/su_mcp_bridge/ops/lifecycle.rb` and registered `"ops.undo"` in `ruby_plugin/su_mcp_bridge/main.rb`.
+  - Updated `saie undo` (`src/su_mcp_bridge/cli/sb.py`) to call `ops.undo` instead of the unregistered `"eval"` method, and added the `undo()` MCP tool in `src/su_mcp_bridge/mcp_server/server.py` (never routing through raw Ruby).
+- **Consistent port discovery across `saie-mcp`, `saie` CLI, and `SketchUpWSClient`**:
+  - Added `resolve_bridge_port()` in `src/su_mcp_bridge/transport/ws_client.py` enforcing exact precedence: explicit `port=` → `SKETCHUP_PORT` env var → `~/.su_mcp_port` (when present and valid TCP port `1..65535`) → fallback `9876`. Wired into `SketchUpWSClient.__init__`, `mcp_server/server.py`, `cli/sb.py`, and `core/lifecycle.py`.
+- **Opening frames & single-subtract multi-opening cuts**:
+  - Exposed optional `generate_frame` (`"door"` or `"window"`) on `cut_opening` (`ops.opening.cut`) with pre-bridge validation.
+  - Added `cut_openings(wall_id, openings, tags=None)` MCP tool routing multiple openings on one wall through `ops.opening.batch_cut` in a single boolean subtract (with input validation before touching the bridge).
+- **Unit tests & updated docs**: Added `tests/unit/test_limitations_fixes.py` (29 unit tests covering mocked-bridge JSON-RPC methods/params, CLI undo, every port discovery precedence/invalid-file case, and opening validation) and updated `docs/LIMITATIONS.md`, `docs/MCP_TOOLS.md`, `docs/PORTS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/CLI_REFERENCE.md`, `docs/MCP_CLIENTS.md`, `README.md`, `CONTRIBUTING.md`, `.mcp.json`, `smithery.yaml`, and `skills/sketchup-modelling/SKILL.md`. *(Live SketchUp 2025 testing of `ops.undo` and `ops.opening.batch_cut` is pending.)*
+
 ### Added — Declarative Offline `.skp` Builder (`file_build`)
 - **New offline MCP tool `file_build(plan, out_path, overwrite=False)` (bringing server total to 77 tools, 9 offline `file_*` tools)** and CLI subcommand **`saie file build <plan.json> <out_path> [--overwrite] [--json]`**:
   - Writes a new `.skp` file (VFF 2025 default or classic v17) directly from a declarative JSON geometry plan using OpenSKP's public writer (`openskp.create_vff()` / `openskp.create()`): reusable definitions (topologically sorted so acyclic nesting works in any declaration order), placed instances with transforms (`translation` plus `matrix3x3` or `rotation`/`scale`), faces with optional holes, materials (RGB/RGBA or hex + optional `opacity`), tags, scenes, and attribute dictionaries.
