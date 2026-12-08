@@ -100,6 +100,7 @@ saie/
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
 ├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics, lgs-framing, takeoff-and-quantities)
+├── evals/                       # Offline brief evaluations (lgs_wall_panel, single_room_house) + file_* checkers & reference plans
 ├── AGENTS.md                    # Agent skill index and operating rules
 ├── examples/                    # Runnable examples (mcp_client_demo.py)
 ├── scripts/                     # Plugin installers (PowerShell + bash)

@@ -89,6 +89,7 @@ include = [
     "src/",
     "ruby_plugin/",
     "skills/",
+    "evals/",
     "docs/",
     "examples/",
     "scripts/",
