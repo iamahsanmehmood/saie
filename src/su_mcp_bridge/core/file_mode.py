@@ -633,6 +633,14 @@ def _triangulate_face_local(
     va = vec_areas[0]
     n_vec = (va[0] / outer_mag, va[1] / outer_mag, va[2] / outer_mag)
 
+    # Ensure every inner hole ring is wound opposite to the outer ring (dot(va, n_vec) < 0)
+    # so the face interior always lies to the left of every directed boundary edge.
+    for idx in range(1, len(ring_vids)):
+        hva = vec_areas[idx]
+        if hva[0] * n_vec[0] + hva[1] * n_vec[1] + hva[2] * n_vec[2] > 0.0:
+            ring_vids[idx] = list(reversed(ring_vids[idx]))
+            ring_pts[idx] = list(reversed(ring_pts[idx]))
+
     # Directed edges matching outer_ring's winding (n_vec points along right-hand normal)
     dir_edges: list[tuple[int, int]] = []
     for vids in ring_vids:

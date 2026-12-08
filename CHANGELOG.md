@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Offline Brief Evaluations (`evals/`)
+- **Two offline evaluation briefs with deterministic `file_*` grading checks and explicit static reference plans**:
+  - `evals/lgs_wall_panel/`: 4,800 × 90 × 2,700 mm cold-formed steel wall panel brief (`brief.md`), offline grading checks (`checks.py`) reading any `.skp` via `file_info` / `file_tree` / `file_quantities` (overall bounds, zero loose root geometry, 24 closed manifold solids, exact member counts by role across tracks/studs/headers/sills/cripples/noggins, clear door and window opening checks with zero intruding members, zero pairwise member overlaps, surface areas by tag, and total steel volume), and explicit declarative `reference_plan.json`.
+  - `evals/single_room_house/`: 6,000 × 4,000 mm single-room house brief (`brief.md`), offline grading checks (`checks.py`) reading any `.skp` via `file_info` / `file_tree` / `file_inspect` / `file_quantities` (overall bounds including 400 mm roof overhang, zero loose root geometry, 12 closed manifold solids, element counts across slab/walls/gable ends/roof slopes/openings, punched wall openings + net wall volumes + opening frame alignment, symmetrical 30.0° ± 0.5° gable roof pitch verified directly from inspected face normals, surface areas by tag, and total solid volume), and explicit declarative `reference_plan.json`.
+  - Shared runner CLI (`evals/runner.py`: `python -m evals.runner <brief> <skp> [--json]` and `--build-reference`) and guide (`evals/README.md`).
+- **CI unit tests & SketchUp C API check (`tests/unit/test_brief_evals.py`)**: Validates both explicit reference plans, builds and grades them in both VFF and classic formats in CI, proves negative regression cases fail cleanly (stud in door, noggin in window, missing member, unpunched wall, wrong roof pitch), exercises the runner CLI, and verifies both reference `.skp` files open with status `0` and exact counts via SketchUp 2025's `SketchUpAPI.dll` when installed locally.
+- **Fixed hole-loop winding in `_triangulate_face_local` (`src/su_mcp_bridge/core/file_mode.py`)**: Normalizes inner hole loops to wind opposite to the outer face loop before building directed manifold edges, ensuring consistent solid-volume computation across both VFF and classic `.skp` files containing punched genus-1 solids (walls with window holes).
+
 ### Fixed & Added — Limitations Fixes (`ops.undo`, Port Discovery & Batch/Framed Openings)
 - **Declarative `ops.undo` handler, `undo` MCP tool, and fixed `saie undo` CLI** (Ruby JSON-RPC methods `66 → 67`; MCP tools `77 → 79`):
   - Added `Ops::Lifecycle.undo` (`Sketchup.undo`, same error shape as `save`/`save_as`/`save_copy`) in `ruby_plugin/su_mcp_bridge/ops/lifecycle.rb` and registered `"ops.undo"` in `ruby_plugin/su_mcp_bridge/main.rb`.
