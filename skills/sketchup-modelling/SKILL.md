@@ -1,0 +1,124 @@
+---
+name: sketchup-modelling
+description: How a SketchUp model is structured (edges, faces, groups, components, definitions, instances, transforms, tags, materials, scenes, styles, section planes, annotations, attributes, units), what SketchUp's tools do to that structure, common model faults, when to use SAIE's offline file_* tools vs live bridge tools, and how to build cleanly in named, verified steps. Read before inspecting or editing any SketchUp model.
+---
+
+# SketchUp Modelling & Working with SAIE
+
+Read this skill before inspecting a `.skp` file or calling live SketchUp modeling tools. Companion reference tables live in [reference-tools-and-pitfalls.md](reference-tools-and-pitfalls.md) (MCP resource `saie://skills/sketchup-modelling/reference-tools-and-pitfalls.md`).
+
+---
+
+## 1. How a SketchUp Model Is Organised
+
+A SketchUp model is a **surface (B-rep) hierarchy** built from two primitive types—edges and faces—packaged inside reusable containers.
+
+### Edges and Faces (Loose Geometry)
+- **Edges** are straight line segments between two 3D vertices. Curves, circles, and arcs are stored as sequences of straight edge segments grouped with curve metadata (not true NURBS).
+- **Faces** are planar polygons bounded by an outer loop of coplanar edges and zero or more inner loops (holes). Every face has two sides: a **front** (outward normal, light default color) and a **back** (inward normal, blue-grey default color).
+- **Sticky geometry:** Unwrapped edges and faces in the same editing context automatically merge and split wherever they touch or cross. Moving one loose vertex or edge stretches every face attached to it.
+
+### Groups, Components, Definitions, and Instances
+- To prevent geometry from sticking together, SketchUp wraps entities inside **groups** or **components**.
+- Internally, both a group and a component are an **instance** pointing to a **definition**:
+  - A **definition** owns local geometry (vertices, edges, faces) and child instances in its own local coordinate system.
+  - An **instance** places that definition in a parent context using a **4×4 affine transformation** (translation, rotation, and scale).
+- **Component instances** share one definition: editing any instance updates every placement across the model, and repeated parts (studs, doors, windows, columns, fasteners) stay lightweight and countable by definition name.
+- **Groups** represent unique assemblies (a single wall, slab, or room assembly). Copying a group temporarily shares its definition under the hood until one copy is edited, at which point SketchUp automatically makes the edited copy unique.
+- **Nesting and transforms:** Definitions can contain child instances to arbitrary depth (e.g., `Level 1 / Wall Assembly / Brick Panel`). A point's world position is the product of every ancestor's transform down to the leaf instance. A transform whose upper 3×3 determinant is **negative** (`det < 0`) is a **mirror**—it reverses face winding, which can break rendering, solid checks, and downstream IFC/STL exports.
+
+### Tags (Formerly Layers)
+- **Tags control visibility only; they do NOT isolate geometry.** Two loose edges on different tags will still merge and split if they touch, even when one tag is turned off.
+- **The golden tag rule:** Leave all raw edges and faces untagged (`Layer0` / `Untagged`). Assign tags only to **groups and component instances** (and annotations like dimensions or section planes).
+
+### Materials and Textures (Front and Back)
+- Every face has independent **front** and **back** material slots. Textures carry UV mapping and a real-world tile width/height.
+- **Material inheritance:** If a face's side has no material assigned, SketchUp displays the material painted on its enclosing group or component instance (walking up the hierarchy). An explicit face material always overrides the container's material.
+- Keep front faces facing outward so front materials, shadows, solid volumes, and exporters behave consistently.
+
+### Scenes, Styles, Section Planes, Annotations, and Attributes
+- **Scenes (Pages):** Named saved states storing camera position/projection, hidden tags, active section planes, shadow settings, and style overrides.
+- **Styles:** Visual display settings (edge visibility, profiles, front/back default face colors, background, x-ray, hidden-line, monochrome).
+- **Section planes:** Non-destructive cut planes that slice the display of their editing context (model root or inside a specific group/component).
+- **Dimensions and text:** Linear dimensions and leader/screen text annotations; they live inside the root or inside a definition like other entities.
+- **Attribute dictionaries:** Arbitrary named key/value maps attached to the model, definitions, instances, faces, edges, materials, or tags. Dynamic Components, geolocation (`GeoReference`), BIM metadata (`bim`), and SAIE's entity tracker (`su_mcp_bridge`) all use attribute dictionaries.
+
+### Units
+- **Internal storage is always inches.** Regardless of what unit system a user chooses in *Model Info → Units* (millimeters, meters, architectural feet/inches), SketchUp stores coordinates in inches, areas in square inches, and volumes in cubic inches.
+- **SAIE convention:** All SAIE modeling tools accept and report linear dimensions in **millimeters** (and `file_quantities` reports `m²`, `m`, and `m³` alongside `mm` and `in`), with one documented exception: `create_dimension` takes `[x, y, z]` coordinates in **inches**.
+
+---
+
+## 2. What SketchUp's Own Tools Do to Model Structure
+
+Understanding how native SketchUp tools mutate the entity graph helps you diagnose existing `.skp` files and plan clean edits:
+
+- **Line / Rectangle / Circle / Arc:** Create loose edges and coplanar faces in the active editing context; split any existing loose edge they cross.
+- **Push/Pull:** Extrudes a single planar face along its normal, creating new side faces and moving the original face; pushing cleanly through to a parallel opposite face cuts an opening.
+- **Follow Me:** Sweeps a 2D face profile along a path of connected edges (useful for moldings, gutters, pipes).
+- **Move / Rotate / Scale:** On a group or component instance, these modify only the instance's transform matrix (leaving definition geometry intact). On loose geometry, they deform connected faces. Scaling by `-1` or using *Flip* creates a mirrored transform (`det < 0`).
+- **Make Group / Make Component / Explode / Make Unique:** *Make Group* and *Make Component* wrap selected entities in a new definition + instance. *Explode* removes the container wrapper and dumps its contents back into sticky loose geometry (and pushes container materials/tags down onto unpainted/untagged faces). *Make Unique* forks a shared component definition so further edits stop propagating to sibling instances.
+- **Solid Tools (Union, Subtract, Intersect, Trim, Outer Shell, Split):** Operate only on **closed manifold solids**—containers holding only edges and faces (no nested groups/instances, no loose stray edges) where every edge bounds **exactly two faces**.
+- **Paint Bucket:** Paints front/back of clicked faces, or paints a whole group/component container (coloring all unpainted faces inside it).
+
+For the full tool-by-tool table and diagnostic checklist, read `reference-tools-and-pitfalls.md`.
+
+---
+
+## 3. Common Ways a SketchUp Model Goes Wrong
+
+When auditing an existing `.skp` file or checking your own work, look for these six failure modes:
+
+1. **Loose geometry stuck together:** Unwrapped walls, slabs, and roofs merged into one sticky mesh—moving one part tears adjacent geometry apart and breaks per-element counts and volumes.
+2. **Reversed faces:** Back (blue-grey) faces pointing outward—causes missing/wrong textures, inverted normals in GLB/IFC/STL exports, and inconsistent solid behavior.
+3. **Raw geometry on named tags:** Individual faces or edges assigned to tags instead of `Layer0` / `Untagged`—hiding one tag unexpectedly deletes edges bounding faces on another tag.
+4. **Everything on one tag / unnamed groups:** Flat lists of `Group#1`, `Group#2` on `Layer0` make schedules, clash review, and selective visibility impossible.
+5. **Components made unique by accident:** Identical repeated items (columns, trusses, doors) forked into separate definitions, inflating file size and breaking instance-count takeoffs (`instance_counts_by_definition`).
+6. **Non-manifold "almost solids":** A tiny gap, stray internal face, loose edge, or nested group inside a container stops SketchUp (and `file_quantities`) from reporting a solid volume.
+
+---
+
+## 4. Choosing Between File Mode (`file_*`) and Live Tools
+
+SAIE has **two operating modes**. Pick the right one before calling any tool:
+
+### Use File Mode (`file_*` MCP tools / `saie file ...`) when:
+- **SketchUp is not running** (or not installed)—file mode runs directly against `.skp` bytes on disk via OpenSKP without opening the WebSocket bridge.
+- **Inspecting another `.skp` file on disk** without closing or disturbing the model currently open in SketchUp.
+- **Getting whole-model counts, hierarchies, or builder quantities** (`file_info`, `file_tree`, `file_inspect`, `file_quantities`): file mode reads *every* entity in the file—including hand-drawn geometry and third-party components that do not carry SAIE's `ai_id` tracking attribute. (By contrast, live `scene_summary` and `deep_scan` report `ai_id`-tracked entities.) `file_quantities` breaks down `face_area_by_material`, `face_area_by_tag`, `edge_length_by_tag`, `instance_counts_by_definition`, and `solid_volumes`.
+- **Checking file provenance** (`file_provenance`: save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries).
+- **Exporting to interchange formats** (`file_export`: `glb`, `ifc` [IFC4], `dae`, `kmz`, `dxf`, `obj`, `stl`).
+
+### Use Live SketchUp Mode (bridge-backed tools) when:
+- **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`).
+- **Controlling the camera, selection, or isolation** (`orbit_view`, `zoom_extents`, `set_camera`, `select_entity`, `isolate_entity`, `show_all`).
+- **Seeing the model visually** (`view_snapshot` for inline AI inspection, `capture_view`, `capture_canonical`, `capture_hq_render`, `start_live_view`, `generate_walkthrough`).
+- **Reading/writing live BIM attributes or running AABB clash detection** (`set_entity_attribute`, `set_entity_attributes_bulk`, `find_entities_by_attribute`, `detect_clashes`).
+- **Saving or opening files inside SketchUp** (`new_file`, `open_file`, `save_file`, `save_as`).
+
+---
+
+## 5. Working with SAIE's Live Tools
+
+### Coordinate System and Conventions
+- **Units:** Millimeters (`mm`), right-handed Z-up (`+X` = East/width, `+Y` = North/depth, `+Z` = Up/height). Origin `(0, 0, 0)` is the bottom-left corner of the plan.
+- **Wall centerlines:** 2D points `[[x1, y1], [x2, y2]]` at `z = 0`. `offset_mm` for openings is measured from the **start** point of the wall's centerline; `offset_mm + width_mm` must be strictly less than the wall length, leaving at least 300 mm clearance from corners unless drawings require otherwise.
+- **Roof footprints:** 2D polygon `[[x1, y1], ...]` lifted via `base_z_mm` (normally equal to wall height).
+- **Stable `ai_id` naming:** Always assign clear, unique `ai_id` values (e.g., `SLAB_GF`, `W_SOUTH`, `W_INT_1`, `DOOR_FRONT`, `WIN_LIVING_1`, `ROOF_MAIN`, `MAT_WALL`). Never leave `ai_id` blank.
+
+### Disciplined Modelling Loop: Look First → Plan → Named Steps → Verify & See
+1. **Look first:**
+   - On an existing file on disk: call `file_info`, then `file_tree` (paged with `limit` and `offset` on large models), then `file_inspect` or `file_quantities`.
+   - On a live SketchUp session: call `ping` or `scene_summary` (and `deep_scan` with `limit`/`offset` if large), plus `view_snapshot` to see what is currently in the viewport.
+2. **Plan before mutating:** Write down coordinates, wall centerlines, opening offsets, heights, and `ai_id` names before calling any creation tool. Verify opening offsets fit inside wall spans.
+3. **Build in named, ordered steps** (prefer `batch_operations` for related groups of ops when clean):
+   - Ground slab (`create_slab`)
+   - Exterior walls first, then interior partitions (`create_wall`)
+   - Openings (`cut_opening` — note known caveat: multiple sequential boolean cuts on a single wall can fail in SketchUp; verify after each cut or group walls cleanly)
+   - Door/window components (`place_component`)
+   - Roof (`create_roof` with `base_z_mm` set to wall head height)
+   - Tags/layers (`upsert_layer`, `assign_layer`), materials (`upsert_material`, `assign_material`), and BIM attributes (`set_entity_attributes_bulk`)
+4. **Check after every major step with BOTH data and a picture:**
+   - Call `verify_model` with all expected `ai_id` values and `deep_scan` (or `detect_clashes`) to verify geometry, bounds, solid status, and overlap freedom.
+   - Call `view_snapshot` (inline image) or `capture_view(preset="iso")` / `capture_canonical` to visually confirm openings cut cleanly, roof sits flush at `base_z_mm`, and no element floats or collides.
+5. **Respect safety defaults:** `execute_ruby` is disabled by default; prefer declarative tools and only use raw Ruby if the user explicitly opted in and no standard tool covers the operation.

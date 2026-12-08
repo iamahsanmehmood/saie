@@ -92,13 +92,15 @@ saie/
 ├── src/
 │   ├── saie/                    # Canonical user-facing package & saie-mcp entry point
 │   └── su_mcp_bridge/           # Core implementation
-│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode
+│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, skills
 │       ├── transport/           # WebSocket client
-│       ├── mcp_server/          # MCP server (73 tools)
+│       ├── mcp_server/          # MCP server (73 tools, skill prompts & resources)
 │       ├── api_agent/           # Anthropic + Ollama agents
 │       ├── cli/                 # saie / sb CLI (23 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
+├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics)
+├── AGENTS.md                    # Agent skill index and operating rules
 ├── examples/                    # Runnable examples (mcp_client_demo.py)
 ├── scripts/                     # Plugin installers (PowerShell + bash)
 ├── tests/                       # Unit, integration, and benchmark tests
