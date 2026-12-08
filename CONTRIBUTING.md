@@ -92,9 +92,9 @@ saie/
 ├── src/
 │   ├── saie/                    # Canonical user-facing package & saie-mcp entry point
 │   └── su_mcp_bridge/           # Core implementation
-│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, library, skills
+│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, mesh_import, library, skills
 │       ├── transport/           # WebSocket client
-│       ├── mcp_server/          # MCP server (81 tools, skill prompts & resources)
+│       ├── mcp_server/          # MCP server (82 tools, skill prompts & resources)
 │       ├── api_agent/           # Anthropic + Ollama agents
 │       ├── cli/                 # saie / sb CLI (24 subcommands)
 │       ├── parser/              # DXF parser

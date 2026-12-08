@@ -23,7 +23,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **81** MCP tools over stdio (or SSE / streamable HTTP), including 11 offline `.skp` file-mode and component-library tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Python MCP server** (`saie-mcp`) — registers **82** MCP tools over stdio (or SSE / streamable HTTP), including 12 offline `.skp` file-mode and component-library tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 67 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 24 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
@@ -217,6 +217,7 @@ Both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files are support
 | `file_compare` | `saie file compare <path_a> <path_b>` | Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds |
 | `file_scrub` | `saie file scrub <path> <out_path> [--dry-run]` | Preview or strip provenance metadata (contributor, paths, timestamps, location, GUIDs, plugin dictionaries) via `openskp.scrub()` into a new file without ever overwriting the input |
 | `file_build` | `saie file build <plan.json> <out_path> [--overwrite]` | Write a new `.skp` file (VFF or classic) from a validated declarative JSON geometry plan (definitions, instances with transforms, faces with holes, materials, tags, scenes) in one call; refuses to overwrite unless `--overwrite` / `overwrite=true` (schema in [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md)) |
+| `file_import_mesh` | `saie file import-mesh <mesh> <out.skp>` | Import a `.glb` (glTF 2.0 binary) or `.obj` (+ `.mtl`) mesh into a single-component `.skp` via OpenSKP: scales units to mm (reports assumed unit and accepts overrides), places origin at bottom centre, merges coplanar same-material triangles into faces, softens edges within a dihedral threshold, keeps materials/colours, and never overwrites unless `--overwrite` / `overwrite=true` |
 | `library_index` | `saie library index <folder>` | Index every `.skp` under a user-specified folder (never scans a default directory) into a cached JSON index keyed by `(path, size, mtime)` with bounds, origin placement, face count, definitions, tags, materials, and preview thumbnails |
 | `library_search` | `saie library search [query] --folder <folder>` | Search an indexed `.skp` library by keywords (names, definitions, tags, materials) and width/depth/height size ranges in mm |
 
@@ -233,6 +234,7 @@ saie file provenance model.skp
 saie file compare rev1.skp rev2.skp
 saie file scrub model.skp clean.skp --dry-run
 saie file build plan.json model.skp
+saie file import-mesh chair.glb chair.skp --soften-angle-deg 20
 ```
 
 ---
@@ -258,7 +260,7 @@ Selected commands from the 24 `saie` subcommands (full reference in [docs/CLI_RE
 | `saie new` / `saie open <path>` / `saie clear` | Model file lifecycle |
 | `saie model-info` | Model metadata |
 | `saie project create\|list\|open\|info` | Project folder management |
-| `saie file info\|tree\|inspect\|quantities\|export\|provenance\|compare\|scrub\|build ...` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
+| `saie file info\|tree\|inspect\|quantities\|export\|provenance\|compare\|scrub\|build\|import-mesh ...` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
 | `saie library index\|search ...` | Offline `.skp` component library index and search |
 | `saie sketchup start\|stop\|restart` | Windows SketchUp process lifecycle |
 | `saie house [prompt]` | Template house generator |
@@ -269,9 +271,9 @@ Selected commands from the 24 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (81)
+## MCP Tools (82)
 
-The MCP server registers **81** tools:
+The MCP server registers **82** tools:
 
 **Scene queries**
 `ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model` `verify_saved`
@@ -304,7 +306,7 @@ The MCP server registers **81** tools:
 `batch_operations` `execute_ruby`
 
 **File mode (offline .skp)**
-`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build`
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh`
 
 **Component library (offline .skp)**
 `library_index` `library_search`
@@ -350,7 +352,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [AGENTS.md](AGENTS.md) | Agent skill index: when to read `sketchup-modelling`, `reading-drawings`, `construction-basics`, `lgs-framing`, and `takeoff-and-quantities` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 81 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 82 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [evals/README.md](evals/README.md) | Offline Stage 3 brief evaluations (`lgs_wall_panel`, `single_room_house`), `file_*` grading checks, and explicit reference plans |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |

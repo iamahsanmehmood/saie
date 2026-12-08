@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Offline GLB & OBJ Mesh Importer (`file_import_mesh`)
+- **New offline MCP tool (`file_import_mesh`, bringing server total to 82 tools) and `saie file import-mesh` CLI command**:
+  - Self-contained Python/NumPy glTF 2.0 binary (`.glb`) and Wavefront OBJ (`.obj` + `.mtl`) reader in `src/su_mcp_bridge/core/mesh_import.py` (zero extra third-party dependencies).
+  - Scales coordinates to mm (assumes meters for both `.glb` and `.obj` when `input_units="auto"`, reports `assumed_input_units` and `input_units_used`, and accepts `"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"` overrides) and converts Y-up `.glb` to SketchUp Z-up (`up_axis="auto"|"y"|"z"`).
+  - Places component origin at bottom centre (`center_bottom=True`), welds coincident vertices, merges coplanar same-material triangles into polygonal faces (preserving inner holes and using seed-plane region growing so high-segment curves never chain-merge), softens/smooths shared edges within `soften_angle_deg` (default `20.0°`), keeps material names and RGB/opacity values, supports optional component `attributes`, and writes atomically via OpenSKP's public writer (`vff` or `classic`) without overwriting an existing output unless `overwrite=True`.
+- **Unit tests & SketchUp C API check (`tests/unit/test_mesh_import.py`)**: Exercises cube, 24-sided cylinder (verifying 24 softened+smoothed vertical edges and 48 sharp rim edges across VFF and classic), multi-part multi-material chair with glTF node transforms, coplanar hole merging + GLB round-trip, overwrite protection, offline MCP/stdio & CLI execution, and SketchUp 2025 `SketchUpAPI.dll` ctypes verification (status `0`, exact face/edge/soft/smooth counts).
+
 ### Added — Offline Component Library Index & Search (`library_index`, `library_search`)
 - **Two new offline MCP tools (`library_index`, `library_search`, bringing server total to 81 tools) and `saie library index|search` CLI commands (24 subcommands)**:
   - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (no SketchUp needed; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.

@@ -13,12 +13,12 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 ├─────────────────────────────────────────────────────────┤
 │  Python Layer (src/saie/ + src/su_mcp_bridge/)          │
 │  ├── saie/         — Public re-exports + saie-mcp CLI   │
-│  ├── mcp_server/   — MCP server (81 registered tools)   │
+│  ├── mcp_server/   — MCP server (82 registered tools)   │
 │  ├── cli/          — saie / sb CLI (24 subcommands)     │
 │  ├── api_agent/    — Standalone Claude + Ollama loops   │
 │  ├── core/         — Config, model, diff, apply, geom,  │
 │  │                   clash, reports, projects, validate,│
-│  │                   file_mode & library (OpenSKP)      │
+│  │                   file_mode, mesh_import, library    │
 │  ├── transport/    — Persistent WebSocket JSON-RPC      │
 │  └── parser/       — DXF floorplan wall extractor       │
 │    ↓ JSON-RPC 2.0 over WebSocket (ws://127.0.0.1:9876)  │

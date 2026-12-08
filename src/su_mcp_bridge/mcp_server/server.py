@@ -2042,6 +2042,67 @@ def file_build(
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
+@mcp.tool()
+def file_import_mesh(
+    mesh_path: str,
+    out_skp: str,
+    input_units: str = "auto",
+    up_axis: str = "auto",
+    component_name: str = "",
+    merge_coplanar: bool = True,
+    coplanar_angle_deg: float = 0.5,
+    soften_angle_deg: float = 20.0,
+    center_bottom: bool = True,
+    format: str = "vff",
+    overwrite: bool = False,
+    attributes: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """Import a GLB or OBJ mesh into a single-component .skp file without SketchUp.
+
+    Reads glTF 2.0 binary (``.glb``) or Wavefront OBJ (``.obj`` + optional ``.mtl``)
+    meshes directly, scales coordinates to millimeters (reporting ``assumed_input_units``
+    and allowing explicit override), shifts the component origin to the bottom centre,
+    merges coplanar same-material triangles into clean faces, softens/smooths shared
+    edges whose dihedral angle is ``<= soften_angle_deg``, preserves materials and
+    colours, and writes a single component ``.skp`` via OpenSKP's writer. Never
+    overwrites an existing file unless ``overwrite=True``.
+
+    Args:
+        mesh_path: Path to the source ``.glb`` or ``.obj`` file.
+        out_skp: Destination ``.skp`` file path.
+        input_units: Input coordinate units — ``"auto"`` (assumes ``"m"`` for GLB and OBJ),
+            or explicit ``"mm"``, ``"cm"``, ``"m"``, ``"in"``, ``"ft"``.
+        up_axis: Input vertical axis — ``"auto"`` (``"y"`` for GLB, ``"z"`` for OBJ),
+            or explicit ``"y"`` or ``"z"``.
+        component_name: Optional SketchUp component definition name (defaults to file stem).
+        merge_coplanar: Merge coplanar same-material triangles into polygonal faces (default True).
+        coplanar_angle_deg: Maximum normal angle (degrees) for coplanar merging (default 0.5).
+        soften_angle_deg: Soften and smooth shared edges at or below this dihedral angle in
+            degrees (default 20.0; pass 0.0 to keep all edges sharp).
+        center_bottom: Place component origin at bottom centre of bounds (default True).
+        format: Output ``.skp`` format — ``"vff"`` (SketchUp 2021+, default) or ``"classic"``.
+        overwrite: Allow replacing an existing ``out_skp`` file (default False).
+        attributes: Optional ``{dict_name: {key: value}}`` attributes written on the component.
+    """
+    from su_mcp_bridge.core.mesh_import import file_import_mesh as _file_import_mesh
+
+    result = _file_import_mesh(
+        mesh_path,
+        out_skp,
+        input_units=input_units,
+        up_axis=up_axis,
+        component_name=component_name,
+        merge_coplanar=merge_coplanar,
+        coplanar_angle_deg=coplanar_angle_deg,
+        soften_angle_deg=soften_angle_deg,
+        center_bottom=center_bottom,
+        format=format,
+        overwrite=overwrite,
+        attributes=attributes,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
 # ===========================================================================
 # COMPONENT LIBRARY INDEX & SEARCH (offline via OpenSKP, no SketchUp needed)
 # ===========================================================================

@@ -22,7 +22,7 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
-    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build ...
+    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh ...
                                        Offline .skp file mode (no SketchUp needed)
     sb library index|search ...        Offline .skp component library index & search
     sb agent "Build a house"           Start the AI agent with a prompt
@@ -565,6 +565,66 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_f_build.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_f_imp = file_sub.add_parser(
+        "import-mesh", help="Import a GLB or OBJ mesh into a single-component .skp file"
+    )
+    p_f_imp.add_argument("mesh_path", help="Path to source .glb or .obj file")
+    p_f_imp.add_argument("out_skp", help="Destination .skp file path")
+    p_f_imp.add_argument(
+        "--input-units",
+        choices=["auto", "mm", "cm", "m", "in", "ft"],
+        default="auto",
+        help="Input coordinate units (default: auto, assumes meters)",
+    )
+    p_f_imp.add_argument(
+        "--up-axis",
+        choices=["auto", "y", "z"],
+        default="auto",
+        help="Input vertical axis (default: auto — 'y' for GLB, 'z' for OBJ)",
+    )
+    p_f_imp.add_argument(
+        "--name",
+        default="",
+        help="Component definition name (default: input file stem)",
+    )
+    p_f_imp.add_argument(
+        "--no-merge-coplanar",
+        action="store_true",
+        default=False,
+        help="Keep individual triangles instead of merging coplanar faces",
+    )
+    p_f_imp.add_argument(
+        "--coplanar-angle-deg",
+        type=float,
+        default=0.5,
+        help="Max dihedral angle (degrees) for coplanar merging (default: 0.5)",
+    )
+    p_f_imp.add_argument(
+        "--soften-angle-deg",
+        type=float,
+        default=20.0,
+        help="Soften/smooth edges at or below this dihedral angle in degrees (default: 20.0)",
+    )
+    p_f_imp.add_argument(
+        "--no-center-bottom",
+        action="store_true",
+        default=False,
+        help="Keep original mesh origin instead of moving origin to bottom centre",
+    )
+    p_f_imp.add_argument(
+        "--format",
+        choices=["vff", "classic"],
+        default="vff",
+        help="Output .skp format (default: vff)",
+    )
+    p_f_imp.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=False,
+        help="Allow overwriting an existing .skp file",
+    )
+    p_f_imp.add_argument("--json", action="store_true", help="Output raw JSON")
+
     p_lib = sub.add_parser(
         "library", help="Offline .skp component library index and search (no SketchUp needed)"
     )
@@ -982,11 +1042,12 @@ def cmd_file(args):
         file_scrub,
         file_tree,
     )
+    from su_mcp_bridge.core.mesh_import import file_import_mesh
 
     subcmd = getattr(args, "file_command", None)
     if not subcmd:
         print(
-            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build> ...",
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1233,6 +1294,41 @@ def cmd_file(args):
             f"({c['root_instances']} root), {c['total_faces']} faces, "
             f"{c['materials']} materials, {c['tags']} tags, {c['scenes']} scenes"
         )
+        return
+
+    if subcmd == "import-mesh":
+        result = file_import_mesh(
+            args.mesh_path,
+            args.out_skp,
+            input_units=args.input_units,
+            up_axis=args.up_axis,
+            component_name=args.name,
+            merge_coplanar=not args.no_merge_coplanar,
+            coplanar_angle_deg=args.coplanar_angle_deg,
+            soften_angle_deg=args.soften_angle_deg,
+            center_bottom=not args.no_center_bottom,
+            format=args.format,
+            overwrite=args.overwrite,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        c = result["counts"]
+        b = result["bounds_mm"]
+        print(
+            f"Imported {result['source_format'].upper()} -> {result['format'].upper()} .skp: "
+            f"{result['output_path']} ({result['size_bytes']} bytes)"
+        )
+        print(
+            f"Component: {result['component_name']}  "
+            f"(units={result['input_units_used']}, assumed={result['assumed_input_units']}, "
+            f"up={result['up_axis_used']}, origin={result['origin_placement']})"
+        )
+        print(
+            f"Geometry:  {c['input_triangles']} tris -> {c['output_faces']} faces, "
+            f"{c['softened_edges']} softened edges, {c['materials']} materials"
+        )
+        print(f"Bounds mm: min={b['min']}  max={b['max']}  size={b['size']}")
         return
 
 
