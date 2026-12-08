@@ -1,7 +1,7 @@
-"""core/file_mode.py — Offline SketchUp (.skp) inspection, diffing, scrubbing, and export via OpenSKP.
+"""core/file_mode.py — Offline SketchUp (.skp) inspection, building, diffing, scrubbing, and export via OpenSKP.
 
-Reads, inspects, quantifies, compares, scrubs, verifies, reports provenance for,
-and exports `.skp` files directly from disk using OpenSKP's public API, without
+Reads, inspects, quantifies, builds, compares, scrubs, verifies, reports provenance
+for, and exports `.skp` files directly from disk using OpenSKP's public API, without
 requiring SketchUp to be running and without touching the WebSocket bridge.
 
 All SketchUp geometry is stored internally in inches. Returned geometric values
@@ -17,6 +17,7 @@ import math
 import os
 import pathlib
 import struct
+import tempfile
 import zipfile
 from collections import deque
 from collections.abc import Sequence
@@ -2997,5 +2998,1028 @@ def compare_saved_file(
             "bounds_mm": info["bounds_mm"],
             "solid_count": qty["totals"]["solid_count"],
             "total_solid_volume_m3": qty["totals"]["total_solid_volume_m3"],
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 9: file_build (declarative JSON geometry plan -> .skp via OpenSKP)
+# ---------------------------------------------------------------------------
+
+_BUILD_UNIT_TO_INCHES: dict[str, float] = {
+    "mm": 1.0 / INCHES_TO_MM,
+    "m": 1.0 / INCHES_TO_M,
+    "in": 1.0,
+}
+
+_BUILD_TOP_KEYS = frozenset(
+    {
+        "units",
+        "format",
+        "attributes",
+        "materials",
+        "tags",
+        "definitions",
+        "faces",
+        "instances",
+        "scenes",
+    }
+)
+_BUILD_MATERIAL_KEYS = frozenset({"name", "color", "opacity", "attributes"})
+_BUILD_TAG_KEYS = frozenset({"name", "color", "hidden", "attributes"})
+_BUILD_DEF_KEYS = frozenset(
+    {
+        "name",
+        "is_group",
+        "always_faces_camera",
+        "shadows_face_sun",
+        "faces",
+        "instances",
+        "attributes",
+    }
+)
+_BUILD_FACE_KEYS = frozenset(
+    {
+        "points",
+        "holes",
+        "material",
+        "back_material",
+        "tag",
+        "hidden",
+        "soft_edges",
+        "smooth_edges",
+        "hidden_edges",
+        "auto_triangulate",
+        "attributes",
+    }
+)
+_BUILD_INST_KEYS = frozenset(
+    {
+        "definition",
+        "name",
+        "translation",
+        "matrix3x3",
+        "rotation",
+        "scale",
+        "material",
+        "tag",
+        "hidden",
+        "attributes",
+    }
+)
+_BUILD_ROT_KEYS = frozenset({"axis", "angle_deg"})
+_BUILD_SCENE_KEYS = frozenset(
+    {"name", "eye", "target", "up", "perspective", "fov", "ortho_height", "hidden_tags"}
+)
+
+
+def _check_unknown_keys(
+    obj: dict[str, Any],
+    allowed: frozenset[str],
+    ctx: str,
+    errors: list[str],
+) -> None:
+    unknown = sorted(set(obj) - allowed)
+    if unknown:
+        joined = ", ".join(repr(k) for k in unknown)
+        errors.append(f"{ctx}: unknown key(s): {joined}")
+
+
+def _finite_number(val: Any, ctx: str, errors: list[str]) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        errors.append(f"{ctx}: expected a finite number, got {type(val).__name__} ({val!r})")
+        return None
+    fval = float(val)
+    if not math.isfinite(fval):
+        errors.append(f"{ctx}: number must be finite, got {val!r}")
+        return None
+    return fval
+
+
+def _parse_point3(
+    val: Any,
+    ctx: str,
+    unit_scale: float,
+    errors: list[str],
+) -> tuple[float, float, float] | None:
+    if not isinstance(val, (list, tuple)) or len(val) != 3:
+        errors.append(f"{ctx}: expected a 3-number list [x, y, z], got {val!r}")
+        return None
+    coords: list[float] = []
+    for idx, elem in enumerate(val):
+        fval = _finite_number(elem, f"{ctx}[{idx}]", errors)
+        if fval is None:
+            return None
+        coords.append(fval * unit_scale)
+    return (coords[0], coords[1], coords[2])
+
+
+def _parse_raw_vec3(val: Any, ctx: str, errors: list[str]) -> tuple[float, float, float] | None:
+    return _parse_point3(val, ctx, 1.0, errors)
+
+
+def _parse_color_rgba(val: Any, ctx: str, errors: list[str]) -> tuple[int, int, int, int] | None:
+    if isinstance(val, str):
+        s = val.strip().lstrip("#")
+        if len(s) not in (6, 8):
+            errors.append(f"{ctx}: hex color must be 6 or 8 hex digits, got {val!r}")
+            return None
+        try:
+            r = int(s[0:2], 16)
+            g = int(s[2:4], 16)
+            b = int(s[4:6], 16)
+            a = int(s[6:8], 16) if len(s) == 8 else 255
+            return (r, g, b, a)
+        except ValueError:
+            errors.append(f"{ctx}: invalid hex color {val!r}")
+            return None
+    if isinstance(val, (list, tuple)) and len(val) in (3, 4):
+        channels: list[int] = []
+        for idx, ch in enumerate(val):
+            if isinstance(ch, bool) or not isinstance(ch, int):
+                errors.append(f"{ctx}[{idx}]: color channel must be an integer 0..255, got {ch!r}")
+                return None
+            if not (0 <= ch <= 255):
+                errors.append(f"{ctx}[{idx}]: color channel out of range 0..255, got {ch}")
+                return None
+            channels.append(ch)
+        if len(channels) == 3:
+            channels.append(255)
+        return (channels[0], channels[1], channels[2], channels[3])
+    errors.append(
+        f"{ctx}: color must be [r, g, b], [r, g, b, a] (ints 0..255), or '#RRGGBB', got {val!r}"
+    )
+    return None
+
+
+def _parse_attr_dicts(
+    val: Any,
+    ctx: str,
+    errors: list[str],
+) -> tuple[tuple[str, dict[str, Any]], ...]:
+    if val is None:
+        return ()
+    if not isinstance(val, dict):
+        errors.append(
+            f"{ctx}: expected dict {{dict_name: {{key: value}}}}, got {type(val).__name__}"
+        )
+        return ()
+    out: list[tuple[str, dict[str, Any]]] = []
+    for dict_name, entries in val.items():
+        if not isinstance(dict_name, str) or not dict_name.strip():
+            errors.append(f"{ctx}: attribute dictionary name must be a non-empty string")
+            continue
+        if not isinstance(entries, dict):
+            errors.append(f"{ctx}[{dict_name!r}]: expected dict of key/value pairs")
+            continue
+        clean_entries: dict[str, Any] = {}
+        for k, v in entries.items():
+            if not isinstance(k, str) or not k:
+                errors.append(f"{ctx}[{dict_name!r}]: attribute key must be a non-empty string")
+                continue
+            if isinstance(v, float) and not math.isfinite(v):
+                errors.append(f"{ctx}[{dict_name!r}][{k!r}]: float attribute must be finite")
+                continue
+            if not isinstance(v, (str, int, float, bool)) and v is not None:
+                errors.append(
+                    f"{ctx}[{dict_name!r}][{k!r}]: unsupported attribute value type {type(v).__name__}"
+                )
+                continue
+            clean_entries[k] = v
+        out.append((dict_name, clean_entries))
+    return tuple(out)
+
+
+def _rodrigues_matrix3x3(
+    axis: tuple[float, float, float],
+    angle_rad: float,
+) -> tuple[float, float, float, float, float, float, float, float, float]:
+    """Build a row-major 3x3 right-handed rotation matrix about *axis* by *angle_rad*."""
+    ax, ay, az = axis
+    norm = math.sqrt(ax * ax + ay * ay + az * az)
+    ux, uy, uz = ax / norm, ay / norm, az / norm
+    c = math.cos(angle_rad)
+    s = math.sin(angle_rad)
+    t = 1.0 - c
+    return (
+        t * ux * ux + c,
+        t * ux * uy - s * uz,
+        t * ux * uz + s * uy,
+        t * ux * uy + s * uz,
+        t * uy * uy + c,
+        t * uy * uz - s * ux,
+        t * ux * uz - s * uy,
+        t * uy * uz + s * ux,
+        t * uz * uz + c,
+    )
+
+
+def _parse_instance_linear_matrix(
+    raw: dict[str, Any],
+    ctx: str,
+    errors: list[str],
+) -> tuple[float, float, float, float, float, float, float, float, float] | None:
+    """Validate and normalize optional matrix3x3 / rotation / scale into row-major 9-tuple."""
+    has_mat = "matrix3x3" in raw and raw["matrix3x3"] is not None
+    has_rot = "rotation" in raw and raw["rotation"] is not None
+    has_scale = "scale" in raw and raw["scale"] is not None
+
+    if has_mat and (has_rot or has_scale):
+        errors.append(f"{ctx}: specify either 'matrix3x3' or 'rotation'/'scale', not both.")
+        return None
+
+    if has_mat:
+        mval = raw["matrix3x3"]
+        flat: list[float] = []
+        if isinstance(mval, (list, tuple)) and len(mval) == 9:
+            for idx, elem in enumerate(mval):
+                f = _finite_number(elem, f"{ctx}.matrix3x3[{idx}]", errors)
+                if f is None:
+                    return None
+                flat.append(f)
+        elif isinstance(mval, (list, tuple)) and len(mval) == 3:
+            for r_idx, row in enumerate(mval):
+                if not isinstance(row, (list, tuple)) or len(row) != 3:
+                    errors.append(f"{ctx}.matrix3x3[{r_idx}]: expected 3-number row, got {row!r}")
+                    return None
+                for c_idx, elem in enumerate(row):
+                    f = _finite_number(elem, f"{ctx}.matrix3x3[{r_idx}][{c_idx}]", errors)
+                    if f is None:
+                        return None
+                    flat.append(f)
+        else:
+            errors.append(f"{ctx}.matrix3x3: expected 9 numbers (row-major) or a 3x3 list of rows")
+            return None
+        det = (
+            flat[0] * (flat[4] * flat[8] - flat[5] * flat[7])
+            - flat[1] * (flat[3] * flat[8] - flat[5] * flat[6])
+            + flat[2] * (flat[3] * flat[7] - flat[4] * flat[6])
+        )
+        if abs(det) <= 1e-12:
+            errors.append(f"{ctx}.matrix3x3: matrix is singular (determinant={det})")
+            return None
+        return (
+            flat[0],
+            flat[1],
+            flat[2],
+            flat[3],
+            flat[4],
+            flat[5],
+            flat[6],
+            flat[7],
+            flat[8],
+        )
+
+    if not has_rot and not has_scale:
+        return None
+
+    rot_mat: tuple[float, float, float, float, float, float, float, float, float] = (
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    )
+    if has_rot:
+        rot = raw["rotation"]
+        if not isinstance(rot, dict):
+            errors.append(f"{ctx}.rotation: expected dict {{'axis': [x,y,z], 'angle_deg': deg}}")
+            return None
+        _check_unknown_keys(rot, _BUILD_ROT_KEYS, f"{ctx}.rotation", errors)
+        if "axis" not in rot or "angle_deg" not in rot:
+            errors.append(f"{ctx}.rotation: both 'axis' and 'angle_deg' are required")
+            return None
+        axis = _parse_raw_vec3(rot["axis"], f"{ctx}.rotation.axis", errors)
+        angle_deg = _finite_number(rot["angle_deg"], f"{ctx}.rotation.angle_deg", errors)
+        if axis is None or angle_deg is None:
+            return None
+        norm = math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])
+        if norm <= 1e-12:
+            errors.append(f"{ctx}.rotation.axis: rotation axis cannot be zero vector")
+            return None
+        rot_mat = _rodrigues_matrix3x3(axis, math.radians(angle_deg))
+
+    sx = sy = sz = 1.0
+    if has_scale:
+        sc = raw["scale"]
+        if isinstance(sc, (int, float)) and not isinstance(sc, bool):
+            sf = _finite_number(sc, f"{ctx}.scale", errors)
+            if sf is None:
+                return None
+            sx = sy = sz = sf
+        elif isinstance(sc, (list, tuple)) and len(sc) == 3:
+            svec = _parse_raw_vec3(sc, f"{ctx}.scale", errors)
+            if svec is None:
+                return None
+            sx, sy, sz = svec
+        else:
+            errors.append(f"{ctx}.scale: expected a finite number or [sx, sy, sz], got {sc!r}")
+            return None
+        if abs(sx) <= 1e-12 or abs(sy) <= 1e-12 or abs(sz) <= 1e-12:
+            errors.append(f"{ctx}.scale: scale factors must be non-zero, got {[sx, sy, sz]}")
+            return None
+
+    # Compose R @ diag(sx, sy, sz) in row-major order
+    return (
+        rot_mat[0] * sx,
+        rot_mat[1] * sy,
+        rot_mat[2] * sz,
+        rot_mat[3] * sx,
+        rot_mat[4] * sy,
+        rot_mat[5] * sz,
+        rot_mat[6] * sx,
+        rot_mat[7] * sy,
+        rot_mat[8] * sz,
+    )
+
+
+def _validate_face_spec(
+    raw: Any,
+    ctx: str,
+    unit_scale: float,
+    valid_materials: set[str],
+    valid_tags: set[str],
+    errors: list[str],
+) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        errors.append(f"{ctx}: expected a face object, got {type(raw).__name__}")
+        return None
+    _check_unknown_keys(raw, _BUILD_FACE_KEYS, ctx, errors)
+
+    pts_raw = raw.get("points")
+    if not isinstance(pts_raw, list) or len(pts_raw) < 3:
+        got = len(pts_raw) if isinstance(pts_raw, list) else type(pts_raw).__name__
+        errors.append(f"{ctx}.points: face must have at least 3 points, got {got}")
+        return None
+    pts: list[tuple[float, float, float]] = []
+    for idx, p in enumerate(pts_raw):
+        pt = _parse_point3(p, f"{ctx}.points[{idx}]", unit_scale, errors)
+        if pt is not None:
+            pts.append(pt)
+    if len(pts) != len(pts_raw):
+        return None
+
+    holes_out: list[list[tuple[float, float, float]]] = []
+    holes_raw = raw.get("holes")
+    if holes_raw is not None:
+        if not isinstance(holes_raw, list):
+            errors.append(f"{ctx}.holes: expected a list of point loops")
+            return None
+        for h_idx, h_ring in enumerate(holes_raw):
+            if not isinstance(h_ring, list) or len(h_ring) < 3:
+                got = len(h_ring) if isinstance(h_ring, list) else type(h_ring).__name__
+                errors.append(f"{ctx}.holes[{h_idx}]: hole must have at least 3 points, got {got}")
+                continue
+            ring_pts: list[tuple[float, float, float]] = []
+            for p_idx, p in enumerate(h_ring):
+                pt = _parse_point3(p, f"{ctx}.holes[{h_idx}][{p_idx}]", unit_scale, errors)
+                if pt is not None:
+                    ring_pts.append(pt)
+            if len(ring_pts) == len(h_ring):
+                holes_out.append(ring_pts)
+
+    mat_name = raw.get("material")
+    if mat_name is not None and (not isinstance(mat_name, str) or mat_name not in valid_materials):
+        errors.append(f"{ctx}.material: unknown material {mat_name!r}")
+
+    back_mat_name = raw.get("back_material")
+    if back_mat_name is not None and (
+        not isinstance(back_mat_name, str) or back_mat_name not in valid_materials
+    ):
+        errors.append(f"{ctx}.back_material: unknown material {back_mat_name!r}")
+
+    tag_name = raw.get("tag")
+    if tag_name is not None and (not isinstance(tag_name, str) or tag_name not in valid_tags):
+        errors.append(f"{ctx}.tag: unknown tag {tag_name!r}")
+
+    for flag in ("hidden", "soft_edges", "smooth_edges", "hidden_edges", "auto_triangulate"):
+        if flag in raw and not isinstance(raw[flag], bool):
+            errors.append(f"{ctx}.{flag}: expected boolean, got {type(raw[flag]).__name__}")
+
+    attrs = _parse_attr_dicts(raw.get("attributes"), f"{ctx}.attributes", errors)
+
+    return {
+        "points": pts,
+        "holes": holes_out,
+        "material": mat_name,
+        "back_material": back_mat_name,
+        "tag": tag_name,
+        "hidden": bool(raw.get("hidden", False)),
+        "soft_edges": bool(raw.get("soft_edges", False)),
+        "smooth_edges": bool(raw.get("smooth_edges", False)),
+        "hidden_edges": bool(raw.get("hidden_edges", False)),
+        "auto_triangulate": bool(raw.get("auto_triangulate", False)),
+        "attribute_dicts": attrs,
+    }
+
+
+def _validate_instance_spec(
+    raw: Any,
+    ctx: str,
+    unit_scale: float,
+    valid_defs: set[str],
+    valid_materials: set[str],
+    valid_tags: set[str],
+    errors: list[str],
+) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        errors.append(f"{ctx}: expected an instance object, got {type(raw).__name__}")
+        return None
+    _check_unknown_keys(raw, _BUILD_INST_KEYS, ctx, errors)
+
+    def_name = raw.get("definition")
+    if not isinstance(def_name, str) or not def_name:
+        errors.append(f"{ctx}.definition: required non-empty definition name")
+        return None
+    if def_name not in valid_defs:
+        errors.append(f"{ctx}.definition: unknown definition {def_name!r}")
+
+    inst_name = raw.get("name")
+    if inst_name is not None and not isinstance(inst_name, str):
+        errors.append(f"{ctx}.name: expected string, got {type(inst_name).__name__}")
+
+    translation = (0.0, 0.0, 0.0)
+    if "translation" in raw and raw["translation"] is not None:
+        t_pt = _parse_point3(raw["translation"], f"{ctx}.translation", unit_scale, errors)
+        if t_pt is not None:
+            translation = t_pt
+
+    mat3 = _parse_instance_linear_matrix(raw, ctx, errors)
+
+    mat_name = raw.get("material")
+    if mat_name is not None and (not isinstance(mat_name, str) or mat_name not in valid_materials):
+        errors.append(f"{ctx}.material: unknown material {mat_name!r}")
+
+    tag_name = raw.get("tag")
+    if tag_name is not None and (not isinstance(tag_name, str) or tag_name not in valid_tags):
+        errors.append(f"{ctx}.tag: unknown tag {tag_name!r}")
+
+    if "hidden" in raw and not isinstance(raw["hidden"], bool):
+        errors.append(f"{ctx}.hidden: expected boolean, got {type(raw['hidden']).__name__}")
+
+    attrs = _parse_attr_dicts(raw.get("attributes"), f"{ctx}.attributes", errors)
+
+    return {
+        "definition": def_name,
+        "name": inst_name,
+        "translation": translation,
+        "matrix3x3": mat3,
+        "material": mat_name,
+        "tag": tag_name,
+        "hidden": bool(raw.get("hidden", False)),
+        "attribute_dicts": attrs,
+    }
+
+
+def _toposort_definitions(
+    defs_by_name: dict[str, dict[str, Any]],
+    errors: list[str],
+) -> list[str]:
+    """Return definition names ordered child-before-parent, or record a cycle error."""
+    state: dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
+    order: list[str] = []
+    stack: list[str] = []
+
+    def _visit(name: str) -> None:
+        st = state.get(name, 0)
+        if st == 2:
+            return
+        if st == 1:
+            cyc_start = stack.index(name)
+            cycle_str = " -> ".join(stack[cyc_start:] + [name])
+            errors.append(f"definitions: cyclic definition reference detected: {cycle_str}")
+            return
+        state[name] = 1
+        stack.append(name)
+        for child_inst in defs_by_name[name]["instances"]:
+            child_def = child_inst["definition"]
+            if child_def in defs_by_name:
+                _visit(child_def)
+        stack.pop()
+        state[name] = 2
+        order.append(name)
+
+    for def_name in defs_by_name:
+        _visit(def_name)
+    return order
+
+
+def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
+    """Validate and normalize a declarative ``file_build`` JSON geometry plan.
+
+    Returns ``(normalized_plan, [])`` on success or ``(None, errors)`` on any
+    schema, numeric, reference, or cycle violation.
+    """
+    errors: list[str] = []
+    if not isinstance(plan, dict):
+        return None, [f"plan must be a JSON object/dict, got {type(plan).__name__}"]
+
+    _check_unknown_keys(plan, _BUILD_TOP_KEYS, "plan", errors)
+
+    units = plan.get("units", "mm")
+    if not isinstance(units, str) or units not in _BUILD_UNIT_TO_INCHES:
+        errors.append(f"plan.units: expected one of 'mm', 'm', 'in', got {units!r}")
+        unit_scale = 1.0 / INCHES_TO_MM
+    else:
+        unit_scale = _BUILD_UNIT_TO_INCHES[units]
+
+    fmt = plan.get("format", "vff")
+    if not isinstance(fmt, str) or fmt not in ("vff", "classic"):
+        errors.append(f"plan.format: expected 'vff' or 'classic', got {fmt!r}")
+
+    model_attrs = _parse_attr_dicts(plan.get("attributes"), "plan.attributes", errors)
+
+    # 1. Materials
+    materials_out: list[dict[str, Any]] = []
+    valid_materials: set[str] = set()
+    raw_materials = plan.get("materials", [])
+    if not isinstance(raw_materials, list):
+        errors.append("plan.materials: expected a list")
+    else:
+        for idx, m in enumerate(raw_materials):
+            ctx = f"materials[{idx}]"
+            if not isinstance(m, dict):
+                errors.append(f"{ctx}: expected an object, got {type(m).__name__}")
+                continue
+            _check_unknown_keys(m, _BUILD_MATERIAL_KEYS, ctx, errors)
+            name = m.get("name")
+            if not isinstance(name, str) or not name.strip():
+                errors.append(f"{ctx}.name: required non-empty string")
+                continue
+            if name in valid_materials:
+                errors.append(f"{ctx}.name: duplicate material name {name!r}")
+                continue
+            if "color" not in m:
+                errors.append(f"{ctx}.color: required color")
+                continue
+            rgba = _parse_color_rgba(m["color"], f"{ctx}.color", errors)
+            opacity: float | None = None
+            if "opacity" in m and m["opacity"] is not None:
+                op = _finite_number(m["opacity"], f"{ctx}.opacity", errors)
+                if op is not None:
+                    if not (0.0 <= op <= 1.0):
+                        errors.append(f"{ctx}.opacity: must be between 0.0 and 1.0, got {op}")
+                    else:
+                        opacity = op
+            attrs = _parse_attr_dicts(m.get("attributes"), f"{ctx}.attributes", errors)
+            valid_materials.add(name)
+            if rgba is not None:
+                materials_out.append(
+                    {
+                        "name": name,
+                        "rgba": rgba,
+                        "opacity": opacity,
+                        "attribute_dicts": attrs,
+                    }
+                )
+
+    # 2. Tags (layers)
+    tags_out: list[dict[str, Any]] = []
+    valid_tags: set[str] = {DEFAULT_TAG}
+    seen_custom_tags: set[str] = set()
+    raw_tags = plan.get("tags", [])
+    if not isinstance(raw_tags, list):
+        errors.append("plan.tags: expected a list")
+    else:
+        for idx, t in enumerate(raw_tags):
+            ctx = f"tags[{idx}]"
+            if isinstance(t, str):
+                if not t.strip():
+                    errors.append(f"{ctx}: tag name must be a non-empty string")
+                    continue
+                if t in seen_custom_tags:
+                    errors.append(f"{ctx}: duplicate tag name {t!r}")
+                    continue
+                seen_custom_tags.add(t)
+                valid_tags.add(t)
+                if t != DEFAULT_TAG:
+                    tags_out.append(
+                        {"name": t, "color": None, "hidden": False, "attribute_dicts": ()}
+                    )
+            elif isinstance(t, dict):
+                _check_unknown_keys(t, _BUILD_TAG_KEYS, ctx, errors)
+                name = t.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    errors.append(f"{ctx}.name: required non-empty string")
+                    continue
+                if name in seen_custom_tags:
+                    errors.append(f"{ctx}.name: duplicate tag name {name!r}")
+                    continue
+                color = None
+                if "color" in t and t["color"] is not None:
+                    rgba = _parse_color_rgba(t["color"], f"{ctx}.color", errors)
+                    if rgba is not None:
+                        color = rgba[:3]
+                if "hidden" in t and not isinstance(t["hidden"], bool):
+                    errors.append(
+                        f"{ctx}.hidden: expected boolean, got {type(t['hidden']).__name__}"
+                    )
+                attrs = _parse_attr_dicts(t.get("attributes"), f"{ctx}.attributes", errors)
+                seen_custom_tags.add(name)
+                valid_tags.add(name)
+                if name != DEFAULT_TAG:
+                    tags_out.append(
+                        {
+                            "name": name,
+                            "color": color,
+                            "hidden": bool(t.get("hidden", False)),
+                            "attribute_dicts": attrs,
+                        }
+                    )
+            else:
+                errors.append(
+                    f"{ctx}: expected a tag name string or object, got {type(t).__name__}"
+                )
+
+    # 3. Collect declared definition names first (allows any order of nested refs)
+    raw_defs = plan.get("definitions", [])
+    valid_defs: set[str] = set()
+    if not isinstance(raw_defs, list):
+        errors.append("plan.definitions: expected a list")
+        raw_defs = []
+    else:
+        for idx, d in enumerate(raw_defs):
+            if not isinstance(d, dict):
+                errors.append(f"definitions[{idx}]: expected an object, got {type(d).__name__}")
+                continue
+            name = d.get("name")
+            if not isinstance(name, str) or not name.strip():
+                errors.append(f"definitions[{idx}].name: required non-empty string")
+                continue
+            if name in valid_defs:
+                errors.append(f"definitions[{idx}].name: duplicate definition name {name!r}")
+                continue
+            valid_defs.add(name)
+
+    # 4. Validate definition bodies
+    defs_by_name: dict[str, dict[str, Any]] = {}
+    for idx, d in enumerate(raw_defs):
+        if not isinstance(d, dict):
+            continue
+        ctx = f"definitions[{idx}]"
+        _check_unknown_keys(d, _BUILD_DEF_KEYS, ctx, errors)
+        name = d.get("name")
+        if not isinstance(name, str) or not name.strip() or name in defs_by_name:
+            continue
+        for flag in ("is_group", "always_faces_camera", "shadows_face_sun"):
+            if flag in d and not isinstance(d[flag], bool):
+                errors.append(f"{ctx}.{flag}: expected boolean, got {type(d[flag]).__name__}")
+
+        def_faces: list[dict[str, Any]] = []
+        raw_def_faces = d.get("faces", [])
+        if not isinstance(raw_def_faces, list):
+            errors.append(f"{ctx}.faces: expected a list")
+        else:
+            for f_idx, f_raw in enumerate(raw_def_faces):
+                f_spec = _validate_face_spec(
+                    f_raw, f"{ctx}.faces[{f_idx}]", unit_scale, valid_materials, valid_tags, errors
+                )
+                if f_spec is not None:
+                    def_faces.append(f_spec)
+
+        def_insts: list[dict[str, Any]] = []
+        raw_def_insts = d.get("instances", [])
+        if not isinstance(raw_def_insts, list):
+            errors.append(f"{ctx}.instances: expected a list")
+        else:
+            for i_idx, i_raw in enumerate(raw_def_insts):
+                i_spec = _validate_instance_spec(
+                    i_raw,
+                    f"{ctx}.instances[{i_idx}]",
+                    unit_scale,
+                    valid_defs,
+                    valid_materials,
+                    valid_tags,
+                    errors,
+                )
+                if i_spec is not None:
+                    def_insts.append(i_spec)
+
+        if not raw_def_faces and not raw_def_insts:
+            errors.append(
+                f"{ctx} ({name!r}): definition must contain at least one face or one child instance"
+            )
+
+        attrs = _parse_attr_dicts(d.get("attributes"), f"{ctx}.attributes", errors)
+        defs_by_name[name] = {
+            "name": name,
+            "is_group": bool(d.get("is_group", False)),
+            "always_faces_camera": bool(d.get("always_faces_camera", False)),
+            "shadows_face_sun": bool(d.get("shadows_face_sun", False)),
+            "faces": def_faces,
+            "instances": def_insts,
+            "attribute_dicts": attrs,
+        }
+
+    def_order = _toposort_definitions(defs_by_name, errors)
+
+    # 5. Root faces & instances
+    root_faces: list[dict[str, Any]] = []
+    raw_root_faces = plan.get("faces", [])
+    if not isinstance(raw_root_faces, list):
+        errors.append("plan.faces: expected a list")
+    else:
+        for f_idx, f_raw in enumerate(raw_root_faces):
+            f_spec = _validate_face_spec(
+                f_raw, f"faces[{f_idx}]", unit_scale, valid_materials, valid_tags, errors
+            )
+            if f_spec is not None:
+                root_faces.append(f_spec)
+
+    root_insts: list[dict[str, Any]] = []
+    raw_root_insts = plan.get("instances", [])
+    if not isinstance(raw_root_insts, list):
+        errors.append("plan.instances: expected a list")
+    else:
+        for i_idx, i_raw in enumerate(raw_root_insts):
+            i_spec = _validate_instance_spec(
+                i_raw,
+                f"instances[{i_idx}]",
+                unit_scale,
+                valid_defs,
+                valid_materials,
+                valid_tags,
+                errors,
+            )
+            if i_spec is not None:
+                root_insts.append(i_spec)
+
+    if not raw_root_faces and not raw_root_insts:
+        errors.append("plan: model must contain at least one root face or one root instance")
+
+    # 6. Scenes
+    scenes_out: list[dict[str, Any]] = []
+    raw_scenes = plan.get("scenes", [])
+    if not isinstance(raw_scenes, list):
+        errors.append("plan.scenes: expected a list")
+    else:
+        for s_idx, s_raw in enumerate(raw_scenes):
+            ctx = f"scenes[{s_idx}]"
+            if not isinstance(s_raw, dict):
+                errors.append(f"{ctx}: expected an object, got {type(s_raw).__name__}")
+                continue
+            _check_unknown_keys(s_raw, _BUILD_SCENE_KEYS, ctx, errors)
+            s_name = s_raw.get("name")
+            if not isinstance(s_name, str) or not s_name.strip():
+                errors.append(f"{ctx}.name: required non-empty string")
+                continue
+            eye = _parse_point3(s_raw.get("eye"), f"{ctx}.eye", unit_scale, errors)
+            target = _parse_point3(s_raw.get("target"), f"{ctx}.target", unit_scale, errors)
+            up = None
+            if "up" in s_raw and s_raw["up"] is not None:
+                up = _parse_raw_vec3(s_raw["up"], f"{ctx}.up", errors)
+            if "perspective" in s_raw and not isinstance(s_raw["perspective"], bool):
+                errors.append(f"{ctx}.perspective: expected boolean")
+            fov = 35.0
+            if "fov" in s_raw and s_raw["fov"] is not None:
+                f_val = _finite_number(s_raw["fov"], f"{ctx}.fov", errors)
+                if f_val is not None:
+                    if not (0.0 < f_val < 180.0):
+                        errors.append(f"{ctx}.fov: must be strictly between 0 and 180, got {f_val}")
+                    else:
+                        fov = f_val
+            ortho_h = 200.0
+            if "ortho_height" in s_raw and s_raw["ortho_height"] is not None:
+                o_val = _finite_number(s_raw["ortho_height"], f"{ctx}.ortho_height", errors)
+                if o_val is not None:
+                    if o_val <= 0.0:
+                        errors.append(f"{ctx}.ortho_height: must be > 0, got {o_val}")
+                    else:
+                        ortho_h = o_val * unit_scale
+            hidden_tags: list[str] = []
+            if "hidden_tags" in s_raw and s_raw["hidden_tags"] is not None:
+                if not isinstance(s_raw["hidden_tags"], list):
+                    errors.append(f"{ctx}.hidden_tags: expected a list of tag names")
+                else:
+                    for ht_idx, ht in enumerate(s_raw["hidden_tags"]):
+                        if not isinstance(ht, str) or ht not in valid_tags:
+                            errors.append(f"{ctx}.hidden_tags[{ht_idx}]: unknown tag {ht!r}")
+                        else:
+                            hidden_tags.append(ht)
+            if eye is not None and target is not None:
+                scenes_out.append(
+                    {
+                        "name": s_name,
+                        "eye": eye,
+                        "target": target,
+                        "up": up,
+                        "perspective": bool(s_raw.get("perspective", True)),
+                        "fov": fov,
+                        "ortho_height": ortho_h,
+                        "hidden_tags": hidden_tags,
+                    }
+                )
+
+    if errors:
+        return None, errors
+
+    return (
+        {
+            "units": units,
+            "format": fmt,
+            "attribute_dicts": model_attrs,
+            "materials": materials_out,
+            "tags": tags_out,
+            "definitions_order": def_order,
+            "definitions_by_name": defs_by_name,
+            "faces": root_faces,
+            "instances": root_insts,
+            "scenes": scenes_out,
+        },
+        [],
+    )
+
+
+def file_build(
+    plan: dict[str, Any],
+    out_path: str,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Build and write a new ``.skp`` file from a declarative JSON geometry plan.
+
+    Uses OpenSKP's public writer (``openskp.create_vff()`` or ``openskp.create()``).
+    Validates the full plan before touching disk, and never overwrites an existing
+    file unless ``overwrite=True``.
+    """
+    out_str = (out_path or "").strip()
+    if not out_str:
+        return {"error": "out_path is required and must end with '.skp'."}
+    try:
+        dst = pathlib.Path(out_str).expanduser().resolve()
+    except OSError as exc:
+        return {"error": f"Invalid out_path {out_path!r}: {exc}"}
+
+    if dst.exists() and dst.is_dir():
+        return {
+            "error": f"out_path is a directory, not a .skp file: {dst}",
+            "output_path": str(dst),
+        }
+    if dst.suffix.lower() != ".skp":
+        ext = dst.suffix or "<none>"
+        return {
+            "error": f"out_path must have a '.skp' extension, got {ext!r}: {dst}",
+            "output_path": str(dst),
+        }
+    if dst.exists() and not overwrite:
+        return {
+            "error": (
+                f"Refusing to overwrite existing file: {dst} (pass overwrite=True to replace it)."
+            ),
+            "output_path": str(dst),
+        }
+
+    normalized, errors = validate_build_plan(plan)
+    if errors or normalized is None:
+        return {
+            "error": f"Invalid build plan ({len(errors)} error(s)): {errors[0]}",
+            "validation_errors": errors,
+        }
+
+    fmt = normalized["format"]
+    try:
+        if fmt == "classic":
+            builder: Any = openskp.create(attribute_dicts=normalized["attribute_dicts"])
+        else:
+            builder = openskp.create_vff()
+            if normalized["attribute_dicts"]:
+                builder.set_model_attributes(attribute_dicts=normalized["attribute_dicts"])
+
+        mat_ids: dict[str, int] = {}
+        for m in normalized["materials"]:
+            mat_ids[m["name"]] = builder.add_material(
+                m["name"],
+                m["rgba"],
+                opacity=m["opacity"],
+                attribute_dicts=m["attribute_dicts"],
+            )
+
+        tag_ids: dict[str, int] = {}
+        for t in normalized["tags"]:
+            tag_ids[t["name"]] = builder.add_layer(
+                t["name"],
+                color=t["color"] if t["color"] is not None else (120, 120, 120),
+                hidden=t["hidden"],
+                attribute_dicts=t["attribute_dicts"],
+            )
+
+        def _emit_face(target: Any, f: dict[str, Any]) -> None:
+            target.add_face(
+                f["points"],
+                material=mat_ids[f["material"]] if f["material"] is not None else None,
+                back_material=(
+                    mat_ids[f["back_material"]] if f["back_material"] is not None else None
+                ),
+                layer=tag_ids.get(f["tag"]) if f["tag"] is not None else None,
+                hidden=f["hidden"],
+                soft_edges=f["soft_edges"],
+                smooth_edges=f["smooth_edges"],
+                hidden_edges=f["hidden_edges"],
+                auto_triangulate=f["auto_triangulate"],
+                holes=f["holes"],
+                attribute_dicts=f["attribute_dicts"],
+            )
+
+        def _emit_instance(target: Any, inst: dict[str, Any], def_map: dict[str, Any]) -> None:
+            target.add_instance(
+                def_map[inst["definition"]],
+                name=inst["name"],
+                translation=inst["translation"],
+                matrix3x3=inst["matrix3x3"],
+                material=mat_ids[inst["material"]] if inst["material"] is not None else None,
+                layer=tag_ids.get(inst["tag"]) if inst["tag"] is not None else None,
+                hidden=inst["hidden"],
+                attribute_dicts=inst["attribute_dicts"],
+            )
+
+        def_builders: dict[str, Any] = {}
+        defs_by_name = normalized["definitions_by_name"]
+        for def_name in normalized["definitions_order"]:
+            d_spec = defs_by_name[def_name]
+            with builder.add_component_definition(
+                d_spec["name"],
+                is_group=d_spec["is_group"],
+                always_faces_camera=d_spec["always_faces_camera"],
+                shadows_face_sun=d_spec["shadows_face_sun"],
+                attribute_dicts=d_spec["attribute_dicts"],
+            ) as d_ctx:
+                for f in d_spec["faces"]:
+                    _emit_face(d_ctx, f)
+                for inst in d_spec["instances"]:
+                    _emit_instance(d_ctx, inst, def_builders)
+            def_builders[def_name] = d_ctx
+
+        for f in normalized["faces"]:
+            _emit_face(builder, f)
+        for inst in normalized["instances"]:
+            _emit_instance(builder, inst, def_builders)
+
+        for sc in normalized["scenes"]:
+            hidden_layer_ids = [tag_ids[ht] for ht in sc["hidden_tags"] if ht in tag_ids]
+            builder.add_scene(
+                sc["name"],
+                eye=sc["eye"],
+                target=sc["target"],
+                up=sc["up"],
+                perspective=sc["perspective"],
+                fov=sc["fov"],
+                ortho_height=sc["ortho_height"],
+                hidden_layers=hidden_layer_ids,
+            )
+
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        # Write via sibling temp file and atomic replace so failed writes never clobber dst
+        fd, tmp_name = tempfile.mkstemp(prefix=".saie_build_", suffix=".skp", dir=str(dst.parent))
+        os.close(fd)
+        tmp_path = pathlib.Path(tmp_name)
+        try:
+            builder.save(str(tmp_path))
+            os.replace(str(tmp_path), str(dst))
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+    except Exception as exc:
+        return {
+            "error": f"Failed to write .skp file: {exc}",
+            "output_path": str(dst),
+        }
+
+    # Count recursive placed instances and faces written (definitions_order is child-before-parent)
+    memo: dict[str, tuple[int, int]] = {}
+    for def_name in normalized["definitions_order"]:
+        spec = defs_by_name[def_name]
+        f_cnt = len(spec["faces"])
+        i_cnt = 0
+        for child in spec["instances"]:
+            cf, ci = memo[child["definition"]]
+            f_cnt += cf
+            i_cnt += 1 + ci
+        memo[def_name] = (f_cnt, i_cnt)
+
+    total_faces = len(normalized["faces"])
+    total_instances = 0
+    for inst in normalized["instances"]:
+        cf, ci = memo[inst["definition"]]
+        total_faces += cf
+        total_instances += 1 + ci
+
+    return {
+        "status": "built",
+        "output_path": str(dst),
+        "size_bytes": dst.stat().st_size if dst.exists() else 0,
+        "format": fmt,
+        "units": normalized["units"],
+        "counts": {
+            "materials": len(normalized["materials"]),
+            "tags": len(normalized["tags"]) + 1,  # includes Layer0
+            "definitions": len(normalized["definitions_order"]),
+            "root_instances": len(normalized["instances"]),
+            "total_instances": total_instances,
+            "root_faces": len(normalized["faces"]),
+            "total_faces": total_faces,
+            "scenes": len(normalized["scenes"]),
         },
     }

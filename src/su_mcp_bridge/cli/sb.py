@@ -22,7 +22,7 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
-    sb file info|tree|inspect|quantities|export|provenance|compare|scrub ...
+    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build ...
                                        Offline .skp file mode (no SketchUp needed)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
@@ -552,6 +552,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_f_scrub.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_f_build = file_sub.add_parser(
+        "build", help="Write a new .skp file from a declarative JSON geometry plan"
+    )
+    p_f_build.add_argument("plan", help="Path to JSON plan file (see docs/FILE_BUILD_SCHEMA.md)")
+    p_f_build.add_argument("out_path", help="Destination .skp file path")
+    p_f_build.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=False,
+        help="Allow overwriting an existing .skp file",
+    )
+    p_f_build.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -916,6 +929,7 @@ def _emit_file_result(result: dict, as_json: bool) -> None:
 def cmd_file(args):
     """Offline .skp file mode commands via OpenSKP (no SketchUp needed)."""
     from su_mcp_bridge.core.file_mode import (
+        file_build,
         file_compare,
         file_export,
         file_info,
@@ -929,7 +943,7 @@ def cmd_file(args):
     subcmd = getattr(args, "file_command", None)
     if not subcmd:
         print(
-            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub> ...",
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1150,6 +1164,32 @@ def cmd_file(args):
         for item in result.get("removed", []):
             src = item.get("source", {})
             print(f"  - [{item.get('kind')}] {item.get('value')}  ({src.get('record', '')})")
+        return
+
+    if subcmd == "build":
+        try:
+            with open(args.plan, encoding="utf-8") as fh:
+                plan_data = json.load(fh)
+        except OSError as exc:
+            _emit_file_result({"error": f"Failed to read plan file {args.plan!r}: {exc}"}, as_json)
+            return
+        except json.JSONDecodeError as exc:
+            _emit_file_result({"error": f"Invalid JSON in plan file {args.plan!r}: {exc}"}, as_json)
+            return
+        result = file_build(plan_data, out_path=args.out_path, overwrite=args.overwrite)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        c = result["counts"]
+        print(
+            f"Built {result['format'].upper()} .skp: {result['output_path']} "
+            f"({result['size_bytes']} bytes, units={result['units']})"
+        )
+        print(
+            f"Counts: {c['definitions']} definitions, {c['total_instances']} placed instances "
+            f"({c['root_instances']} root), {c['total_faces']} faces, "
+            f"{c['materials']} materials, {c['tags']} tags, {c['scenes']} scenes"
+        )
         return
 
 

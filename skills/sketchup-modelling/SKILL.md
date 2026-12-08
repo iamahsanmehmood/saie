@@ -90,6 +90,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Comparing two `.skp` files or revisions** (`file_compare`: diffs definitions, instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds—matched by names and content, never internal IDs).
 - **Scrubbing provenance metadata before sharing** (`file_scrub`: previews with `dry_run=True` or writes a scrubbed copy via OpenSKP without ever overwriting the input file).
 - **Exporting to interchange formats** (`file_export`: `glb`, `obj`, `stl`, `ply`, `ifc` [IFC4], `dae`, `kmz`, `json`, `dxf`—writes to a separate output path and never overwrites the input `.skp`).
+- **Writing a new `.skp` directly from explicit geometry in one call** (`file_build`: validates a declarative JSON plan of definitions, instances with transforms, faces with holes, materials, tags, and scenes—see `docs/FILE_BUILD_SCHEMA.md`—and writes a `.skp` file via OpenSKP without overwriting unless `overwrite=True`; open the resulting file in SketchUp with `open_file` if live editing or rendering is needed).
 
 ### Use Live SketchUp Mode (bridge-backed tools) when:
 - **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`).

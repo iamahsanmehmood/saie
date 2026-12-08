@@ -1,11 +1,12 @@
 """tests/unit/test_file_mode.py — Offline OpenSKP file mode & saved-model verification tests.
 
-Covers all eight `file_*` tools (`file_info`, `file_tree`, `file_inspect`,
+Covers all nine `file_*` tools (`file_info`, `file_tree`, `file_inspect`,
 `file_quantities`, `file_export`, `file_provenance`, `file_compare`,
-`file_scrub`), the offline comparison engine (`compare_saved_file`) and mocked
-live-bridge `verify_saved` MCP tool, the `saie file` CLI subcommands, error
-handling (missing, non-.skp, directory, empty, and truncated files),
-project-folder export routing across all seven formats, and full MCP stdio
+`file_scrub`, `file_build`), the offline comparison engine (`compare_saved_file`)
+and mocked live-bridge `verify_saved` MCP tool, the `saie file` CLI subcommands,
+error handling (missing, non-.skp, directory, empty, and truncated files),
+project-folder export routing across all nine formats, declarative `.skp`
+building (including a 1,000-member LGS-style wall proof), and full MCP stdio
 server execution with nothing listening on the SketchUp WebSocket port.
 
 All `.skp` models are constructed programmatically inside the tests using
@@ -40,6 +41,7 @@ from su_mcp_bridge.core.file_mode import (
     INCHES_TO_MM,
     SUPPORTED_EXPORT_FORMATS,
     compare_saved_file,
+    file_build,
     file_compare,
     file_export,
     file_info,
@@ -48,6 +50,7 @@ from su_mcp_bridge.core.file_mode import (
     file_quantities,
     file_scrub,
     file_tree,
+    validate_build_plan,
 )
 from su_mcp_bridge.mcp_server import server as mcp_server_mod
 
@@ -870,7 +873,7 @@ def test_mcp_tools_direct_never_touch_bridge(
     isolated_project: project_mod.ProjectContext,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Calling all 8 file_* MCP tools directly must never instantiate SketchUpWSClient."""
+    """Calling all 9 file_* MCP tools directly must never instantiate SketchUpWSClient."""
     monkeypatch.setattr(mcp_server_mod, "_client", None)
 
     def _forbid_bridge(*args: Any, **kwargs: Any) -> Any:
@@ -896,6 +899,17 @@ def test_mcp_tools_direct_never_touch_bridge(
         )
     )
     assert "error" not in scrub_res and scrub_res["status"] == "dry_run"
+    built_path = tmp_path / "direct_built.skp"
+    build_res = json.loads(
+        mcp_server_mod.file_build(
+            plan={
+                "units": "mm",
+                "faces": [{"points": [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0], [0, 1000, 0]]}],
+            },
+            out_path=str(built_path),
+        )
+    )
+    assert "error" not in build_res and build_res["status"] == "built" and built_path.exists()
     assert mcp_server_mod._client is None
 
 
@@ -914,6 +928,7 @@ def test_mcp_server_stdio_works_without_websocket_listener(
     env["SKETCHUP_PORT"] = str(dead_port)
     export_dir = tmp_path / "mcp_exports"
     scrub_out = tmp_path / "mcp_scrubbed.skp"
+    build_out = tmp_path / "mcp_built.skp"
 
     async def _run() -> None:
         params = StdioServerParameters(
@@ -937,6 +952,7 @@ def test_mcp_server_stdio_works_without_websocket_listener(
                 "file_provenance",
                 "file_compare",
                 "file_scrub",
+                "file_build",
                 "verify_saved",
             ):
                 assert expected in names
@@ -1001,6 +1017,32 @@ def test_mcp_server_stdio_works_without_websocket_listener(
             )
             assert scrub_res["status"] == "scrubbed"
             assert scrub_out.exists()
+
+            build_res = _payload(
+                await session.call_tool(
+                    "file_build",
+                    {
+                        "plan": {
+                            "units": "mm",
+                            "materials": [{"name": "Steel", "color": [180, 185, 190]}],
+                            "tags": ["Framing"],
+                            "faces": [
+                                {
+                                    "points": [[0, 0, 0], [500, 0, 0], [500, 500, 0], [0, 500, 0]],
+                                    "material": "Steel",
+                                    "tag": "Framing",
+                                }
+                            ],
+                        },
+                        "out_path": str(build_out),
+                    },
+                )
+            )
+            assert build_res["status"] == "built"
+            assert build_out.exists()
+            built_info = _payload(await session.call_tool("file_info", {"path": str(build_out)}))
+            assert built_info["counts"]["faces"] == 1
+            assert math.isclose(built_info["bounds_mm"]["size"][0], 500.0, abs_tol=0.05)
 
     asyncio.run(_run())
 
@@ -1137,6 +1179,51 @@ def test_cli_file_subcommands(vff_building: pathlib.Path, tmp_path: pathlib.Path
     r_ow = _run_cli("file", "scrub", str(vff_building), str(vff_building), dead_port=port)
     assert r_ow.returncode != 0
     assert "overwrite" in r_ow.stderr.lower()
+
+    # build (--json, human-readable, overwrite guard, --overwrite, bad plan JSON)
+    plan_file = tmp_path / "cli_plan.json"
+    plan_file.write_text(
+        json.dumps(
+            {
+                "units": "mm",
+                "materials": [{"name": "PanelMat", "color": "#4488cc"}],
+                "tags": ["Panels"],
+                "faces": [
+                    {
+                        "points": [[0, 0, 0], [1000, 0, 0], [1000, 500, 0], [0, 500, 0]],
+                        "material": "PanelMat",
+                        "tag": "Panels",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli_built = tmp_path / "cli_built.skp"
+    r_bld = _run_cli("file", "build", str(plan_file), str(cli_built), "--json", dead_port=port)
+    assert r_bld.returncode == 0, r_bld.stderr
+    bld_json = json.loads(r_bld.stdout)
+    assert bld_json["status"] == "built"
+    assert cli_built.exists()
+
+    # Existing output refused without --overwrite
+    r_bld_ow = _run_cli("file", "build", str(plan_file), str(cli_built), dead_port=port)
+    assert r_bld_ow.returncode != 0
+    assert "overwrite" in r_bld_ow.stderr.lower()
+
+    # Allowed with --overwrite (human-readable)
+    r_bld_hr = _run_cli(
+        "file", "build", str(plan_file), str(cli_built), "--overwrite", dead_port=port
+    )
+    assert r_bld_hr.returncode == 0, r_bld_hr.stderr
+    assert "Built VFF .skp:" in r_bld_hr.stdout
+
+    # Invalid JSON plan returns non-zero cleanly
+    bad_plan = tmp_path / "bad_plan.json"
+    bad_plan.write_text("{not valid json", encoding="utf-8")
+    r_bad = _run_cli("file", "build", str(bad_plan), str(tmp_path / "never.skp"), dead_port=port)
+    assert r_bad.returncode != 0
+    assert "Invalid JSON" in r_bad.stderr
 
     # Error exit code on missing file
     r_err = _run_cli("file", "info", str(tmp_path / "missing.skp"), dead_port=port)
@@ -1614,3 +1701,540 @@ def test_verify_saved_mcp_tool_with_mocked_bridge(
     monkeypatch.setattr(mcp_server_mod, "_call", _save_fail_call)
     res_sf = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
     assert "error" in res_sf and res_sf.get("save_result", {}).get("status") == "save_failed"
+
+
+# ---------------------------------------------------------------------------
+# 13. file_build (1,000-member LGS-style wall proof, features, validation, schema)
+# ---------------------------------------------------------------------------
+
+
+def _box_faces_plan(
+    x0: float,
+    y0: float,
+    z0: float,
+    dx: float,
+    dy: float,
+    dz: float,
+    *,
+    material: str | None = None,
+    tag: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build 6 explicit outward-oriented box faces for a declarative file_build plan."""
+    x1, y1, z1 = x0 + dx, y0 + dy, z0 + dz
+    quads = [
+        [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]],  # bottom (-Z)
+        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],  # top (+Z)
+        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],  # front (-Y)
+        [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],  # back (+Y)
+        [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],  # left (-X)
+        [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],  # right (+X)
+    ]
+    faces: list[dict[str, Any]] = []
+    for pts in quads:
+        f: dict[str, Any] = {"points": pts}
+        if material is not None:
+            f["material"] = material
+        if tag is not None:
+            f["tag"] = tag
+        faces.append(f)
+    return faces
+
+
+def test_file_build_1000_member_lgs_style_wall(tmp_path: pathlib.Path):
+    """Proof: write a 1,000-member LGS-style stud wall in ONE file_build call and read back."""
+    stud_w = 40.0
+    wall_depth = 90.0
+    track_h = 40.0
+    stud_h = 2400.0
+    stud_spacing = 600.0
+    num_studs = 250
+    num_bays = num_studs - 1  # 249
+    noggin_len = stud_spacing - stud_w  # 560.0 mm clear between studs
+    wall_len = num_bays * stud_spacing + stud_w  # 149,440.0 mm
+    wall_h = track_h + stud_h + 2 * track_h  # 2,520.0 mm (bottom track + studs + double top track)
+
+    # Explicit 1,000 member placements: 3 tracks + 250 studs + 747 noggins (3 rows x 249 bays)
+    instances: list[dict[str, Any]] = [
+        {
+            "definition": "Track_90x40",
+            "name": "Track_Bottom",
+            "translation": [0.0, 0.0, 0.0],
+            "material": "GalvSteel_Track",
+            "tag": "Tracks",
+        },
+        {
+            "definition": "Track_90x40",
+            "name": "Track_Top",
+            "translation": [0.0, 0.0, track_h + stud_h],
+            "material": "GalvSteel_Track",
+            "tag": "Tracks",
+        },
+        {
+            "definition": "Track_90x40",
+            "name": "Track_Cap",
+            "translation": [0.0, 0.0, track_h + stud_h + track_h],
+            "material": "GalvSteel_Track",
+            "tag": "Tracks",
+        },
+    ]
+
+    for i in range(num_studs):
+        instances.append(
+            {
+                "definition": "Stud_90x40",
+                "name": f"Stud_{i + 1:03d}",
+                "translation": [i * stud_spacing, 0.0, track_h],
+                "material": "GalvSteel",
+                "tag": "Studs",
+            }
+        )
+
+    for row_idx, z_mm in enumerate((600.0, 1200.0, 1800.0), start=1):
+        for bay in range(num_bays):
+            instances.append(
+                {
+                    "definition": "Noggin_90x40",
+                    "name": f"Noggin_R{row_idx}_{bay + 1:03d}",
+                    "translation": [bay * stud_spacing + stud_w, 0.0, z_mm],
+                    "material": "GalvSteel",
+                    "tag": "Noggins",
+                }
+            )
+
+    assert len(instances) == 1000
+
+    plan: dict[str, Any] = {
+        "units": "mm",
+        "format": "vff",
+        "materials": [
+            {"name": "GalvSteel", "color": [175, 182, 190]},
+            {"name": "GalvSteel_Track", "color": "#96a2b0"},
+        ],
+        "tags": [
+            {"name": "Tracks", "color": [60, 110, 180]},
+            {"name": "Studs", "color": [90, 160, 90]},
+            {"name": "Noggins", "color": [200, 140, 60]},
+        ],
+        "definitions": [
+            {
+                "name": "Track_90x40",
+                "faces": _box_faces_plan(0.0, 0.0, 0.0, wall_len, wall_depth, track_h),
+            },
+            {
+                "name": "Stud_90x40",
+                "faces": _box_faces_plan(0.0, 0.0, 0.0, stud_w, wall_depth, stud_h),
+            },
+            {
+                "name": "Noggin_90x40",
+                "faces": _box_faces_plan(0.0, 0.0, 0.0, noggin_len, wall_depth, track_h),
+            },
+        ],
+        "instances": instances,
+    }
+
+    out_skp = tmp_path / "lgs_wall_1000.skp"
+    built = file_build(plan, out_path=str(out_skp))
+    assert "error" not in built, built
+    assert built["status"] == "built"
+    assert built["format"] == "vff"
+    assert built["units"] == "mm"
+    assert built["counts"]["definitions"] == 3
+    assert built["counts"]["root_instances"] == 1000
+    assert built["counts"]["total_instances"] == 1000
+    assert built["counts"]["total_faces"] == 6000
+    assert out_skp.exists() and built["size_bytes"] > 0
+
+    # Read back directly with OpenSKP and via file_info + file_quantities
+    raw_model = openskp.SkpFile(str(out_skp)).parse()
+    assert len(raw_model.definitions) == 3
+    assert len(raw_model.root.instances) == 1000
+
+    info = file_info(str(out_skp))
+    assert "error" not in info
+    assert info["counts"]["definitions"] == 3
+    assert info["counts"]["instances"] == 1000
+    assert info["counts"]["faces"] == 6000
+    assert info["counts"]["materials"] == 2
+    assert info["counts"]["tags"] == 4  # Layer0 + Tracks + Studs + Noggins
+
+    bounds = info["bounds_mm"]
+    assert math.isclose(bounds["min"][0], 0.0, abs_tol=0.05)
+    assert math.isclose(bounds["min"][1], 0.0, abs_tol=0.05)
+    assert math.isclose(bounds["min"][2], 0.0, abs_tol=0.05)
+    assert math.isclose(bounds["max"][0], wall_len, abs_tol=0.1)
+    assert math.isclose(bounds["max"][1], wall_depth, abs_tol=0.05)
+    assert math.isclose(bounds["max"][2], wall_h, abs_tol=0.05)
+    assert math.isclose(bounds["size"][0], wall_len, abs_tol=0.1)
+    assert math.isclose(bounds["size"][1], wall_depth, abs_tol=0.05)
+    assert math.isclose(bounds["size"][2], wall_h, abs_tol=0.05)
+
+    qty = file_quantities(str(out_skp))
+    assert "error" not in qty
+    assert qty["totals"]["total_instances"] == 1000
+    assert qty["totals"]["face_count"] == 6000
+    assert qty["totals"]["solid_count"] == 1000
+    ic = qty["instance_counts_by_definition"]
+    assert ic["Track_90x40"]["count"] == 3
+    assert ic["Stud_90x40"]["count"] == 250
+    assert ic["Noggin_90x40"]["count"] == 747
+
+    expected_vol_m3 = (
+        3 * (wall_len * wall_depth * track_h)
+        + num_studs * (stud_w * wall_depth * stud_h)
+        + (3 * num_bays) * (noggin_len * wall_depth * track_h)
+    ) / 1e9
+    assert math.isclose(qty["totals"]["total_solid_volume_m3"], expected_vol_m3, rel_tol=1e-4)
+
+
+def test_file_build_features_holes_materials_tags_transforms_and_classic(tmp_path: pathlib.Path):
+    """Exercise faces with holes, RGB/hex/opacity materials, tags, nested defs, transforms, scenes, units, and classic."""
+    plan: dict[str, Any] = {
+        "units": "mm",
+        "format": "vff",
+        "attributes": {"project_meta": {"phase": "design", "rev": 2}},
+        "materials": [
+            {"name": "WallPaint", "color": [220, 210, 195]},
+            {"name": "Glass", "color": "#64b4dc", "opacity": 0.4},
+            {"name": "BackCoat", "color": [90, 90, 90, 255]},
+        ],
+        "tags": [
+            "Shell",
+            {"name": "Assemblies", "color": [80, 130, 190], "hidden": False},
+            {"name": "Guides", "color": "#ff8800", "hidden": True},
+        ],
+        # Intentionally declare ParentPanel BEFORE ChildPost to verify topological sorting
+        "definitions": [
+            {
+                "name": "ParentPanel",
+                "instances": [
+                    {
+                        "definition": "ChildPost",
+                        "name": "Post_Origin",
+                        "translation": [0, 0, 0],
+                    },
+                    {
+                        "definition": "ChildPost",
+                        "name": "Post_RotatedScaled",
+                        "translation": [1000, 0, 0],
+                        "rotation": {"axis": [0, 0, 1], "angle_deg": 90},
+                        "scale": [1.0, 1.0, 2.0],
+                    },
+                ],
+            },
+            {
+                "name": "ChildPost",
+                "faces": _box_faces_plan(0, 0, 0, 100, 200, 500, material="WallPaint"),
+                "attributes": {"member": {"code": "CP-1"}},
+            },
+            {
+                "name": "WallShell",
+                "is_group": True,
+                "faces": [
+                    {
+                        # 4000 x 3000 mm wall face (12 m2) with a 1000 x 2000 mm hole (2 m2) => net 10 m2
+                        "points": [[0, 0, 0], [4000, 0, 0], [4000, 0, 3000], [0, 0, 3000]],
+                        "holes": [
+                            [[1500, 0, 500], [2500, 0, 500], [2500, 0, 2500], [1500, 0, 2500]]
+                        ],
+                        "material": "WallPaint",
+                        "back_material": "BackCoat",
+                        "attributes": {"opening": {"count": 1}},
+                    }
+                ],
+            },
+            {
+                "name": "HelperGroup",
+                "is_group": True,
+                "faces": [
+                    {
+                        "points": [[0, 0, 0], [200, 0, 0], [200, 200, 0], [0, 200, 0]],
+                        "material": "Glass",
+                    }
+                ],
+            },
+        ],
+        "faces": [
+            {
+                # Loose root floor face: 2000 x 1000 mm = 2.0 m2 on Layer0
+                "points": [[0, 0, 0], [2000, 0, 0], [2000, 1000, 0], [0, 1000, 0]],
+                "material": "BackCoat",
+                "tag": "Shell",
+            }
+        ],
+        "instances": [
+            {
+                "definition": "WallShell",
+                "name": "Wall_WithHole",
+                "translation": [0, 0, 0],
+                "tag": "Shell",
+                "attributes": {"inst_meta": {"openings": 1}},
+            },
+            {
+                "definition": "ParentPanel",
+                "name": "Panel_A",
+                "translation": [0, 500, 0],
+                "tag": "Assemblies",
+            },
+            {
+                "definition": "HelperGroup",
+                "name": "Guide_1",
+                "translation": [0, 0, 0],
+                "matrix3x3": [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]],
+                "tag": "Guides",
+            },
+        ],
+        "scenes": [
+            {
+                "name": "IsoView",
+                "eye": [5000, -5000, 4000],
+                "target": [2000, 500, 1500],
+                "up": [0, 0, 1],
+                "perspective": True,
+                "fov": 40.0,
+                "hidden_tags": ["Guides"],
+            }
+        ],
+    }
+
+    vff_out = tmp_path / "features_vff.skp"
+    res_vff = file_build(plan, out_path=str(vff_out))
+    assert "error" not in res_vff, res_vff
+    assert res_vff["counts"]["definitions"] == 4
+    assert res_vff["counts"]["root_instances"] == 3
+    assert (
+        res_vff["counts"]["total_instances"] == 5
+    )  # Wall_WithHole + Panel_A + 2 ChildPosts + Guide_1
+    assert res_vff["counts"]["scenes"] == 1
+
+    info = file_info(str(vff_out))
+    assert info["counts"]["scenes"] == 1
+    assert info["counts"]["materials"] == 3
+    assert info["counts"]["tags"] == 4  # Layer0 + Shell + Assemblies + Guides
+    assert "project_meta" in info["attribute_dictionaries"]
+
+    # Face with hole has net area = (4*3 - 1*2) = 10.0 m2 on tag "Shell", plus 2.0 m2 root floor face
+    qty = file_quantities(str(vff_out), include_hidden=False)
+    assert "Guides" not in qty["face_area_by_tag"]
+    assert math.isclose(qty["face_area_by_tag"]["Shell"]["area_m2"], 10.0, rel_tol=1e-4)
+    root_insp = file_inspect(str(vff_out), target="root")
+    assert math.isclose(root_insp["totals"]["face_area_m2"], 2.0, rel_tol=1e-4)
+    hole_insp = file_inspect(str(vff_out), target="Wall_WithHole")
+    assert math.isclose(hole_insp["totals"]["face_area_m2"], 10.0, rel_tol=1e-4)
+    assert hole_insp["faces"][0]["hole_count"] == 1
+    assert hole_insp["faces"][0]["front_material"] == "WallPaint"
+    assert hole_insp["faces"][0]["back_material"] == "BackCoat"
+    assert hole_insp["attribute_dictionaries"]["instance"]["inst_meta"]["openings"] == 1
+    post_def_insp = file_inspect(str(vff_out), target="ChildPost", kind="definition")
+    assert post_def_insp["attribute_dictionaries"]["member"]["code"] == "CP-1"
+
+    # Including hidden tag reveals scaled HelperGroup: (0.2*2) * (0.2*2) = 0.16 m2
+    qty_all = file_quantities(str(vff_out), include_hidden=True)
+    assert math.isclose(qty_all["face_area_by_tag"]["Guides"]["area_m2"], 0.16, rel_tol=1e-4)
+
+    # Check rotated + Z-scaled ChildPost height = 500 * 2 = 1000 mm and rotated X/Y extents!
+    insp = file_inspect(str(vff_out), target="Post_RotatedScaled")
+    assert "error" not in insp
+    assert insp["is_solid"] is True
+    # Local 100x200x500 rotated 90 deg around Z and scaled Z by 2 => world size 200x100x1000 mm
+    assert math.isclose(insp["bounds_mm"]["size"][0], 200.0, abs_tol=0.1)
+    assert math.isclose(insp["bounds_mm"]["size"][1], 100.0, abs_tol=0.1)
+    assert math.isclose(insp["bounds_mm"]["size"][2], 1000.0, abs_tol=0.1)
+
+    # Same plan written in classic v17 format compares identical in geometry & materials & tags!
+    classic_plan = dict(plan)
+    classic_plan["format"] = "classic"
+    classic_out = tmp_path / "features_classic.skp"
+    res_cls = file_build(classic_plan, out_path=str(classic_out))
+    assert "error" not in res_cls, res_cls
+    assert res_cls["format"] == "classic"
+    assert file_compare(str(vff_out), str(classic_out))["identical"] is True
+    cls_hole_insp = file_inspect(str(classic_out), target="Wall_WithHole")
+    assert cls_hole_insp["faces"][0]["attribute_dictionaries"]["opening"]["count"] == 1
+
+    # Verify units="m" and units="in" produce identical geometry for a 1000 mm square
+    sq_m = tmp_path / "sq_m.skp"
+    sq_in = tmp_path / "sq_in.skp"
+    assert "error" not in file_build(
+        {"units": "m", "faces": [{"points": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]}]},
+        out_path=str(sq_m),
+    )
+    assert "error" not in file_build(
+        {
+            "units": "in",
+            "faces": [
+                {
+                    "points": [
+                        [0, 0, 0],
+                        [1000 / INCHES_TO_MM, 0, 0],
+                        [1000 / INCHES_TO_MM, 1000 / INCHES_TO_MM, 0],
+                        [0, 1000 / INCHES_TO_MM, 0],
+                    ]
+                }
+            ],
+        },
+        out_path=str(sq_in),
+    )
+    assert math.isclose(file_info(str(sq_m))["bounds_mm"]["size"][0], 1000.0, abs_tol=0.05)
+    assert file_compare(str(sq_m), str(sq_in))["identical"] is True
+
+
+def test_file_build_validation_errors_overwrite_and_schema(tmp_path: pathlib.Path):
+    """Validate strict error reporting, overwrite safety, and JSON Schema file validity."""
+    valid_face = {"points": [[0, 0, 0], [100, 0, 0], [100, 100, 0]]}
+    out_skp = tmp_path / "guard.skp"
+
+    # 1. Unknown keys at every level
+    for bad_plan, expected_substr in [
+        ({"faces": [valid_face], "auto_frame": True}, "unknown key"),
+        (
+            {"materials": [{"name": "M", "color": [1, 2, 3], "gloss": 1}], "faces": [valid_face]},
+            "unknown key",
+        ),
+        ({"tags": [{"name": "T", "extra": 1}], "faces": [valid_face]}, "unknown key"),
+        (
+            {
+                "definitions": [{"name": "D", "faces": [valid_face], "bogus": 1}],
+                "faces": [valid_face],
+            },
+            "unknown key",
+        ),
+        ({"faces": [{**valid_face, "extra_face_key": 1}]}, "unknown key"),
+        (
+            {
+                "definitions": [{"name": "D", "faces": [valid_face]}],
+                "instances": [{"definition": "D", "offset": [1, 2, 3]}],
+            },
+            "unknown key",
+        ),
+        (
+            {
+                "definitions": [{"name": "D", "faces": [valid_face]}],
+                "instances": [
+                    {"definition": "D", "rotation": {"axis": [0, 0, 1], "angle_deg": 90, "foo": 1}}
+                ],
+            },
+            "unknown key",
+        ),
+        (
+            {
+                "faces": [valid_face],
+                "scenes": [{"name": "S1", "eye": [0, 0, 10], "target": [0, 0, 0], "bad": 1}],
+            },
+            "unknown key",
+        ),
+    ]:
+        norm, errs = validate_build_plan(bad_plan)
+        assert norm is None and errs
+        assert any(expected_substr in e.lower() for e in errs), errs
+
+    # 2. Faces/holes with fewer than 3 points
+    for bad_plan in [
+        {"faces": [{"points": [[0, 0, 0], [100, 0, 0]]}]},
+        {
+            "faces": [
+                {
+                    "points": [[0, 0, 0], [100, 0, 0], [100, 100, 0]],
+                    "holes": [[[10, 10, 0], [20, 10, 0]]],
+                }
+            ]
+        },
+    ]:
+        res = file_build(bad_plan, out_path=str(out_skp))
+        assert "error" in res and "at least 3 points" in res["error"]
+        assert not out_skp.exists()
+
+    # 3. Non-finite numbers (NaN, +Inf, -Inf) and booleans in numeric slots
+    for bad_val in (float("nan"), float("inf"), float("-inf"), True):
+        norm, errs = validate_build_plan(
+            {"faces": [{"points": [[bad_val, 0, 0], [100, 0, 0], [100, 100, 0]]}]}
+        )
+        assert norm is None and errs
+
+    # 4. Unknown material, tag, and definition references
+    norm, errs = validate_build_plan(
+        {
+            "faces": [{**valid_face, "material": "MissingMat", "tag": "MissingTag"}],
+            "instances": [{"definition": "MissingDef"}],
+        }
+    )
+    assert norm is None and len(errs) >= 3
+
+    # 5. Cyclic definition references (A -> B -> A)
+    norm, errs = validate_build_plan(
+        {
+            "definitions": [
+                {"name": "A", "instances": [{"definition": "B"}]},
+                {"name": "B", "instances": [{"definition": "A"}]},
+            ],
+            "instances": [{"definition": "A"}],
+        }
+    )
+    assert norm is None and any("cyclic" in e.lower() for e in errs), errs
+
+    # 6. Empty root, empty definition, singular matrix, zero axis/scale, conflicting transform
+    for bad_plan in [
+        {},
+        {"definitions": [{"name": "EmptyDef"}], "faces": [valid_face]},
+        {
+            "definitions": [{"name": "D", "faces": [valid_face]}],
+            "instances": [{"definition": "D", "matrix3x3": [1, 0, 0, 0, 0, 0, 0, 0, 1]}],
+        },
+        {
+            "definitions": [{"name": "D", "faces": [valid_face]}],
+            "instances": [{"definition": "D", "rotation": {"axis": [0, 0, 0], "angle_deg": 45}}],
+        },
+        {
+            "definitions": [{"name": "D", "faces": [valid_face]}],
+            "instances": [{"definition": "D", "scale": [1, 0, 1]}],
+        },
+        {
+            "definitions": [{"name": "D", "faces": [valid_face]}],
+            "instances": [
+                {
+                    "definition": "D",
+                    "matrix3x3": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+                    "rotation": {"axis": [0, 0, 1], "angle_deg": 90},
+                }
+            ],
+        },
+    ]:
+        norm, errs = validate_build_plan(bad_plan)
+        assert norm is None and errs
+
+    # 7. Output path validation: non-.skp, empty, directory
+    assert "error" in file_build({"faces": [valid_face]}, out_path="")
+    assert "error" in file_build({"faces": [valid_face]}, out_path=str(tmp_path / "wrong.obj"))
+    assert "error" in file_build({"faces": [valid_face]}, out_path=str(tmp_path))
+
+    # 8. Never overwrite existing file unless overwrite=True
+    first_res = file_build({"faces": [valid_face]}, out_path=str(out_skp))
+    assert "error" not in first_res and out_skp.exists()
+    original_sha = hashlib.sha256(out_skp.read_bytes()).hexdigest()
+
+    bigger_plan = {"faces": [{"points": [[0, 0, 0], [900, 0, 0], [900, 900, 0], [0, 900, 0]]}]}
+    refused = file_build(bigger_plan, out_path=str(out_skp), overwrite=False)
+    assert "error" in refused and "overwrite" in refused["error"].lower()
+    assert hashlib.sha256(out_skp.read_bytes()).hexdigest() == original_sha
+
+    replaced = file_build(bigger_plan, out_path=str(out_skp), overwrite=True)
+    assert "error" not in replaced and replaced["status"] == "built"
+    assert math.isclose(file_info(str(out_skp))["bounds_mm"]["size"][0], 900.0, abs_tol=0.05)
+
+    # 9. Published JSON Schema file in docs/ is valid Draft 2020-12 JSON
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    schema_path = repo_root / "docs" / "file_build_plan.schema.json"
+    assert schema_path.exists()
+    schema_obj = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert schema_obj["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema_obj["additionalProperties"] is False
+    for key in (
+        "units",
+        "format",
+        "materials",
+        "tags",
+        "definitions",
+        "faces",
+        "instances",
+        "scenes",
+    ):
+        assert key in schema_obj["properties"]

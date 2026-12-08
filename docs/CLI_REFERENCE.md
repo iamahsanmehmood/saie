@@ -141,7 +141,7 @@ Display the currently active project.
 
 ## File Mode Commands (no SketchUp needed)
 
-Offline `.skp` inspection, quantity takeoff, export, and provenance powered by OpenSKP (`openskp>=1.8.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
+Offline `.skp` inspection, building, quantity takeoff, diffing, scrubbing, export, and provenance powered by OpenSKP (`openskp>=1.8.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
 
 ### `saie file info <path> [--json]`
 Show SketchUp version, container format (`vff`/`classic`), units, entity counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries.
@@ -180,6 +180,9 @@ Compare two `.skp` files by names and content (never internal IDs): definitions 
 
 ### `saie file scrub <path> [out_path] [--dry-run] [--remove CAT ...] [--keep CAT ...] [--json]`
 Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file via `openskp.scrub()` without ever overwriting `<path>`. Default categories are `contributor`, `paths`, and `definition-load-times`; pass `--remove all` or specific optional categories (`location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`) as needed.
+
+### `saie file build <plan.json> <out_path> [--overwrite] [--json]`
+Validate a declarative JSON geometry plan (see [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md)) and write a new `.skp` file (VFF 2025 or classic v17) via OpenSKP's writer without SketchUp. Refuses to overwrite an existing `<out_path>` unless `--overwrite` is passed.
 
 ---
 

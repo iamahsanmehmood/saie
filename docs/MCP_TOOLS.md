@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **76** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **77** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -281,9 +281,9 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (8)
+## File mode (no SketchUp needed) (9)
 
-These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eight tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, or damaged/truncated `.skp` files.
+These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all nine tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, damaged/truncated `.skp` files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -359,3 +359,14 @@ Scrub provenance metadata from a `.skp` file into a **new** output file via `ope
 | `dry_run` | bool | `False` | If `True`, report what would be removed without writing any file |
 | `remove` | list[str] \| str \| None | `None` | Categories to remove instead of defaults (`contributor`, `paths`, `definition-load-times`); optional categories: `location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`, or `"all"` |
 | `keep` | list[str] \| str \| None | `None` | Categories to keep even when selected for removal |
+
+### `file_build(plan, out_path, overwrite=False)`
+Write a new `.skp` file from a declarative JSON geometry plan using OpenSKP's writer (`openskp.create_vff()` for `"vff"` or `openskp.create()` for `"classic"`), without SketchUp running. Supports reusable definitions (with acyclic nesting in any declaration order), placed instances with transforms (`translation` plus `matrix3x3` or `rotation`/`scale`), faces with optional holes, materials (RGB/RGBA or `#RRGGBB`/`#RRGGBBAA` + optional `opacity`), tags, scenes, and attribute dictionaries.
+
+Validates the full plan before touching disk — rejecting unknown keys, faces or holes with fewer than 3 points, non-finite numbers (`NaN`/`Infinity`), booleans in numeric slots, unknown material/tag/definition references, empty definitions or empty root models, singular matrices, zero rotation axis/scale, conflicting transform keys, and cyclic definitions. Strictly refuses to overwrite an existing file unless `overwrite=True`. The plan describes explicit geometry only; it does not auto-frame or invent members. See [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md) and [docs/file_build_plan.schema.json](file_build_plan.schema.json).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `plan` | dict | *(required)* | Declarative JSON geometry plan (`units`, `format`, `materials`, `tags`, `definitions`, `faces`, `instances`, `scenes`, `attributes`) |
+| `out_path` | str | *(required)* | Destination `.skp` file path |
+| `overwrite` | bool | `False` | Allow replacing an existing `out_path` (refused by default) |
