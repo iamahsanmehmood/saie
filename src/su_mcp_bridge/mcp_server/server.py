@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import sys
 import tempfile
@@ -47,6 +48,7 @@ from su_mcp_bridge.transport.ws_client import (  # noqa: E402
     BridgeError,
     BridgeTimeout,
     SketchUpWSClient,
+    resolve_bridge_port,
 )
 
 log = get_logger(__name__)
@@ -86,7 +88,7 @@ def _get_client() -> SketchUpWSClient:
     global _client
     if _client is None:
         host = os.environ.get("SKETCHUP_HOST", "localhost")
-        port = int(os.environ.get("SKETCHUP_PORT", "9876"))
+        port = resolve_bridge_port()
         _client = SketchUpWSClient(host=host, port=port, timeout=30)
     if not _client.is_connected:
         _client.connect()
@@ -250,6 +252,12 @@ def delete_wall(ai_id: str) -> str:
 # ===========================================================================
 
 
+_VALID_GENERATE_FRAMES = frozenset({"door", "window"})
+_BATCH_OPENING_KEYS = frozenset(
+    {"ai_id", "offset_mm", "width_mm", "height_mm", "sill_mm", "generate_frame"}
+)
+
+
 @mcp.tool()
 def cut_opening(
     ai_id: str,
@@ -258,8 +266,12 @@ def cut_opening(
     width_mm: float,
     height_mm: float,
     sill_mm: float = 0,
+    generate_frame: str | None = None,
 ) -> str:
     """Cut a door or window opening in an existing wall using boolean subtraction.
+
+    For multiple openings on the same wall, prefer ``cut_openings`` so all openings
+    are combined into a single boolean subtract via ``ops.opening.batch_cut``.
 
     Args:
         ai_id: Unique identifier for this opening (e.g. "DOOR_1")
@@ -268,18 +280,136 @@ def cut_opening(
         width_mm: Opening width in mm
         height_mm: Opening height in mm
         sill_mm: Height above floor in mm (0 for doors, ~900 for windows)
+        generate_frame: Optional frame geometry to build in the wall's local
+            coordinate frame ("door" or "window"); omit or pass None for no frame.
     """
-    result = _call(
-        "ops.opening.cut",
-        {
-            "ai_id": ai_id,
-            "wall_id": wall_id,
-            "offset_mm": offset_mm,
-            "width_mm": width_mm,
-            "height_mm": height_mm,
-            "sill_mm": sill_mm,
-        },
-    )
+    params: dict[str, Any] = {
+        "ai_id": ai_id,
+        "wall_id": wall_id,
+        "offset_mm": offset_mm,
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "sill_mm": sill_mm,
+    }
+    if generate_frame is not None and generate_frame != "":
+        if generate_frame not in _VALID_GENERATE_FRAMES:
+            return json.dumps(
+                {"error": (f"generate_frame must be 'door' or 'window', got {generate_frame!r}.")},
+                indent=2,
+            )
+        params["generate_frame"] = generate_frame
+    result = _call("ops.opening.cut", params)
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+def cut_openings(
+    wall_id: str,
+    openings: list[dict[str, Any]],
+    tags: list[str] | None = None,
+) -> str:
+    """Cut multiple door/window openings on one wall in a single boolean subtract.
+
+    Routes through ``ops.opening.batch_cut`` so all opening voids on ``wall_id``
+    are merged into one combined cutter before subtracting once from the wall,
+    avoiding the progressive geometry degradation of sequential cuts on one wall.
+
+    Args:
+        wall_id: ai_id of the target wall.
+        openings: Non-empty list of opening spec dicts, each with:
+            - ``offset_mm`` (float): Distance from wall start along centerline (mm)
+            - ``width_mm`` (float): Opening width (mm, > 0)
+            - ``height_mm`` (float): Opening height (mm, > 0)
+            - ``sill_mm`` (float, optional): Sill height above floor (mm, default 0)
+            - ``ai_id`` (str, optional): Unique opening identifier (e.g. "WIN_1")
+            - ``generate_frame`` (str, optional): ``"door"`` or ``"window"`` to build
+              an aligned frame in the wall's local coordinate space
+        tags: Optional list of tag strings applied to the resulting wall.
+    """
+    if not isinstance(wall_id, str) or not wall_id.strip():
+        return json.dumps(
+            {"error": "wall_id is required and must be a non-empty string."}, indent=2
+        )
+    if not isinstance(openings, list) or not openings:
+        return json.dumps(
+            {"error": "openings must be a non-empty list of opening specs."}, indent=2
+        )
+
+    normalized_openings: list[dict[str, Any]] = []
+    for idx, spec in enumerate(openings):
+        if not isinstance(spec, dict):
+            return json.dumps(
+                {"error": f"openings[{idx}] must be an object/dict, got {type(spec).__name__}."},
+                indent=2,
+            )
+        unknown = sorted(set(spec.keys()) - _BATCH_OPENING_KEYS)
+        if unknown:
+            return json.dumps(
+                {"error": f"openings[{idx}] has unknown key(s): {', '.join(unknown)}."},
+                indent=2,
+            )
+
+        out_spec: dict[str, Any] = {}
+        if "ai_id" in spec and spec["ai_id"] is not None:
+            if not isinstance(spec["ai_id"], str) or not spec["ai_id"].strip():
+                return json.dumps(
+                    {"error": f"openings[{idx}].ai_id must be a non-empty string."},
+                    indent=2,
+                )
+            out_spec["ai_id"] = spec["ai_id"]
+
+        for req_key in ("offset_mm", "width_mm", "height_mm"):
+            if req_key not in spec:
+                return json.dumps(
+                    {"error": f"openings[{idx}].{req_key} is required."},
+                    indent=2,
+                )
+            val = spec[req_key]
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                return json.dumps(
+                    {"error": f"openings[{idx}].{req_key} must be a finite number."},
+                    indent=2,
+                )
+            fval = float(val)
+            if req_key in ("width_mm", "height_mm") and fval <= 0:
+                return json.dumps(
+                    {"error": f"openings[{idx}].{req_key} must be > 0, got {fval}."},
+                    indent=2,
+                )
+            out_spec[req_key] = fval
+
+        sill_val = spec.get("sill_mm", 0)
+        if (
+            isinstance(sill_val, bool)
+            or not isinstance(sill_val, (int, float))
+            or not math.isfinite(sill_val)
+        ):
+            return json.dumps(
+                {"error": f"openings[{idx}].sill_mm must be a finite number."},
+                indent=2,
+            )
+        out_spec["sill_mm"] = float(sill_val)
+
+        gen = spec.get("generate_frame")
+        if gen is not None and gen != "":
+            if not isinstance(gen, str) or gen not in _VALID_GENERATE_FRAMES:
+                return json.dumps(
+                    {
+                        "error": (
+                            f"openings[{idx}].generate_frame must be 'door' or 'window', "
+                            f"got {gen!r}."
+                        )
+                    },
+                    indent=2,
+                )
+            out_spec["generate_frame"] = gen
+
+        normalized_openings.append(out_spec)
+
+    params: dict[str, Any] = {"wall_id": wall_id, "openings": normalized_openings}
+    if tags is not None:
+        params["tags"] = tags
+    result = _call("ops.opening.batch_cut", params)
     return json.dumps(result, indent=2)
 
 
@@ -1367,6 +1497,13 @@ def open_file(path: str) -> str:
 def model_info() -> str:
     """Get detailed information about the current model (path, units, entity count, etc.)."""
     result = _call("lifecycle.model_info")
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+def undo() -> str:
+    """Undo the last operation in SketchUp via the declarative ops.undo handler."""
+    result = _call("ops.undo")
     return json.dumps(result, indent=2)
 
 

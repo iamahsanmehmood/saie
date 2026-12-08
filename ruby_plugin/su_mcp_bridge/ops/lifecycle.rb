@@ -53,6 +53,18 @@ module SUMCPBridge
         end
       end
 
+      # Undo the last operation in SketchUp.
+      def self.undo(_params = {})
+        begin
+          Sketchup.undo
+          Logger.info("Undo executed")
+          { "status" => "undone" }
+        rescue => e
+          Logger.error("ops.undo failed: #{e.message}")
+          { "error" => "undo failed: #{e.message}" }
+        end
+      end
+
       # Create a new empty model.
       def self.new_file(_params)
         auto_save

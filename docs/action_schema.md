@@ -484,7 +484,7 @@ The Ruby bridge (`main.rb`) also registers:
 - Live view & view control (`view.snapshot`, `view.stream.*`, `view.orbit`, `view.zoom`, `view.zoom_extents`, `view.zoom_selection`, `view.pan`, `view.set_camera`, `view.get_camera`, `view.isolate`, `view.unisolate`, `selection.*`)
 - `ops.execute_ruby` (disabled by default via `[experimental].enable_raw_ruby_exec = false`)
 
-See [docs/API_REFERENCE.md](API_REFERENCE.md) for the complete 66-method table.
+See [docs/API_REFERENCE.md](API_REFERENCE.md) for the complete 67-method table.
 
 ---
 

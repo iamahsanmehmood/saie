@@ -67,6 +67,71 @@ class BridgeConnectionError(BridgeError):
 
 
 # ---------------------------------------------------------------------------
+# Port discovery
+# ---------------------------------------------------------------------------
+
+DEFAULT_BRIDGE_PORT: int = 9876
+
+
+def _parse_valid_port(raw: str | None) -> int | None:
+    """Return an integer TCP port (1..65535) if *raw* parses cleanly, else None."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    if 1 <= value <= 65535:
+        return value
+    return None
+
+
+def resolve_bridge_port(
+    port: int | None = None,
+    *,
+    default_port: int = DEFAULT_BRIDGE_PORT,
+    port_file: str | os.PathLike[str] | None = None,
+) -> int:
+    """Resolve the SketchUp bridge TCP port.
+
+    Precedence (highest to lowest):
+      1. Explicit *port* argument (when not None).
+      2. ``SKETCHUP_PORT`` environment variable (when set to a valid port 1..65535).
+      3. Active port file ``~/.su_mcp_port`` (or *port_file*, when present and valid).
+      4. *default_port* (9876).
+    """
+    if port is not None:
+        return int(port)
+
+    env_raw = os.environ.get("SKETCHUP_PORT")
+    if env_raw is not None and env_raw.strip():
+        env_port = _parse_valid_port(env_raw)
+        if env_port is not None:
+            return env_port
+        log.warning("Ignoring invalid SKETCHUP_PORT value: %r", env_raw)
+
+    resolved_file = (
+        os.fspath(port_file)
+        if port_file is not None
+        else os.path.join(os.path.expanduser("~"), ".su_mcp_port")
+    )
+    if os.path.isfile(resolved_file):
+        try:
+            with open(resolved_file, encoding="utf-8") as f:
+                file_port = _parse_valid_port(f.read())
+            if file_port is not None:
+                return file_port
+            log.warning("Ignoring invalid port in %s", resolved_file)
+        except OSError as exc:
+            log.debug("Could not read port file %s: %s", resolved_file, exc)
+
+    return default_port
+
+
+# ---------------------------------------------------------------------------
 # Client
 # ---------------------------------------------------------------------------
 
@@ -102,19 +167,11 @@ class SketchUpWSClient:
         port: int | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ):
-        # Allow the active port file to override the default 9876,
-        # so multiple SketchUp instances don't clash and the CLI always talks to the most recent one.
-        resolved_port = port
-        if resolved_port is None:
-            resolved_port = 9876
-            port_file = os.path.join(os.path.expanduser("~"), ".su_mcp_port")
-            if os.path.exists(port_file):
-                try:
-                    with open(port_file) as f:
-                        resolved_port = int(f.read().strip())
-                except Exception:
-                    pass
+        # Precedence: explicit port= -> SKETCHUP_PORT env -> ~/.su_mcp_port -> 9876
+        resolved_port = resolve_bridge_port(port)
 
+        self.host = host
+        self.port = resolved_port
         self.uri = f"ws://{host}:{resolved_port}"
         self.timeout = timeout
         self._ws = None

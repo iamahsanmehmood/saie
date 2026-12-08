@@ -120,6 +120,7 @@ module SUMCPBridge
 
         # Lifecycle
         "ops.clear_model"       => ->(p) { Ops::Capture.clear_model(p) },
+        "ops.undo"              => ->(p) { Ops::Lifecycle.undo(p) },
 
         # Captures
         "view.capture"           => ->(p) { Ops::Capture.take(p) },

@@ -1,6 +1,6 @@
 # API Reference — JSON-RPC 2.0 Methods
 
-Reference for all **66** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
+Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
 
 - **Transport:** WebSocket `ws://127.0.0.1:9876` (port fallback `9876..9885`, written to `~/.su_mcp_port`)
 - **Protocol:** JSON-RPC 2.0 (`PROTOCOL_VERSION = "1.0"`, `PLUGIN_VERSION = "1.0.0"`)
@@ -83,12 +83,13 @@ Reference for all **66** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `ops.delete` | `ai_id` | `{ai_id, status}` |
 | `ops.set_material` | `ai_id, color_hex` *(legacy helper)* | `{ai_id, material, status}` |
 
-## Batch, Clear & Raw Execution (3)
+## Batch, Clear, Undo & Raw Execution (4)
 
 | Method | Params | Returns |
 |---|---|---|
 | `ops.batch` | `ops[], mode? ("atomic" \| "best_effort")` | `result[]` |
 | `ops.clear_model` | — | `{status}` |
+| `ops.undo` | — | `{status}` *(calls `Sketchup.undo`)* |
 | `ops.execute_ruby` | `code` *(opt-in: disabled by default via `enable_raw_ruby_exec = false`)* | `{success, result}` or `{success: false, error}` |
 
 ## Lifecycle Methods (7)

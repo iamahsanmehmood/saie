@@ -65,8 +65,8 @@ When `WSTransport` starts, it writes the bound port to `~/.su_mcp_port`:
 9876
 ```
 
-- `SketchUpWSClient(port=None)` (used by the `saie` CLI when `SKETCHUP_PORT` is unset) reads `~/.su_mcp_port` automatically.
-- `saie-mcp` reads `SKETCHUP_PORT` (default `9876`). If SketchUp bound a fallback port (such as `9877`), set `SKETCHUP_PORT=9877` for `saie-mcp` or pass `port=9877` explicitly in Python.
+- `SketchUpWSClient`, `saie-mcp`, and the `saie` CLI all resolve the port in the same precedence order (`resolve_bridge_port()`): explicit `port=` argument → `SKETCHUP_PORT` environment variable → `~/.su_mcp_port` (when present and a valid port `1..65535`) → fallback `9876`.
+- If multiple SketchUp instances are open concurrently, set `SKETCHUP_PORT=<port>` explicitly (or pass `port=<port>` in Python) to target a specific instance.
 - `StreamServer` writes its bound port to `~/.su_mcp_stream_port`.
 - All port files (`.su_mcp_port`, `.su_mcp_stream_port`, `.saie_port`) are listed in `.gitignore`.
 
