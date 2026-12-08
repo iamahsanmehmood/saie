@@ -22,7 +22,7 @@ saie ping
 ```
 
 ### `saie status`
-Show bridge status, plugin version, protocol version (`v1.0`), registered method count (65), and scene summary.
+Show bridge status, plugin version, protocol version (`v1.0`), registered method count (66), and scene summary.
 ```bash
 saie status
 ```

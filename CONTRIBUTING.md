@@ -80,7 +80,7 @@ saie/
 ├── ruby_plugin/                 # SketchUp Ruby extension
 │   ├── su_mcp_bridge.rb         # Extension loader
 │   └── su_mcp_bridge/
-│       ├── main.rb              # Server + 65 JSON-RPC handlers
+│       ├── main.rb              # Server + 66 JSON-RPC handlers
 │       ├── config.rb            # saie.toml loader
 │       ├── envelope.rb          # JSON-RPC 2.0 envelope helpers
 │       ├── transport.rb         # WebSocket server (127.0.0.1:9876)

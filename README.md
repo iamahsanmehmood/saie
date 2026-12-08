@@ -24,7 +24,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 It ships:
 
 - A **Python MCP server** (`saie-mcp`) — registers **76** MCP tools over stdio (or SSE / streamable HTTP), including 8 offline `.skp` file-mode tools that need no SketchUp running, plus 3 built-in domain skills exposed as MCP prompts and MCP resources.
-- A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 65 JSON-RPC methods.
+- A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 66 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
 - A **central config file** (`saie.toml`) — shared schema loaded by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
@@ -345,7 +345,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 76 MCP tools with parameters and defaults |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
 | [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 23 `saie` / `sb` subcommands |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 65 JSON-RPC handlers |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 66 JSON-RPC handlers |
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Raw JSON-RPC 2.0 method catalog |
 | [PROJECT_SYSTEM.md](docs/PROJECT_SYSTEM.md) | Per-project folder layout and Python API |
 | [action_schema.md](docs/action_schema.md) | Declarative action wire contract |

@@ -24,7 +24,7 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 │    ↓ JSON-RPC 2.0 over WebSocket (ws://127.0.0.1:9876)  │
 ├─────────────────────────────────────────────────────────┤
 │  Ruby Layer (ruby_plugin/su_mcp_bridge/)                │
-│  ├── main.rb          — Server + 65 JSON-RPC handlers   │
+│  ├── main.rb          — Server + 66 JSON-RPC handlers   │
 │  ├── config.rb        — saie.toml loader                │
 │  ├── envelope.rb      — JSON-RPC 2.0 envelope helpers   │
 │  ├── transport.rb     — WebSocket server (127.0.0.1)    │
@@ -39,9 +39,9 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 └─────────────────────────────────────────────────────────┘
 ```
 
-## JSON-RPC Method Registry (Protocol `1.0`, 65 methods)
+## JSON-RPC Method Registry (Protocol `1.0`, 66 methods)
 
-All 65 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.rb`):
+All 66 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.rb`):
 
 ### System (2)
 | Method | Handler | Description |
@@ -82,7 +82,7 @@ All 65 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.r
 | `ops.delete` | `Ops::Query.delete` | Generic delete by `ai_id` |
 | `ops.set_material` | `Ops::Query.set_material` | Legacy single-entity hex color assign |
 
-### Batch, Raw Execution & Lifecycle (9)
+### Batch, Raw Execution & Lifecycle (10)
 | Method | Handler | Description |
 |---|---|---|
 | `ops.batch` | `Server#handle_batch` | Multi-op batch (`atomic` or `best_effort`) |
@@ -90,6 +90,7 @@ All 65 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.r
 | `ops.execute_ruby` | `Ops::Execute.run_ruby` | Opt-in raw Ruby eval (disabled by default via `enable_raw_ruby_exec = false`) |
 | `lifecycle.save` | `Ops::Lifecycle.save` | Save model |
 | `lifecycle.save_as` | `Ops::Lifecycle.save_as` | Save to new path |
+| `lifecycle.save_copy` | `Ops::Lifecycle.save_copy` | Save copy via `model.save_copy` without altering active document state |
 | `lifecycle.new` | `Ops::Lifecycle.new_file` | New empty model |
 | `lifecycle.open` | `Ops::Lifecycle.open_file` | Open `.skp` file |
 | `lifecycle.close` | `Ops::Lifecycle.close` | Close SketchUp |

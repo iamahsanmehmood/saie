@@ -686,15 +686,16 @@ def verify_saved(
 ) -> str:
     """Save a temporary .skp copy of the open SketchUp model and verify it with OpenSKP.
 
-    Uses the existing live bridge (`lifecycle.save_as`) to write a temporary `.skp`
-    copy, parses the saved bytes offline with OpenSKP, and compares against what
-    you expect to have built: placed instance counts per definition, materials,
-    tags, and world bounds within tolerance (plus optional counts, face areas,
-    and solid counts/volumes). Deletes the temporary copy automatically.
+    Uses the live bridge (`lifecycle.save_copy`, backed by `model.save_copy`) to
+    write a temporary `.skp` copy without altering the open document's path,
+    title, or modified state, parses the saved bytes offline with OpenSKP, and
+    compares against what you expect to have built: placed instance counts per
+    definition, materials, tags, and world bounds within tolerance (plus
+    optional counts, face areas, and solid counts/volumes). Deletes the
+    temporary copy automatically.
 
-    Note: SketchUp's `model.save(path)` switches the open document path to the
-    temp file; `original_model_path` is returned so you can call `save_as` when
-    ready to write back to the original path.
+    Requires a SketchUp Ruby plugin version that exposes `lifecycle.save_copy`;
+    never falls back to `lifecycle.save_as`.
 
     Args:
         expected: Dict of expected model properties. Supported keys:
@@ -723,17 +724,32 @@ def verify_saved(
             indent=2,
         )
 
-    model_info = _call("lifecycle.model_info")
-    if isinstance(model_info, dict) and model_info.get("error"):
-        return json.dumps(model_info, indent=2, ensure_ascii=False)
-
-    original_path = model_info.get("path", "") if isinstance(model_info, dict) else ""
-    original_title = model_info.get("title", "") if isinstance(model_info, dict) else ""
-
     with tempfile.TemporaryDirectory(prefix="saie_verify_") as tmp_dir:
         temp_skp = os.path.join(tmp_dir, "verify_copy.skp")
-        save_res = _call("lifecycle.save_as", {"path": temp_skp})
+        save_res = _call("lifecycle.save_copy", {"path": temp_skp})
         if isinstance(save_res, dict) and save_res.get("error"):
+            err_msg = str(save_res.get("error", ""))
+            err_code = save_res.get("code")
+            if (
+                err_code == -32601
+                or "method not found" in err_msg.lower()
+                or "unknown method" in err_msg.lower()
+            ):
+                return json.dumps(
+                    {
+                        "error": (
+                            "The installed SketchUp Ruby plugin does not support "
+                            "'lifecycle.save_copy'. Update the SAIE Ruby plugin (for example "
+                            "with scripts/install_plugin.ps1 or scripts/install_plugin.sh) and "
+                            "restart SketchUp. verify_saved does not fall back to "
+                            "lifecycle.save_as so your open document path is never altered."
+                        ),
+                        "code": err_code if err_code is not None else -32601,
+                        "bridge_error": err_msg,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
             return json.dumps(save_res, indent=2, ensure_ascii=False)
         if not isinstance(save_res, dict) or save_res.get("status") != "saved":
             return json.dumps(
@@ -758,9 +774,7 @@ def verify_saved(
 
         result = compare_saved_file(saved_path, expected, tolerance_mm=tolerance_mm)
 
-    result["verified_via"] = "bridge_save_as_and_openskp"
-    result["original_model_path"] = original_path
-    result["original_model_title"] = original_title
+    result["verified_via"] = "bridge_save_copy_and_openskp"
     result["temp_copy_cleaned"] = True
     return json.dumps(result, indent=2, ensure_ascii=False)
 

@@ -50,14 +50,14 @@ Export all tracked model entities as JSON. Calls `query.export_json`.
 Verify that all `expected_ids` (`list[str]`) exist in the model; reports `found`, `missing`, `orphans`, and `status`. Calls `query.verify`.
 
 ### `verify_saved(expected, tolerance_mm=1.0)`
-Save a temporary `.skp` copy of the open SketchUp model through the existing bridge (`lifecycle.model_info` + `lifecycle.save_as`), parse the saved bytes offline via OpenSKP, and compare against what you expect to have built. Cleans up the temporary copy automatically.
+Save a temporary `.skp` copy of the open SketchUp model through the live bridge (`lifecycle.save_copy`, backed by `model.save_copy` so the open document's path, title, and modified state remain untouched), parse the saved bytes offline via OpenSKP, and compare against what you expect to have built. Cleans up the temporary copy automatically. If an older Ruby plugin is installed without `lifecycle.save_copy`, returns a clear error instructing the user to update the plugin (never falls back to `lifecycle.save_as`).
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `expected` | dict | *(required)* | Expected model properties: `definitions` (or `instance_counts_by_definition`: `{name: count}` or `[name, ...]`), `materials` (`[name, ...]` or `{name: [r,g,b] \| {"rgb": ..., "opacity": ...}}`), `tags` (`[name, ...]` or `{name: hidden_bool \| {"hidden": ..., "rgb": ...}}`), `bounds_mm` (`min`/`max`/`size` subset), `counts`, `face_area_by_material_m2`, `face_area_by_tag_m2`, `solid_count`, `total_solid_volume_m3`, plus optional `strict_definitions`, `strict_materials`, `strict_tags`, and tolerance overrides |
 | `tolerance_mm` | float | `1.0` | Maximum allowed per-axis error in mm for `bounds_mm` checks |
 
-Returns `status` (`"verified"` or `"mismatch"`), `passed`, `checks_run`, `checks_passed`, `checks_failed`, `checks`, `mismatches`, `warnings`, `actual_summary`, and `original_model_path`. *(Note: SketchUp's `model.save(path)` switches the active document path to the temporary path; call `save_as` with `original_model_path` when ready to save back to the original file.)*
+Returns `status` (`"verified"` or `"mismatch"`), `passed`, `checks_run`, `checks_passed`, `checks_failed`, `checks`, `mismatches`, `warnings`, `actual_summary`, and `temp_copy_cleaned`.
 
 ---
 

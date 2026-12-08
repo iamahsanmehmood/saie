@@ -1342,18 +1342,16 @@ def test_compare_saved_file_pass_and_mismatches(vff_building: pathlib.Path):
 
 
 def test_verify_saved_mcp_tool_with_mocked_bridge(
-    tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """verify_saved saves a temp copy via lifecycle.save_as, reads via OpenSKP, and cleans up."""
+    """verify_saved saves a temp copy via lifecycle.save_copy (never save_as), reads via OpenSKP, and cleans up."""
     calls: list[tuple[str, dict[str, Any] | None]] = []
     saved_temp_paths: list[pathlib.Path] = []
 
     def _fake_call(method: str, params: dict[str, Any] | None = None, timeout: float | None = None):
         calls.append((method, params))
-        if method == "lifecycle.model_info":
-            return {"title": "SampleModel", "path": str(tmp_path / "original.skp")}
-        if method == "lifecycle.save_as":
+        assert method != "lifecycle.save_as", "verify_saved must NEVER call lifecycle.save_as!"
+        if method == "lifecycle.save_copy":
             assert params and params.get("path")
             dest = pathlib.Path(params["path"])
             saved_temp_paths.append(dest)
@@ -1378,17 +1376,19 @@ def test_verify_saved_mcp_tool_with_mocked_bridge(
     assert "error" not in res_ok
     assert res_ok["status"] == "verified"
     assert res_ok["passed"] is True
-    assert res_ok["verified_via"] == "bridge_save_as_and_openskp"
-    assert res_ok["original_model_path"] == str(tmp_path / "original.skp")
-    assert res_ok["original_model_title"] == "SampleModel"
+    assert res_ok["verified_via"] == "bridge_save_copy_and_openskp"
     assert res_ok["temp_copy_cleaned"] is True
-    assert [m for m, _ in calls] == ["lifecycle.model_info", "lifecycle.save_as"]
+    assert "original_model_path" not in res_ok
+    called_methods = [m for m, _ in calls]
+    assert called_methods == ["lifecycle.save_copy"]
+    assert "lifecycle.save_as" not in called_methods
     # Temp file and temp directory were cleaned up
     assert len(saved_temp_paths) == 1
     assert not saved_temp_paths[0].exists()
     assert not saved_temp_paths[0].parent.exists()
 
     # 2. Failing verification (wrong count)
+    calls.clear()
     res_bad = json.loads(
         mcp_server_mod.verify_saved(
             expected={"definitions": {"ColumnPost": 10}},
@@ -1398,6 +1398,7 @@ def test_verify_saved_mcp_tool_with_mocked_bridge(
     assert res_bad["status"] == "mismatch"
     assert res_bad["passed"] is False
     assert res_bad["mismatches"][0]["target"] == "ColumnPost"
+    assert [m for m, _ in calls] == ["lifecycle.save_copy"]
 
     # 3. Empty expected fails BEFORE touching the bridge
     calls.clear()
@@ -1405,7 +1406,25 @@ def test_verify_saved_mcp_tool_with_mocked_bridge(
     assert "error" in res_empty
     assert calls == []
 
-    # 4. Bridge disconnected error propagates cleanly
+    # 4. Older Ruby plugin without lifecycle.save_copy returns clear update error & NEVER falls back to save_as
+    old_plugin_calls: list[str] = []
+
+    def _old_plugin_call(
+        method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ):
+        old_plugin_calls.append(method)
+        assert method != "lifecycle.save_as", "Must never fall back to lifecycle.save_as!"
+        return {"error": f"Method not found: {method}", "code": -32601}
+
+    monkeypatch.setattr(mcp_server_mod, "_call", _old_plugin_call)
+    res_old = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
+    assert "error" in res_old
+    assert "lifecycle.save_copy" in res_old["error"]
+    assert "update" in res_old["error"].lower()
+    assert res_old.get("code") == -32601
+    assert old_plugin_calls == ["lifecycle.save_copy"]
+
+    # 5. Bridge disconnected error propagates cleanly
     monkeypatch.setattr(
         mcp_server_mod,
         "_call",
@@ -1416,15 +1435,12 @@ def test_verify_saved_mcp_tool_with_mocked_bridge(
     res_conn = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
     assert "error" in res_conn and "Cannot connect to SketchUp" in res_conn["error"]
 
-    # 5. Bridge save_failed surfaces cleanly
+    # 6. Bridge save_failed surfaces cleanly
     def _save_fail_call(
         method: str, params: dict[str, Any] | None = None, timeout: float | None = None
     ):
-        if method == "lifecycle.model_info":
-            return {"title": "SampleModel", "path": ""}
-        if method == "lifecycle.save_as":
-            return {"status": "save_failed", "path": (params or {}).get("path", "")}
-        return {}
+        assert method == "lifecycle.save_copy"
+        return {"status": "save_failed", "path": (params or {}).get("path", "")}
 
     monkeypatch.setattr(mcp_server_mod, "_call", _save_fail_call)
     res_sf = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
