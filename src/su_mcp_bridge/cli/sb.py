@@ -24,6 +24,7 @@ Usage:
     sb project create|list|open|info   Project management
     sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build ...
                                        Offline .skp file mode (no SketchUp needed)
+    sb library index|search ...        Offline .skp component library index & search
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -563,6 +564,49 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting an existing .skp file",
     )
     p_f_build.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_lib = sub.add_parser(
+        "library", help="Offline .skp component library index and search (no SketchUp needed)"
+    )
+    lib_sub = p_lib.add_subparsers(dest="library_command")
+
+    p_l_idx = lib_sub.add_parser("index", help="Index all .skp files under a user-specified folder")
+    p_l_idx.add_argument("folder", help="Folder containing .skp files (never scans a default dir)")
+    p_l_idx.add_argument("--index-path", default="", help="Custom JSON index file path")
+    p_l_idx.add_argument(
+        "--no-recursive",
+        action="store_true",
+        default=False,
+        help="Only index top-level .skp files in folder",
+    )
+    p_l_idx.add_argument(
+        "--no-thumbnails",
+        action="store_true",
+        default=False,
+        help="Skip extracting embedded preview thumbnails",
+    )
+    p_l_idx.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_l_srch = lib_sub.add_parser(
+        "search", help="Search an indexed .skp library by keywords and size ranges"
+    )
+    p_l_srch.add_argument("query", nargs="?", default="", help="Search keywords")
+    p_l_srch.add_argument(
+        "--folder",
+        default="",
+        help="Library folder containing .saie_library_index.json",
+    )
+    p_l_srch.add_argument("--index-path", default="", help="Explicit path to library index JSON")
+    p_l_srch.add_argument("--min-width-mm", type=float, default=None, help="Minimum X width (mm)")
+    p_l_srch.add_argument("--max-width-mm", type=float, default=None, help="Maximum X width (mm)")
+    p_l_srch.add_argument("--min-depth-mm", type=float, default=None, help="Minimum Y depth (mm)")
+    p_l_srch.add_argument("--max-depth-mm", type=float, default=None, help="Maximum Y depth (mm)")
+    p_l_srch.add_argument("--min-height-mm", type=float, default=None, help="Minimum Z height (mm)")
+    p_l_srch.add_argument("--max-height-mm", type=float, default=None, help="Maximum Z height (mm)")
+    p_l_srch.add_argument("--tag", default=None, help="Filter by tag substring")
+    p_l_srch.add_argument("--material", default=None, help="Filter by material substring")
+    p_l_srch.add_argument("--limit", type=int, default=50, help="Max results (default 50)")
+    p_l_srch.add_argument("--json", action="store_true", help="Output raw JSON")
 
     return parser
 
@@ -1192,6 +1236,69 @@ def cmd_file(args):
         return
 
 
+def cmd_library(args):
+    """Offline .skp component library index and search (no SketchUp needed)."""
+    from su_mcp_bridge.core.library import library_index, library_search
+
+    subcmd = getattr(args, "library_command", None)
+    if not subcmd:
+        print("Usage: saie library <index|search> ...", file=sys.stderr)
+        sys.exit(1)
+
+    as_json = bool(getattr(args, "json", False))
+
+    if subcmd == "index":
+        result = library_index(
+            args.folder,
+            index_path=args.index_path,
+            recursive=not args.no_recursive,
+            thumbnails=not args.no_thumbnails,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(f"Folder:   {result['folder']}")
+        print(f"Index:    {result['index_path']}")
+        print(
+            f"Files:    {result['total_files']} total "
+            f"(indexed={result['indexed_count']}, cached={result['cached_count']}, "
+            f"removed={result['removed_count']}, errors={result['error_count']})"
+        )
+        return
+
+    if subcmd == "search":
+        result = library_search(
+            query=args.query,
+            folder=args.folder,
+            index_path=args.index_path,
+            min_width_mm=args.min_width_mm,
+            max_width_mm=args.max_width_mm,
+            min_depth_mm=args.min_depth_mm,
+            max_depth_mm=args.max_depth_mm,
+            min_height_mm=args.min_height_mm,
+            max_height_mm=args.max_height_mm,
+            tag=args.tag,
+            material=args.material,
+            limit=args.limit,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Matches: {result['returned']}/{result['total_matches']} "
+            f"(indexed={result['total_indexed']}, query={result['query']!r})"
+        )
+        for m in result["matches"]:
+            sz = (m.get("bounds_mm") or {}).get("size")
+            orig = (m.get("origin_relative_to_bounds") or {}).get("summary", "?")
+            print(
+                f"  - {m['name']} ({m['rel_path']})  "
+                f"size_mm={sz}  origin={orig}  faces={m['face_count']}  "
+                f"tags={m['tags']}  materials={m['materials']}"
+            )
+        return
+
+
 DISPATCH = {
     "ping": cmd_ping,
     "status": cmd_status,
@@ -1216,6 +1323,7 @@ DISPATCH = {
     "undo": cmd_undo,
     "house": cmd_house,
     "file": cmd_file,
+    "library": cmd_library,
 }
 
 

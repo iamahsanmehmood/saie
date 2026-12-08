@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **79** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **81** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `library_index`, `library_search` (offline `.skp` file mode and component library via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -376,3 +376,34 @@ Validates the full plan before touching disk — rejecting unknown keys, faces o
 | `plan` | dict | *(required)* | Declarative JSON geometry plan (`units`, `format`, `materials`, `tags`, `definitions`, `faces`, `instances`, `scenes`, `attributes`) |
 | `out_path` | str | *(required)* | Destination `.skp` file path |
 | `overwrite` | bool | `False` | Allow replacing an existing `out_path` (refused by default) |
+
+---
+
+## Component Library (no SketchUp needed) (2)
+
+Offline component library tools backed by `openskp` (`core/library.py`). Never index or search a default directory — callers always supply `folder` (or `index_path`).
+
+### `library_index(folder, index_path="", recursive=True, thumbnails=True)`
+Scan every `.skp` file under `folder` and save a JSON index (default `<folder>/.saie_library_index.json`) containing per-file metadata: `name`, `file_path`, `bounds_mm`, `origin_relative_to_bounds` (`bottom_center`, `bottom_min_corner`, etc.), `face_count`, `edge_count`, `instance_count`, `definitions`, `tags`, `materials`, and a resized PNG `thumbnail` (`<= 128 px`) if a non-placeholder VFF preview image exists. Each entry stores a `cache_key` (`path`, `size_bytes`, `mtime_ns`) so subsequent calls only re-parse new or changed files.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `folder` | str | *(required)* | Explicit library folder containing `.skp` files |
+| `index_path` | str | `""` | Optional custom JSON index file path |
+| `recursive` | bool | `True` | Scan subdirectories recursively |
+| `thumbnails` | bool | `True` | Extract small PNG thumbnails when present in VFF `.skp` files |
+
+### `library_search(query="", folder="", index_path="", min_width_mm=None, max_width_mm=None, min_depth_mm=None, max_depth_mm=None, min_height_mm=None, max_height_mm=None, tag=None, material=None, limit=50)`
+Search an existing library index by space-separated keywords (matching all words case-insensitively across names, file stems, definitions, tags, and materials) and optional X/Y/Z size ranges in mm. Run `library_index(folder)` first.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `query` | str | `""` | Space-separated keywords (omit for size/tag/material-only filtering) |
+| `folder` | str | `""` | Library folder containing `.saie_library_index.json` (or pass `index_path`) |
+| `index_path` | str | `""` | Optional explicit path to index JSON |
+| `min_width_mm` / `max_width_mm` | float \| None | `None` | X-axis bounding size filter in mm |
+| `min_depth_mm` / `max_depth_mm` | float \| None | `None` | Y-axis bounding size filter in mm |
+| `min_height_mm` / `max_height_mm` | float \| None | `None` | Z-axis bounding size filter in mm |
+| `tag` | str \| None | `None` | Optional tag substring filter |
+| `material` | str \| None | `None` | Optional material substring filter |
+| `limit` | int | `50` | Maximum matches to return |

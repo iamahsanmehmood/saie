@@ -91,6 +91,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Scrubbing provenance metadata before sharing** (`file_scrub`: previews with `dry_run=True` or writes a scrubbed copy via OpenSKP without ever overwriting the input file).
 - **Exporting to interchange formats** (`file_export`: `glb`, `obj`, `stl`, `ply`, `ifc` [IFC4], `dae`, `kmz`, `json`, `dxf`—writes to a separate output path and never overwrites the input `.skp`).
 - **Writing a new `.skp` directly from explicit geometry in one call** (`file_build`: validates a declarative JSON plan of definitions, instances with transforms, faces with holes, materials, tags, and scenes—see `docs/FILE_BUILD_SCHEMA.md`—and writes a `.skp` file via OpenSKP without overwriting unless `overwrite=True`; open the resulting file in SketchUp with `open_file` if live editing or rendering is needed).
+- **Indexing and searching a local `.skp` component library** (`library_index(folder)` builds a cached JSON index of every `.skp` under a user-specified folder with bounds, origin alignment, face count, definitions, tags, materials, and preview thumbnails; `library_search(query, folder=...)` matches words and size ranges offline).
 
 ### Use Live SketchUp Mode (bridge-backed tools) when:
 - **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `cut_openings`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`, `undo`).
@@ -110,10 +111,11 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Roof footprints:** 2D polygon `[[x1, y1], ...]` lifted via `base_z_mm` (normally equal to wall height).
 - **Stable `ai_id` naming:** Always assign clear, unique `ai_id` values (e.g., `SLAB_GF`, `W_SOUTH`, `W_INT_1`, `DOOR_FRONT`, `WIN_LIVING_1`, `ROOF_MAIN`, `MAT_WALL`). Never leave `ai_id` blank.
 
-### Disciplined Modelling Loop: Look First → Plan → Named Steps → Verify & See
+### Disciplined Modelling Loop: Look First → Search Library → Plan → Named Steps → Verify & See
 1. **Look first:**
    - On an existing file on disk: call `file_info`, then `file_tree` (paged with `limit` and `offset` on large models), then `file_inspect` or `file_quantities`.
    - On a live SketchUp session: call `ping` or `scene_summary` (and `deep_scan` with `limit`/`offset` if large), plus `view_snapshot` to see what is currently in the viewport.
+   - **Before modelling an object, search the library:** if the user has a local `.skp` component folder, run `library_index(folder)` (cached across runs) and `library_search(query, folder=...)` with word keywords and target width/depth/height bounds so you can reuse an existing component via `place_component(definition_path=...)` instead of modelling it from scratch. Never assume or scan a default folder—use the folder the user specifies.
 2. **Plan before mutating:** Write down coordinates, wall centerlines, opening offsets, heights, and `ai_id` names before calling any creation tool. Verify opening offsets fit inside wall spans.
 3. **Build in named, ordered steps** (prefer `batch_operations` for related groups of ops when clean):
    - Ground slab (`create_slab`)

@@ -1,6 +1,6 @@
 # CLI Reference
 
-Complete reference for all **23** subcommands provided by `saie` (implemented in `src/su_mcp_bridge/cli/sb.py`; `sb` is kept as a backward-compatible alias).
+Complete reference for all **24** subcommands provided by `saie` (implemented in `src/su_mcp_bridge/cli/sb.py`; `sb` is kept as a backward-compatible alias).
 
 ## Usage
 
@@ -183,6 +183,18 @@ Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file vi
 
 ### `saie file build <plan.json> <out_path> [--overwrite] [--json]`
 Validate a declarative JSON geometry plan (see [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md)) and write a new `.skp` file (VFF 2025 or classic v17) via OpenSKP's writer without SketchUp. Refuses to overwrite an existing `<out_path>` unless `--overwrite` is passed.
+
+---
+
+## Component Library Commands (no SketchUp needed)
+
+Offline `.skp` library indexing and search powered by OpenSKP (`core/library.py`). Never indexes a default folder — always pass the library folder explicitly.
+
+### `saie library index <folder> [--index-path PATH] [--no-recursive] [--no-thumbnails] [--json]`
+Scan every `.skp` file under `<folder>` and save a cached JSON index (`<folder>/.saie_library_index.json` by default) keyed by `(path, size_bytes, mtime_ns)`. Subsequent runs only re-read new or modified files.
+
+### `saie library search [query] --folder <folder> [--min-width-mm N] [--max-width-mm N] [--min-depth-mm N] [--max-depth-mm N] [--min-height-mm N] [--max-height-mm N] [--tag NAME] [--material NAME] [--limit N] [--json]`
+Search an indexed library by words (names, definitions, tags, materials) and bounding-box size ranges in mm.
 
 ---
 

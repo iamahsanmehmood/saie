@@ -23,9 +23,9 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **79** MCP tools over stdio (or SSE / streamable HTTP), including 9 offline `.skp` file-mode tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Python MCP server** (`saie-mcp`) — registers **81** MCP tools over stdio (or SSE / streamable HTTP), including 11 offline `.skp` file-mode and component-library tools that need no SketchUp running, plus 5 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 67 JSON-RPC methods.
-- A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
+- A **CLI** (`saie`, with legacy alias `sb`) — 24 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
 - A **central config file** (`saie.toml`) — shared schema loaded by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
 
@@ -217,6 +217,8 @@ Both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files are support
 | `file_compare` | `saie file compare <path_a> <path_b>` | Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds |
 | `file_scrub` | `saie file scrub <path> <out_path> [--dry-run]` | Preview or strip provenance metadata (contributor, paths, timestamps, location, GUIDs, plugin dictionaries) via `openskp.scrub()` into a new file without ever overwriting the input |
 | `file_build` | `saie file build <plan.json> <out_path> [--overwrite]` | Write a new `.skp` file (VFF or classic) from a validated declarative JSON geometry plan (definitions, instances with transforms, faces with holes, materials, tags, scenes) in one call; refuses to overwrite unless `--overwrite` / `overwrite=true` (schema in [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md)) |
+| `library_index` | `saie library index <folder>` | Index every `.skp` under a user-specified folder (never scans a default directory) into a cached JSON index keyed by `(path, size, mtime)` with bounds, origin placement, face count, definitions, tags, materials, and preview thumbnails |
+| `library_search` | `saie library search [query] --folder <folder>` | Search an indexed `.skp` library by keywords (names, definitions, tags, materials) and width/depth/height size ranges in mm |
 
 CLI examples (add `--json` to any subcommand for machine-readable output):
 
@@ -237,7 +239,7 @@ saie file build plan.json model.skp
 
 ## CLI Reference
 
-Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)):
+Selected commands from the 24 `saie` subcommands (full reference in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)):
 
 | Command | Purpose |
 |---|---|
@@ -257,6 +259,7 @@ Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_RE
 | `saie model-info` | Model metadata |
 | `saie project create\|list\|open\|info` | Project folder management |
 | `saie file info\|tree\|inspect\|quantities\|export\|provenance\|compare\|scrub\|build ...` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
+| `saie library index\|search ...` | Offline `.skp` component library index and search |
 | `saie sketchup start\|stop\|restart` | Windows SketchUp process lifecycle |
 | `saie house [prompt]` | Template house generator |
 | `saie agent "<prompt>"` | Anthropic or Ollama (`--provider ollama`) agent |
@@ -266,9 +269,9 @@ Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (79)
+## MCP Tools (81)
 
-The MCP server registers **79** tools:
+The MCP server registers **81** tools:
 
 **Scene queries**
 `ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model` `verify_saved`
@@ -302,6 +305,9 @@ The MCP server registers **79** tools:
 
 **File mode (offline .skp)**
 `file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build`
+
+**Component library (offline .skp)**
+`library_index` `library_search`
 
 > `execute_ruby` is **disabled by default** (`[experimental].enable_raw_ruby_exec = false`). Enable it explicitly in `saie.toml` or via `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true` if you need raw Ruby evaluation.
 
@@ -344,11 +350,11 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [AGENTS.md](AGENTS.md) | Agent skill index: when to read `sketchup-modelling`, `reading-drawings`, `construction-basics`, `lgs-framing`, and `takeoff-and-quantities` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 79 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 81 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [evals/README.md](evals/README.md) | Offline Stage 3 brief evaluations (`lgs_wall_panel`, `single_room_house`), `file_*` grading checks, and explicit reference plans |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
-| [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 23 `saie` / `sb` subcommands |
+| [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 24 `saie` / `sb` subcommands |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 67 JSON-RPC handlers |
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Raw JSON-RPC 2.0 method catalog |
 | [PROJECT_SYSTEM.md](docs/PROJECT_SYSTEM.md) | Per-project folder layout and Python API |
