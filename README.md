@@ -23,7 +23,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **73** MCP tools over stdio (or SSE / streamable HTTP), including 6 offline `.skp` file-mode tools that need no SketchUp running, plus 3 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Python MCP server** (`saie-mcp`) — registers **76** MCP tools over stdio (or SSE / streamable HTTP), including 8 offline `.skp` file-mode tools that need no SketchUp running, plus 3 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 65 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
@@ -46,7 +46,7 @@ It ships:
 | **Walkthroughs** | Orbital, flythrough, and cinematic frame renders (stitched to MP4 when FFmpeg is available). |
 | **HQ renders** | Up to 3840×2880 renders across canonical camera presets (`plan`, `iso`, `elev_n/e/s/w`). |
 | **DXF import** | Parse 2D DXF lines and polylines into wall creation specs via `ezdxf`. |
-| **File mode (no SketchUp needed)** | Inspect `.skp` files directly on disk via `openskp`: version/units/counts/bounds, paged hierarchy tree, per-entity faces/edges/attributes, builder quantity takeoff, provenance report, and export to GLB, IFC, DAE, KMZ, DXF, OBJ, and STL. |
+| **File mode (no SketchUp needed)** | Inspect, diff, scrub, and export `.skp` files directly on disk via `openskp`: version/units/counts/bounds, paged hierarchy tree, per-entity faces/edges/attributes, builder quantity takeoff, content-based diff (`file_compare`), non-destructive provenance scrubbing (`file_scrub`), provenance report, and export to GLB, IFC, DAE, KMZ, DXF, OBJ, and STL. |
 | **Domain skills** | Built-in Markdown skills (`sketchup-modelling`, `reading-drawings`, `construction-basics`) under `skills/` + `AGENTS.md`, served by `saie-mcp` as MCP prompts and `saie://skills/*` MCP resources. |
 | **Project system** | Per-project folders for models, captures, reports, scan snapshots, exports, and assets. |
 | **BIM attribute DB** | Read, list, search, set, and bulk-set SketchUp attribute dictionaries on tracked entities. |
@@ -214,6 +214,8 @@ Both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files are support
 | `file_quantities` | `saie file quantities <path>` | Builder takeoff totals: face area by material and by tag, edge length by tag, placed instance counts by definition, and volumes of all closed manifold solids |
 | `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `ifc`, `dae`, `kmz`, `dxf`, `obj`, or `stl` via OpenSKP's exporters (writes under `<active-project>/exports/` by default, or `<source-dir>/exports/` when no project is active) |
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report: stored save versions, GUIDs, timestamps, embedded paths, geolocation, and plugin attribute dictionaries |
+| `file_compare` | `saie file compare <path_a> <path_b>` | Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds |
+| `file_scrub` | `saie file scrub <path> <out_path> [--dry-run]` | Preview or strip provenance metadata (contributor, paths, timestamps, location, GUIDs, plugin dictionaries) via `openskp.scrub()` into a new file without ever overwriting the input |
 
 CLI examples (add `--json` to any subcommand for machine-readable output):
 
@@ -225,6 +227,8 @@ saie file quantities model.skp
 saie file export model.skp --format ifc
 saie file export model.skp --format kmz --latitude 48.8584 --longitude 2.2945
 saie file provenance model.skp
+saie file compare rev1.skp rev2.skp
+saie file scrub model.skp clean.skp --dry-run
 ```
 
 ---
@@ -250,7 +254,7 @@ Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_RE
 | `saie new` / `saie open <path>` / `saie clear` | Model file lifecycle |
 | `saie model-info` | Model metadata |
 | `saie project create\|list\|open\|info` | Project folder management |
-| `saie file info\|tree\|inspect\|quantities\|export\|provenance <path>` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
+| `saie file info\|tree\|inspect\|quantities\|export\|provenance\|compare\|scrub ...` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
 | `saie sketchup start\|stop\|restart` | Windows SketchUp process lifecycle |
 | `saie house [prompt]` | Template house generator |
 | `saie agent "<prompt>"` | Anthropic or Ollama (`--provider ollama`) agent |
@@ -260,12 +264,12 @@ Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (73)
+## MCP Tools (76)
 
-The MCP server registers **73** tools:
+The MCP server registers **76** tools:
 
 **Scene queries**
-`ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model`
+`ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model` `verify_saved`
 
 **Geometry**
 `create_wall` `modify_wall` `delete_wall` `cut_opening` `modify_opening` `delete_opening` `create_slab` `create_roof` `delete_roof` `create_primitive` `place_component` `delete_component` `create_dimension` `delete_entity`
@@ -295,7 +299,7 @@ The MCP server registers **73** tools:
 `batch_operations` `execute_ruby`
 
 **File mode (offline .skp)**
-`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance`
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub`
 
 > `execute_ruby` is **disabled by default** (`[experimental].enable_raw_ruby_exec = false`). Enable it explicitly in `saie.toml` or via `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true` if you need raw Ruby evaluation.
 
@@ -338,7 +342,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [AGENTS.md](AGENTS.md) | Agent guide: when to read `sketchup-modelling`, `reading-drawings`, and `construction-basics` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 73 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 76 MCP tools with parameters and defaults |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
 | [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 23 `saie` / `sb` subcommands |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 65 JSON-RPC handlers |

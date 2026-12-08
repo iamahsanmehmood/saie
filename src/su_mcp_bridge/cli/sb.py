@@ -22,7 +22,7 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
-    sb file info|tree|inspect|quantities|export|provenance <path>
+    sb file info|tree|inspect|quantities|export|provenance|compare|scrub ...
                                        Offline .skp file mode (no SketchUp needed)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
@@ -497,6 +497,55 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_prov.add_argument("path", help="Path to .skp file")
     p_f_prov.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_f_cmp = file_sub.add_parser(
+        "compare", help="Compare two .skp files by names and content (not internal IDs)"
+    )
+    p_f_cmp.add_argument("path_a", help="Path to baseline ('before') .skp file")
+    p_f_cmp.add_argument("path_b", help="Path to updated ('after') .skp file")
+    p_f_cmp.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=0.01,
+        help="Linear tolerance in mm for bounds and edge comparisons (default: 0.01)",
+    )
+    p_f_cmp.add_argument(
+        "--area-tolerance-m2",
+        type=float,
+        default=1e-5,
+        help="Area tolerance in m2 for face area comparisons (default: 1e-5)",
+    )
+    p_f_cmp.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_scrub = file_sub.add_parser(
+        "scrub", help="Scrub provenance metadata from a .skp into a new output file"
+    )
+    p_f_scrub.add_argument("path", help="Path to source .skp file")
+    p_f_scrub.add_argument(
+        "out_path",
+        nargs="?",
+        default="",
+        help="Destination .skp path (required unless --dry-run; never overwrites input)",
+    )
+    p_f_scrub.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Preview what would be scrubbed without writing an output file",
+    )
+    p_f_scrub.add_argument(
+        "--remove",
+        nargs="+",
+        default=None,
+        help="Categories to remove (e.g. all, location, history, guids, plugin-dictionaries)",
+    )
+    p_f_scrub.add_argument(
+        "--keep",
+        nargs="+",
+        default=None,
+        help="Categories to keep even if selected for removal",
+    )
+    p_f_scrub.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -861,18 +910,20 @@ def _emit_file_result(result: dict, as_json: bool) -> None:
 def cmd_file(args):
     """Offline .skp file mode commands via OpenSKP (no SketchUp needed)."""
     from su_mcp_bridge.core.file_mode import (
+        file_compare,
         file_export,
         file_info,
         file_inspect,
         file_provenance,
         file_quantities,
+        file_scrub,
         file_tree,
     )
 
     subcmd = getattr(args, "file_command", None)
     if not subcmd:
         print(
-            "Usage: saie file <info|tree|inspect|quantities|export|provenance> <path> [options]",
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1029,6 +1080,69 @@ def cmd_file(args):
         for item in result.get("items", []):
             src = item.get("source", {})
             print(f"  [{item.get('kind')}] {item.get('value')}  ({src.get('record', '')})")
+        return
+
+    if subcmd == "compare":
+        result = file_compare(
+            args.path_a,
+            args.path_b,
+            tolerance_mm=args.tolerance_mm,
+            area_tolerance_m2=args.area_tolerance_m2,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        s = result["summary"]
+        print(f"File A:     {result['path_a']}")
+        print(f"File B:     {result['path_b']}")
+        print(f"Identical:  {'Yes' if result['identical'] else 'No'}")
+        print(
+            f"Definitions: +{s['definitions_added']} / -{s['definitions_removed']} / "
+            f"~{s['definitions_changed']}"
+        )
+        print(f"Instances:  {s['instance_count_changes']} definition count change(s)")
+        print(
+            f"Materials:  +{s['materials_added']} / -{s['materials_removed']} / "
+            f"~{s['materials_changed']}"
+        )
+        print(f"Tags:       +{s['tags_added']} / -{s['tags_removed']} / ~{s['tags_changed']}")
+        print(
+            f"Face area:  {result['face_area_by_material']['total_before_m2']} -> "
+            f"{result['face_area_by_material']['total_after_m2']} m2 "
+            f"(delta {result['face_area_by_material']['total_delta_m2']:+.6f} m2)"
+        )
+        print(f"Bounds:     {'Changed' if s['bounds_changed'] else 'Unchanged'}")
+        return
+
+    if subcmd == "scrub":
+        result = file_scrub(
+            args.path,
+            out_path=args.out_path,
+            dry_run=args.dry_run,
+            remove=args.remove,
+            keep=args.keep,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(f"Status:     {result.get('status', '?')}")
+        print(f"Source:     {result.get('source_path', args.path)}")
+        if result.get("dry_run"):
+            print("Output:     (dry run — no file written)")
+        else:
+            print(
+                f"Output:     {result.get('output_path', '')} "
+                f"({result.get('output_size_bytes', 0)} bytes)"
+            )
+        print(f"Categories: {', '.join(result.get('categories', []))}")
+        print(
+            f"Items:      removed={result.get('removed_count', 0)}, "
+            f"kept={result.get('kept_count', 0)}, "
+            f"not_removed={result.get('not_removed_count', 0)}"
+        )
+        for item in result.get("removed", []):
+            src = item.get("source", {})
+            print(f"  - [{item.get('kind')}] {item.get('value')}  ({src.get('record', '')})")
         return
 
 

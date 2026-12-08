@@ -71,7 +71,7 @@ When auditing an existing `.skp` file or checking your own work, look for these 
 
 1. **Loose geometry stuck together:** Unwrapped walls, slabs, and roofs merged into one sticky mesh—moving one part tears adjacent geometry apart and breaks per-element counts and volumes.
 2. **Reversed faces:** Back (blue-grey) faces pointing outward—causes missing/wrong textures, inverted normals in GLB/IFC/STL exports, and inconsistent solid behavior.
-3. **Raw geometry on named tags:** Individual faces or edges assigned to tags instead of `Layer0` / `Untagged`—hiding one tag unexpectedly deletes edges bounding faces on another tag.
+3. **Raw geometry on named tags:** Individual faces or edges assigned to tags instead of `Layer0` / `Untagged`—hiding a tag does not delete anything, but it hides those edges (making faces on other tags look open), while moving visible geometry still drags the hidden edges along with it.
 4. **Everything on one tag / unnamed groups:** Flat lists of `Group#1`, `Group#2` on `Layer0` make schedules, clash review, and selective visibility impossible.
 5. **Components made unique by accident:** Identical repeated items (columns, trusses, doors) forked into separate definitions, inflating file size and breaking instance-count takeoffs (`instance_counts_by_definition`).
 6. **Non-manifold "almost solids":** A tiny gap, stray internal face, loose edge, or nested group inside a container stops SketchUp (and `file_quantities`) from reporting a solid volume.
@@ -87,6 +87,8 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Inspecting another `.skp` file on disk** without closing or disturbing the model currently open in SketchUp.
 - **Getting whole-model counts, hierarchies, or builder quantities** (`file_info`, `file_tree`, `file_inspect`, `file_quantities`): file mode reads *every* entity in the file—including hand-drawn geometry and third-party components that do not carry SAIE's `ai_id` tracking attribute. (By contrast, live `scene_summary` and `deep_scan` report `ai_id`-tracked entities.) `file_quantities` breaks down `face_area_by_material`, `face_area_by_tag`, `edge_length_by_tag`, `instance_counts_by_definition`, and `solid_volumes`.
 - **Checking file provenance** (`file_provenance`: save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries).
+- **Comparing two `.skp` files or revisions** (`file_compare`: diffs definitions, instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds—matched by names and content, never internal IDs).
+- **Scrubbing provenance metadata before sharing** (`file_scrub`: previews with `dry_run=True` or writes a scrubbed copy via OpenSKP without ever overwriting the input file).
 - **Exporting to interchange formats** (`file_export`: `glb`, `ifc` [IFC4], `dae`, `kmz`, `dxf`, `obj`, `stl`).
 
 ### Use Live SketchUp Mode (bridge-backed tools) when:
@@ -94,6 +96,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Controlling the camera, selection, or isolation** (`orbit_view`, `zoom_extents`, `set_camera`, `select_entity`, `isolate_entity`, `show_all`).
 - **Seeing the model visually** (`view_snapshot` for inline AI inspection, `capture_view`, `capture_canonical`, `capture_hq_render`, `start_live_view`, `generate_walkthrough`).
 - **Reading/writing live BIM attributes or running AABB clash detection** (`set_entity_attribute`, `set_entity_attributes_bulk`, `find_entities_by_attribute`, `detect_clashes`).
+- **Verifying what you built directly from the saved `.skp` bytes** (`verify_saved`: saves a temporary `.skp` copy through the bridge, parses it with OpenSKP, and compares placed definition counts, materials, tags, and bounds within a tolerance).
 - **Saving or opening files inside SketchUp** (`new_file`, `open_file`, `save_file`, `save_as`).
 
 ---
@@ -120,5 +123,6 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
    - Tags/layers (`upsert_layer`, `assign_layer`), materials (`upsert_material`, `assign_material`), and BIM attributes (`set_entity_attributes_bulk`)
 4. **Check after every major step with BOTH data and a picture:**
    - Call `verify_model` with all expected `ai_id` values and `deep_scan` (or `detect_clashes`) to verify geometry, bounds, solid status, and overlap freedom.
+   - At major milestones, call `verify_saved` with your expected definition instance counts, materials, tags, and bounds to independently cross-check a freshly saved `.skp` copy through OpenSKP.
    - Call `view_snapshot` (inline image) or `capture_view(preset="iso")` / `capture_canonical` to visually confirm openings cut cleanly, roof sits flush at `base_z_mm`, and no element floats or collides.
 5. **Respect safety defaults:** `execute_ruby` is disabled by default; prefer declarative tools and only use raw Ruby if the user explicitly opted in and no standard tool covers the operation.
