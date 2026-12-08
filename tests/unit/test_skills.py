@@ -15,11 +15,16 @@ Checks that:
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import pathlib
 import socket
 import sys
+from typing import Any
 
+import openskp
+
+from su_mcp_bridge.core.file_mode import file_compare, file_quantities
 from su_mcp_bridge.core.skills import (
     RESOURCE_SCHEME,
     discover_skills,
@@ -30,7 +35,13 @@ from su_mcp_bridge.core.skills import (
 from su_mcp_bridge.mcp_server.server import mcp
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-EXPECTED_SKILLS = ("construction-basics", "reading-drawings", "sketchup-modelling")
+EXPECTED_SKILLS = (
+    "construction-basics",
+    "lgs-framing",
+    "reading-drawings",
+    "sketchup-modelling",
+    "takeoff-and-quantities",
+)
 
 
 def _unused_local_port() -> int:
@@ -80,7 +91,7 @@ def test_skills_directory_and_front_matter():
 
 def test_every_skill_registered_as_mcp_prompt_and_resource():
     skills = discover_skills()
-    assert len(skills) >= 3
+    assert len(skills) == len(EXPECTED_SKILLS)
 
     prompts = asyncio.run(mcp.list_prompts())
     prompt_names = {p.name for p in prompts}
@@ -176,4 +187,193 @@ def test_mcp_server_stdio_exposes_skill_prompts_and_resources_offline():
             read_resp = await session.read_resource(f"{RESOURCE_SCHEME}/construction-basics")
             assert "Light Gauge Steel" in _extract_resource_text(read_resp)
 
+            lgs_prompt = await session.get_prompt("lgs-framing")
+            assert "Envelope Rule" in lgs_prompt.messages[0].content.text
+
+            takeoff_read = await session.read_resource(f"{RESOURCE_SCHEME}/takeoff-and-quantities")
+            takeoff_text = _extract_resource_text(takeoff_read)
+            assert "file_quantities" in takeoff_text and "file_compare" in takeoff_text
+
     asyncio.run(_run())
+
+
+def _add_box_mm(
+    target: Any,
+    x0: float,
+    y0: float,
+    z0: float,
+    dx: float,
+    dy: float,
+    dz: float,
+    material: int | None = None,
+    layer: int | None = None,
+) -> None:
+    mm = 1.0 / 25.4
+    x0_i, y0_i, z0_i = x0 * mm, y0 * mm, z0 * mm
+    x1_i, y1_i, z1_i = (x0 + dx) * mm, (y0 + dy) * mm, (z0 + dz) * mm
+    for pts in (
+        [(x0_i, y0_i, z0_i), (x0_i, y1_i, z0_i), (x1_i, y1_i, z0_i), (x1_i, y0_i, z0_i)],
+        [(x0_i, y0_i, z1_i), (x1_i, y0_i, z1_i), (x1_i, y1_i, z1_i), (x0_i, y1_i, z1_i)],
+        [(x0_i, y0_i, z0_i), (x1_i, y0_i, z0_i), (x1_i, y0_i, z1_i), (x0_i, y0_i, z1_i)],
+        [(x0_i, y1_i, z0_i), (x0_i, y1_i, z1_i), (x1_i, y1_i, z1_i), (x1_i, y1_i, z0_i)],
+        [(x0_i, y0_i, z0_i), (x0_i, y0_i, z1_i), (x0_i, y1_i, z1_i), (x0_i, y1_i, z0_i)],
+        [(x1_i, y0_i, z0_i), (x1_i, y1_i, z0_i), (x1_i, y1_i, z1_i), (x1_i, y0_i, z1_i)],
+    ):
+        target.add_face(pts, material=material, layer=layer)
+
+
+def test_takeoff_and_quantities_worked_example_matches_openskp(tmp_path: pathlib.Path):
+    """Build the Pavilion Rev A and Rev B worked example with OpenSKP and verify every quoted figure."""
+    mm = 1.0 / 25.4
+    rev_a = tmp_path / "pavilion_rev_a.skp"
+    rev_b = tmp_path / "pavilion_rev_b.skp"
+
+    # Revision A
+    ba = openskp.create_vff()
+    m_conc = ba.add_material("Concrete", (160, 160, 160))
+    m_steel = ba.add_material("Steel", (90, 105, 120))
+    m_roof = ba.add_material("MetalRoof", (110, 125, 135))
+    l_slab = ba.add_layer("Slab")
+    l_cols = ba.add_layer("Columns")
+    l_roof = ba.add_layer("Roof")
+    l_help = ba.add_layer("Helpers", hidden=True)
+
+    with ba.add_group("Slab_GF", layer=l_slab, material=m_conc) as g_slab:
+        _add_box_mm(g_slab, 0, 0, 0, 4000, 3000, 150)
+    with ba.add_component_definition("Post_100x100") as d_post:
+        _add_box_mm(d_post, 0, 0, 0, 100, 100, 2400)
+    for idx, (px, py) in enumerate([(0, 0), (3900, 0), (0, 2900), (3900, 2900)], start=1):
+        ba.add_instance(
+            d_post,
+            name=f"Post_{idx}",
+            translation=(px * mm, py * mm, 150 * mm),
+            material=m_steel,
+            layer=l_cols,
+        )
+    with ba.add_group("Roof_Deck", layer=l_roof, material=m_roof) as g_roof:
+        g_roof.add_face(
+            [
+                (0.0, 0.0, 2550 * mm),
+                (4000 * mm, 0.0, 2550 * mm),
+                (4000 * mm, 3000 * mm, 2550 * mm),
+                (0.0, 3000 * mm, 2550 * mm),
+            ]
+        )
+    with ba.add_group("SettingOut_Grid", layer=l_help, hidden=True) as g_help:
+        g_help.add_face(
+            [(0.0, 0.0, 0.0), (500 * mm, 0.0, 0.0), (500 * mm, 500 * mm, 0.0), (0.0, 500 * mm, 0.0)]
+        )
+    ba.save(str(rev_a))
+
+    # Revision B
+    bb = openskp.create_vff()
+    mb_conc = bb.add_material("Concrete", (160, 160, 160))
+    mb_steel = bb.add_material("Steel", (90, 105, 120))
+    mb_roof = bb.add_material("MetalRoof", (70, 85, 95))
+    mb_timber = bb.add_material("Timber", (165, 120, 75))
+    lb_slab = bb.add_layer("Slab")
+    lb_cols = bb.add_layer("Columns")
+    lb_roof = bb.add_layer("Roof")
+    lb_beams = bb.add_layer("Beams")
+
+    with bb.add_group("Slab_GF", layer=lb_slab, material=mb_conc) as g_slab_b:
+        _add_box_mm(g_slab_b, 0, 0, 0, 5000, 3000, 150)
+    with bb.add_component_definition("Post_100x100") as d_post_b:
+        _add_box_mm(d_post_b, 0, 0, 0, 100, 100, 2400)
+    for idx, (px, py) in enumerate(
+        [(0, 0), (2450, 0), (4900, 0), (0, 2900), (2450, 2900), (4900, 2900)], start=1
+    ):
+        bb.add_instance(
+            d_post_b,
+            name=f"Post_{idx}",
+            translation=(px * mm, py * mm, 150 * mm),
+            material=mb_steel,
+            layer=lb_cols,
+        )
+    with bb.add_component_definition("EdgeBeam_100x200") as d_beam:
+        _add_box_mm(d_beam, 0, 0, 0, 5000, 100, 200)
+    bb.add_instance(
+        d_beam,
+        name="Beam_South",
+        translation=(0.0, 0.0, 2550 * mm),
+        material=mb_timber,
+        layer=lb_beams,
+    )
+    bb.add_instance(
+        d_beam,
+        name="Beam_North",
+        translation=(0.0, 2900 * mm, 2550 * mm),
+        material=mb_timber,
+        layer=lb_beams,
+    )
+    with bb.add_group("Roof_Deck", layer=lb_roof, material=mb_roof) as g_roof_b:
+        g_roof_b.add_face(
+            [
+                (0.0, 0.0, 2750 * mm),
+                (5000 * mm, 0.0, 2750 * mm),
+                (5000 * mm, 3000 * mm, 2750 * mm),
+                (0.0, 3000 * mm, 2750 * mm),
+            ]
+        )
+    bb.save(str(rev_b))
+
+    # Verify Rev A quantities (all vs visible)
+    qa_all = file_quantities(str(rev_a), include_hidden=True)
+    qa_vis = file_quantities(str(rev_a), include_hidden=False)
+    assert qa_all["totals"]["total_instances"] == 7
+    assert qa_all["totals"]["face_count"] == 32
+    assert qa_all["totals"]["edge_count"] == 68
+    assert math.isclose(qa_all["totals"]["total_face_area_m2"], 42.27, abs_tol=1e-6)
+    assert qa_all["totals"]["solid_count"] == 5
+    assert math.isclose(qa_all["totals"]["total_solid_volume_m3"], 1.896, abs_tol=1e-6)
+    assert math.isclose(qa_all["face_area_by_material"]["Concrete"]["area_m2"], 26.10, abs_tol=1e-6)
+    assert math.isclose(qa_all["face_area_by_material"]["Steel"]["area_m2"], 3.92, abs_tol=1e-6)
+    assert math.isclose(
+        qa_all["face_area_by_material"]["MetalRoof"]["area_m2"], 12.00, abs_tol=1e-6
+    )
+    assert math.isclose(qa_all["face_area_by_material"]["<default>"]["area_m2"], 0.25, abs_tol=1e-6)
+    assert qa_all["instance_counts_by_definition"]["Post_100x100"]["count"] == 4
+
+    assert qa_vis["totals"]["total_instances"] == 6
+    assert qa_vis["totals"]["face_count"] == 31
+    assert qa_vis["totals"]["edge_count"] == 64
+    assert math.isclose(qa_vis["totals"]["total_face_area_m2"], 42.02, abs_tol=1e-6)
+    assert qa_vis["hidden_skipped"]["instances"] == 1
+
+    # Verify Rev B quantities & file_compare(Rev A, Rev B)
+    qb_all = file_quantities(str(rev_b), include_hidden=True)
+    assert qb_all["totals"]["total_instances"] == 10
+    assert qb_all["totals"]["solid_count"] == 9
+    assert math.isclose(qb_all["totals"]["total_face_area_m2"], 59.36, abs_tol=1e-6)
+    assert math.isclose(qb_all["totals"]["total_solid_volume_m3"], 2.594, abs_tol=1e-6)
+
+    diff = file_compare(str(rev_a), str(rev_b))
+    assert diff["identical"] is False
+    assert diff["definitions"]["added"] == ["EdgeBeam_100x200"]
+    assert diff["definitions"]["removed"] == ["SettingOut_Grid"]
+    assert diff["instance_counts_by_definition"]["changed"]["Post_100x100"]["delta"] == 2
+    assert diff["materials"]["added"] == ["Timber"]
+    assert diff["materials"]["changed"][0]["name"] == "MetalRoof"
+    assert diff["materials"]["changed"][0]["before"]["rgb"] == [110, 125, 135]
+    assert diff["materials"]["changed"][0]["after"]["rgb"] == [70, 85, 95]
+    assert diff["tags"]["added"] == ["Beams"]
+    assert diff["tags"]["removed"] == ["Helpers"]
+    assert math.isclose(diff["face_area_by_material"]["total_delta_m2"], 17.09, abs_tol=1e-6)
+    assert diff["bounds_mm"]["delta_size_mm"] == [1000.0, 0.0, 200.0]
+
+    # Confirm the skill document quotes the exact verified numbers
+    skill_text = load_skill("takeoff-and-quantities").raw_text
+    for expected_token in (
+        "file_quantities",
+        "file_compare",
+        "42.270000",
+        "42.020000",
+        "59.36",
+        "+17.09",
+        "1.896000",
+        "2.594",
+        "+0.698",
+        "EdgeBeam_100x200",
+        "Post_100x100",
+    ):
+        assert expected_token in skill_text, f"Worked example missing {expected_token!r}"
