@@ -1,6 +1,6 @@
 # CLI Reference
 
-Complete reference for all **22** subcommands provided by `saie` (implemented in `src/su_mcp_bridge/cli/sb.py`; `sb` is kept as a backward-compatible alias).
+Complete reference for all **23** subcommands provided by `saie` (implemented in `src/su_mcp_bridge/cli/sb.py`; `sb` is kept as a backward-compatible alias).
 
 ## Usage
 
@@ -136,6 +136,42 @@ Fuzzy-match an existing project and set it active.
 
 ### `saie project info`
 Display the currently active project.
+
+---
+
+## File Mode Commands (no SketchUp needed)
+
+Offline `.skp` inspection, quantity takeoff, export, and provenance powered by OpenSKP (`openskp>=1.8.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
+
+### `saie file info <path> [--json]`
+Show SketchUp version, container format (`vff`/`classic`), units, entity counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries.
+
+### `saie file tree <path> [--limit N] [--offset N] [--type group|component] [--max-depth N] [--include-attrs] [--json]`
+Print the hierarchy of groups and component instances with names, tags, positions, and counts. Supports pagination (`--limit`, `--offset`), type filtering, depth cap, and inline attributes.
+
+### `saie file inspect <path> <target> [--kind auto|instance|definition] [--json]`
+Inspect one definition, placed instance (by path, name, or GUID), or `root` in full: faces with areas, edges with lengths, materials, attribute dictionaries, bounds, and solid volume.
+
+### `saie file quantities <path> [--exclude-hidden] [--json]`
+Compute builder takeoff totals: face area by material and by tag, edge length by tag, placed instance counts by definition, and volumes of all closed manifold solids.
+
+### `saie file export <path> --format <glb|ifc|dae|kmz|dxf|obj|stl> [options]`
+Export a `.skp` file through OpenSKP's exporters. Writes under `<active-project>/exports/` by default (or `<source-dir>/exports/` if no project is active).
+
+```bash
+saie file export model.skp --format glb [--units mm|m] [--textures] [--instanced]
+saie file export model.skp --format ifc
+saie file export model.skp --format dae
+saie file export model.skp --format kmz [--latitude 48.8584 --longitude 2.2945 --heading 0]
+saie file export model.skp --format dxf
+saie file export model.skp --format obj
+saie file export model.skp --format stl [--units mm|m] [--ascii-stl]
+```
+
+Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the output destination.
+
+### `saie file provenance <path> [--json]`
+Print OpenSKP's provenance report (format, SketchUp save version, file GUID, stored timestamps, embedded paths, geolocation, and plugin attribute dictionaries).
 
 ---
 

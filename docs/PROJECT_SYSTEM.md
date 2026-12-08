@@ -54,6 +54,7 @@ When a project is active:
 - **`saie capture` / `saie capture-all` / `capture_view_to_dir` / `capture_canonical`** (when `save_dir` is omitted) → `captures/`
 - **`saie render` / `capture_hq_render` / `saie walkthrough`** (when `save_dir` is omitted) → `assets/`
 - **`saie save` / `save_file`** (when `path` is omitted) → `model/<Project_Name>.skp`
+- **`saie file export` / `file_export`** (when `output_path` and `output_dir` are omitted) → `exports/<stem>.<format>` (created automatically)
 
 *(Note: `saie scan` prints to stdout and does not write files; use `ProjectContext.save_snapshot()` in Python to save snapshots to `data/scan_history/`.)*
 

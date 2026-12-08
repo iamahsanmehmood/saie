@@ -23,9 +23,9 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **67** MCP tools over stdio (or SSE / streamable HTTP).
+- A **Python MCP server** (`saie-mcp`) — registers **73** MCP tools over stdio (or SSE / streamable HTTP), including 6 offline `.skp` file-mode tools that need no SketchUp running.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 65 JSON-RPC methods.
-- A **CLI** (`saie`, with legacy alias `sb`) — 22 subcommands for terminal control without an MCP host.
+- A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
 - A **central config file** (`saie.toml`) — shared schema loaded by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
 
@@ -46,7 +46,8 @@ It ships:
 | **Walkthroughs** | Orbital, flythrough, and cinematic frame renders (stitched to MP4 when FFmpeg is available). |
 | **HQ renders** | Up to 3840×2880 renders across canonical camera presets (`plan`, `iso`, `elev_n/e/s/w`). |
 | **DXF import** | Parse 2D DXF lines and polylines into wall creation specs via `ezdxf`. |
-| **Project system** | Per-project folders for models, captures, reports, scan snapshots, and assets. |
+| **File mode (no SketchUp needed)** | Inspect `.skp` files directly on disk via `openskp`: version/units/counts/bounds, paged hierarchy tree, per-entity faces/edges/attributes, builder quantity takeoff, provenance report, and export to GLB, IFC, DAE, KMZ, DXF, OBJ, and STL. |
+| **Project system** | Per-project folders for models, captures, reports, scan snapshots, exports, and assets. |
 | **BIM attribute DB** | Read, list, search, set, and bulk-set SketchUp attribute dictionaries on tracked entities. |
 
 ---
@@ -86,8 +87,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full method registry an
 
 ### Prerequisites
 
-- **SketchUp 2025** installed (Windows or macOS; SketchUp 2026 is not tested yet)
-- **Python 3.10+**
+- **Python 3.10+** (sufficient on its own for offline file mode: `file_*` MCP tools and `saie file ...`)
+- **SketchUp 2025** installed for live modeling (Windows or macOS; SketchUp 2026 is not tested yet)
 - *Optional:* Anthropic API key (`ANTHROPIC_API_KEY`) or local Ollama server (for `saie agent`)
 
 ### 1. Install from source
@@ -198,9 +199,38 @@ python examples/mcp_client_demo.py
 
 ---
 
+## File mode (no SketchUp needed)
+
+SAIE bundles [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.0`) so AI agents and CLI users can read, quantify, check provenance on, and export `.skp` files directly from disk **with no SketchUp installed or running and without opening the WebSocket bridge**.
+
+Both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files are supported:
+
+| MCP Tool | CLI Command | What it does |
+|---|---|---|
+| `file_info` | `saie file info <path>` | SketchUp version, container format (`vff`/`classic`), units, counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries |
+| `file_tree` | `saie file tree <path>` | Paged hierarchy of groups and component instances with names, tags, transforms, bounds, solid status, and counts (`--limit`, `--offset`, `--type`, `--max-depth`) |
+| `file_inspect` | `saie file inspect <path> <target>` | Full detail for one definition, placed instance (by path, name, or GUID), or `root`: faces with areas, edges with lengths, materials, attribute dictionaries, and solid volume |
+| `file_quantities` | `saie file quantities <path>` | Builder takeoff totals: face area by material and by tag, edge length by tag, placed instance counts by definition, and volumes of all closed manifold solids |
+| `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `ifc`, `dae`, `kmz`, `dxf`, `obj`, or `stl` via OpenSKP's exporters (writes under `<active-project>/exports/` by default, or `<source-dir>/exports/` when no project is active) |
+| `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report: stored save versions, GUIDs, timestamps, embedded paths, geolocation, and plugin attribute dictionaries |
+
+CLI examples (add `--json` to any subcommand for machine-readable output):
+
+```bash
+saie file info model.skp
+saie file tree model.skp --limit 25 --offset 0
+saie file inspect model.skp "WallAssembly / BrickPanel"
+saie file quantities model.skp
+saie file export model.skp --format ifc
+saie file export model.skp --format kmz --latitude 48.8584 --longitude 2.2945
+saie file provenance model.skp
+```
+
+---
+
 ## CLI Reference
 
-Selected commands from the 22 `saie` subcommands (full reference in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)):
+Selected commands from the 23 `saie` subcommands (full reference in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)):
 
 | Command | Purpose |
 |---|---|
@@ -219,6 +249,7 @@ Selected commands from the 22 `saie` subcommands (full reference in [docs/CLI_RE
 | `saie new` / `saie open <path>` / `saie clear` | Model file lifecycle |
 | `saie model-info` | Model metadata |
 | `saie project create\|list\|open\|info` | Project folder management |
+| `saie file info\|tree\|inspect\|quantities\|export\|provenance <path>` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
 | `saie sketchup start\|stop\|restart` | Windows SketchUp process lifecycle |
 | `saie house [prompt]` | Template house generator |
 | `saie agent "<prompt>"` | Anthropic or Ollama (`--provider ollama`) agent |
@@ -228,9 +259,9 @@ Selected commands from the 22 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (67)
+## MCP Tools (73)
 
-The MCP server registers **67** tools:
+The MCP server registers **73** tools:
 
 **Scene queries**
 `ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model`
@@ -261,6 +292,9 @@ The MCP server registers **67** tools:
 
 **Batch & advanced**
 `batch_operations` `execute_ruby`
+
+**File mode (offline .skp)**
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance`
 
 > `execute_ruby` is **disabled by default** (`[experimental].enable_raw_ruby_exec = false`). Enable it explicitly in `saie.toml` or via `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true` if you need raw Ruby evaluation.
 
@@ -302,9 +336,9 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [INSTALL.md](docs/INSTALL.md) | Source install, SketchUp plugin setup, uninstall |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 67 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 73 MCP tools with parameters and defaults |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
-| [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 22 `saie` / `sb` subcommands |
+| [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 23 `saie` / `sb` subcommands |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 65 JSON-RPC handlers |
 | [API_REFERENCE.md](docs/API_REFERENCE.md) | Raw JSON-RPC 2.0 method catalog |
 | [PROJECT_SYSTEM.md](docs/PROJECT_SYSTEM.md) | Per-project folder layout and Python API |

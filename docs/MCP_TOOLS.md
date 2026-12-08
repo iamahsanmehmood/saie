@@ -1,9 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **67** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **73** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -267,3 +268,61 @@ Execute a list of `{"method": "...", "params": {...}}` operations atomically in 
 Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 > **Disabled by default (opt-in).** By default `[experimental].enable_raw_ruby_exec = false`, and calling `execute_ruby` immediately returns an error without contacting SketchUp. To opt in, set `enable_raw_ruby_exec = true` under `[experimental]` in `saie.toml` or set `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.
+
+---
+
+## File mode (no SketchUp needed) (6)
+
+These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all six tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, or damaged/truncated `.skp` files.
+
+### `file_info(path)`
+Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
+
+### `file_tree(path, limit=None, offset=0, type_filter=None, max_depth=None, include_attrs=False)`
+Return the paged hierarchy of placed groups and component instances with unique `path`, `parent_path`, `depth`, `name`, `definition_name`, `kind` (`"group"` or `"component"`), `tag`, `material`, `hidden`, `transform` (`position_mm`, `world_matrix_mm`, `local_matrix_mm`), `counts`, `bounds_mm`, `is_solid`, and a `"page"` envelope matching `deep_scan` (`offset`, `limit`, `returned`, `total`, `has_more`).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a `.skp` file on disk |
+| `limit` | int \| None | `None` | Max nodes per page (omit for all) |
+| `offset` | int | `0` | Skip first N nodes |
+| `type_filter` | str \| None | `None` | Filter by `"group"` or `"component"` |
+| `max_depth` | int \| None | `None` | Maximum nesting depth (`0` = root-level instances only) |
+| `include_attrs` | bool | `False` | Embed instance and definition attribute dictionaries under `"attrs"` |
+
+### `file_inspect(path, target, kind="auto")`
+Inspect one definition, placed instance, or the model root (`"root"`) in full detail: every face with area (`area_m2`, `area_mm2`, `area_in2`, accounting for holes), front/back materials, tag, normal, and attribute dictionaries; every edge with length (`length_m`, `length_mm`, `length_in`), endpoints, tag, and soft/smooth/hidden flags; materials used; bounds; solid status and volume; attribute dictionaries; and direct child instances. Placed instances are measured in world space (including scaling/rotation); definitions are measured in local space.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a `.skp` file on disk |
+| `target` | str | *(required)* | Instance path (e.g. `"WallAssembly / BrickPanel"`), instance name or GUID, definition name or GUID, or `"root"` |
+| `kind` | str | `"auto"` | Lookup scope: `"auto"`, `"instance"`, or `"definition"` |
+
+### `file_quantities(path, include_hidden=True)`
+Compute builder takeoff totals over all placed geometry in world space: `face_area_by_material` (resolving face material then enclosing instance material, or `"<default>"`), `face_area_by_tag`, `edge_length_by_tag`, `instance_counts_by_definition`, and `solid_volumes` for every closed manifold group or component instance.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a `.skp` file on disk |
+| `include_hidden` | bool | `True` | Include hidden instances, faces, edges, and hidden tags; set `False` to exclude them |
+
+### `file_export(path, format, output_path="", output_dir="", units="mm", textures=False, instanced=False, binary_stl=True, latitude=None, longitude=None, heading=0.0)`
+Export a `.skp` file through OpenSKP's exporters without SketchUp. By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Source `.skp` file path |
+| `format` | str | *(required)* | One of `"glb"`, `"ifc"`, `"dae"`, `"kmz"`, `"dxf"`, `"obj"`, `"stl"` |
+| `output_path` | str | `""` | Explicit output file path (relative paths resolve under `exports/`) |
+| `output_dir` | str | `""` | Explicit output directory (uses `<stem>.<format>`) |
+| `units` | str | `"mm"` | Coordinate units for GLB/STL (`"mm"` or `"m"`; OpenSKP 1.8.0 GLB supports `"mm"`) |
+| `textures` | bool | `False` | Embed textures in GLB export |
+| `instanced` | bool | `False` | Preserve component instancing in GLB export |
+| `binary_stl` | bool | `True` | Binary STL (`True`) or ASCII STL (`False`) |
+| `latitude` | float \| None | `None` | WGS84 latitude (degrees) for KMZ placement when the model is not geo-located |
+| `longitude` | float \| None | `None` | WGS84 longitude (degrees) for KMZ placement |
+| `heading` | float | `0.0` | Clockwise heading (degrees from true north) for KMZ placement |
+
+### `file_provenance(path)`
+Return OpenSKP's provenance report (`openskp.provenance_report(path).to_dict()`): file format, SketchUp save version, file GUID, stored provenance items with source record paths (timestamps, save clients, embedded file paths, geolocation, plugin dictionaries), and path-derived summary.

@@ -22,6 +22,8 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
+    sb file info|tree|inspect|quantities|export|provenance <path>
+                                       Offline .skp file mode (no SketchUp needed)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -393,6 +395,108 @@ def build_parser() -> argparse.ArgumentParser:
     # undo
     sub.add_parser("undo", help="Trigger SketchUp undo")
 
+    # file (offline .skp file mode via OpenSKP — no SketchUp needed)
+    p_file = sub.add_parser(
+        "file",
+        help="Offline .skp inspection, takeoff, export, and provenance (no SketchUp needed)",
+    )
+    file_sub = p_file.add_subparsers(dest="file_command")
+
+    p_f_info = file_sub.add_parser("info", help="Show .skp version, units, counts, and bounds")
+    p_f_info.add_argument("path", help="Path to .skp file")
+    p_f_info.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_tree = file_sub.add_parser("tree", help="List hierarchy of groups and components")
+    p_f_tree.add_argument("path", help="Path to .skp file")
+    p_f_tree.add_argument("--limit", type=int, default=None, help="Max nodes to return")
+    p_f_tree.add_argument("--offset", type=int, default=0, help="Skip first N nodes")
+    p_f_tree.add_argument(
+        "--type",
+        dest="type_filter",
+        choices=["group", "component"],
+        default=None,
+        help="Filter by node kind",
+    )
+    p_f_tree.add_argument("--max-depth", type=int, default=None, help="Max nesting depth")
+    p_f_tree.add_argument(
+        "--include-attrs",
+        action="store_true",
+        default=False,
+        help="Include instance and definition attribute dictionaries",
+    )
+    p_f_tree.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_inspect = file_sub.add_parser(
+        "inspect", help="Inspect one definition, instance, or 'root' in full"
+    )
+    p_f_inspect.add_argument("path", help="Path to .skp file")
+    p_f_inspect.add_argument(
+        "target", help="Instance path/name/GUID, definition name/GUID, or 'root'"
+    )
+    p_f_inspect.add_argument(
+        "--kind",
+        choices=["auto", "instance", "definition"],
+        default="auto",
+        help="Target lookup scope (default: auto)",
+    )
+    p_f_inspect.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_qty = file_sub.add_parser("quantities", help="Compute builder areas, lengths, and volumes")
+    p_f_qty.add_argument("path", help="Path to .skp file")
+    p_f_qty.add_argument(
+        "--exclude-hidden",
+        action="store_true",
+        default=False,
+        help="Exclude hidden instances, faces, edges, and hidden tags",
+    )
+    p_f_qty.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_exp = file_sub.add_parser(
+        "export", help="Export .skp to GLB, IFC, DAE, KMZ, DXF, OBJ, or STL"
+    )
+    p_f_exp.add_argument("path", help="Path to source .skp file")
+    p_f_exp.add_argument(
+        "--format",
+        "-f",
+        required=True,
+        choices=["glb", "ifc", "dae", "kmz", "dxf", "obj", "stl"],
+        help="Target export format",
+    )
+    p_f_exp.add_argument("--output", "-o", default="", help="Destination output file path")
+    p_f_exp.add_argument("--output-dir", "-d", default="", help="Destination output directory")
+    p_f_exp.add_argument(
+        "--units",
+        choices=["m", "mm"],
+        default="mm",
+        help="Coordinate units for GLB/STL export (default: mm)",
+    )
+    p_f_exp.add_argument(
+        "--textures",
+        action="store_true",
+        default=False,
+        help="Embed textures in GLB export",
+    )
+    p_f_exp.add_argument(
+        "--instanced",
+        action="store_true",
+        default=False,
+        help="Preserve component instancing in GLB export",
+    )
+    p_f_exp.add_argument(
+        "--ascii-stl",
+        action="store_true",
+        default=False,
+        help="Write ASCII STL instead of binary STL",
+    )
+    p_f_exp.add_argument("--latitude", type=float, default=None, help="KMZ latitude (degrees)")
+    p_f_exp.add_argument("--longitude", type=float, default=None, help="KMZ longitude (degrees)")
+    p_f_exp.add_argument("--heading", type=float, default=0.0, help="KMZ heading (degrees)")
+    p_f_exp.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_prov = file_sub.add_parser("provenance", help="Show OpenSKP file provenance report")
+    p_f_prov.add_argument("path", help="Path to .skp file")
+    p_f_prov.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -742,6 +846,192 @@ def _parse_house_prompt(prompt: str, model: str) -> dict:
         return {"bedrooms": 2}
 
 
+def _emit_file_result(result: dict, as_json: bool) -> None:
+    """Exit non-zero on error, or emit JSON if requested."""
+    if isinstance(result, dict) and result.get("error"):
+        if as_json:
+            _print_json(result)
+        else:
+            print(f"ERROR: {result['error']}", file=sys.stderr)
+        sys.exit(1)
+    if as_json:
+        _print_json(result)
+
+
+def cmd_file(args):
+    """Offline .skp file mode commands via OpenSKP (no SketchUp needed)."""
+    from su_mcp_bridge.core.file_mode import (
+        file_export,
+        file_info,
+        file_inspect,
+        file_provenance,
+        file_quantities,
+        file_tree,
+    )
+
+    subcmd = getattr(args, "file_command", None)
+    if not subcmd:
+        print(
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance> <path> [options]",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    as_json = bool(getattr(args, "json", False))
+
+    if subcmd == "info":
+        result = file_info(args.path)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        counts = result["counts"]
+        print(f"File:       {result['path']}")
+        print(f"Format:     {result['format']} (SketchUp {result['sketchup_version']})")
+        print(f"Units:      {result['units']} (internal: {result['internal_units']})")
+        print(
+            f"Counts:     {counts['definitions']} definitions "
+            f"({counts['component_definitions']} components, {counts['group_definitions']} groups), "
+            f"{counts['instances']} placed instances, "
+            f"{counts['faces']} faces, {counts['edges']} edges"
+        )
+        print(
+            f"Library:    {counts['materials']} materials, "
+            f"{counts['tags']} tags, {counts['scenes']} scenes"
+        )
+        bounds = result.get("bounds_mm")
+        if bounds:
+            print(f"Bounds mm:  min={bounds['min']}  max={bounds['max']}  size={bounds['size']}")
+        if result.get("attribute_dictionaries"):
+            print(f"Model dicts: {', '.join(sorted(result['attribute_dictionaries']))}")
+        return
+
+    if subcmd == "tree":
+        result = file_tree(
+            args.path,
+            limit=args.limit,
+            offset=args.offset,
+            type_filter=args.type_filter,
+            max_depth=args.max_depth,
+            include_attrs=args.include_attrs,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        page = result["page"]
+        print(
+            f"Tree: {page['returned']}/{page['total']} nodes "
+            f"(offset={page['offset']}, has_more={page['has_more']})"
+        )
+        for node in result["nodes"]:
+            indent = "  " * node["depth"]
+            c = node["counts"]
+            pos = node["transform"]["position_mm"]
+            print(
+                f"{indent}[{node['kind']}] {node['name']} (def={node['definition_name']}, "
+                f"tag={node['tag']}, faces={c['faces']}, edges={c['edges']}, "
+                f"pos_mm={pos})"
+            )
+        return
+
+    if subcmd == "inspect":
+        result = file_inspect(args.path, target=args.target, kind=args.kind)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        c = result["counts"]
+        t = result["totals"]
+        print(
+            f"Target:     {result['name']} ({result['match_type']}/{result['kind']}, "
+            f"space={result['coordinate_space']})"
+        )
+        print(f"Definition: {result['definition_name']}")
+        print(
+            f"Geometry:   {c['faces']} faces ({t['face_area_m2']} m2), "
+            f"{c['edges']} edges ({t['edge_length_m']} m), {c['children']} children"
+        )
+        if result["is_solid"]:
+            print(f"Solid:      Yes (volume={result['volume_m3']} m3)")
+        else:
+            print("Solid:      No")
+        if result["materials"]:
+            print(f"Materials:  {', '.join(m['name'] for m in result['materials'])}")
+        return
+
+    if subcmd == "quantities":
+        result = file_quantities(args.path, include_hidden=not args.exclude_hidden)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        t = result["totals"]
+        print(f"File:       {result['path']}")
+        print(f"Faces:      {t['face_count']} ({t['total_face_area_m2']} m2)")
+        print(f"Edges:      {t['edge_count']} ({t['total_edge_length_m']} m)")
+        print(f"Instances:  {t['total_instances']}")
+        print(f"Solids:     {t['solid_count']} ({t['total_solid_volume_m3']} m3)")
+        if result["face_area_by_material"]:
+            print("\nFace area by material:")
+            for name, rec in result["face_area_by_material"].items():
+                print(f"  {name:<24s} {rec['face_count']:>6d} faces  {rec['area_m2']:>12.6f} m2")
+        if result["face_area_by_tag"]:
+            print("\nFace area by tag:")
+            for name, rec in result["face_area_by_tag"].items():
+                print(f"  {name:<24s} {rec['face_count']:>6d} faces  {rec['area_m2']:>12.6f} m2")
+        if result["edge_length_by_tag"]:
+            print("\nEdge length by tag:")
+            for name, rec in result["edge_length_by_tag"].items():
+                print(f"  {name:<24s} {rec['edge_count']:>6d} edges  {rec['length_m']:>12.6f} m")
+        if result["instance_counts_by_definition"]:
+            print("\nInstance counts by definition:")
+            for name, rec in result["instance_counts_by_definition"].items():
+                print(f"  {name:<24s} {rec['count']:>6d} ({rec['kind']})")
+        if result["solid_volumes"]:
+            print("\nSolid volumes:")
+            for s in result["solid_volumes"]:
+                print(f"  {s['path']:<32s} {s['volume_m3']:>12.6f} m3")
+        return
+
+    if subcmd == "export":
+        result = file_export(
+            args.path,
+            format=args.format,
+            output_path=args.output,
+            output_dir=args.output_dir,
+            units=args.units,
+            textures=args.textures,
+            instanced=args.instanced,
+            binary_stl=not args.ascii_stl,
+            latitude=args.latitude,
+            longitude=args.longitude,
+            heading=args.heading,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Exported {result['format'].upper()}: {result['output_path']} "
+            f"({result['size_bytes']} bytes)"
+        )
+        for sc in result.get("sidecar_files", []):
+            print(f"  sidecar: {sc}")
+        return
+
+    if subcmd == "provenance":
+        result = file_provenance(args.path)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(f"File:     {result.get('file', args.path)}")
+        print(
+            f"Format:   {result.get('format', '?')} (SketchUp {result.get('sketchup_version', '?')})"
+        )
+        print(f"GUID:     {result.get('file_guid', '')}")
+        print(f"Items:    {len(result.get('items', []))}")
+        for item in result.get("items", []):
+            src = item.get("source", {})
+            print(f"  [{item.get('kind')}] {item.get('value')}  ({src.get('record', '')})")
+        return
+
+
 DISPATCH = {
     "ping": cmd_ping,
     "status": cmd_status,
@@ -765,6 +1055,7 @@ DISPATCH = {
     "sketchup": cmd_sketchup,
     "undo": cmd_undo,
     "house": cmd_house,
+    "file": cmd_file,
 }
 
 

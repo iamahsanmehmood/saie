@@ -92,11 +92,11 @@ saie/
 ├── src/
 │   ├── saie/                    # Canonical user-facing package & saie-mcp entry point
 │   └── su_mcp_bridge/           # Core implementation
-│       ├── core/                # Config, geometry, model, diff, apply, reports, projects
+│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode
 │       ├── transport/           # WebSocket client
-│       ├── mcp_server/          # MCP server (67 tools)
+│       ├── mcp_server/          # MCP server (73 tools)
 │       ├── api_agent/           # Anthropic + Ollama agents
-│       ├── cli/                 # saie / sb CLI (22 subcommands)
+│       ├── cli/                 # saie / sb CLI (23 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
 ├── examples/                    # Runnable examples (mcp_client_demo.py)
