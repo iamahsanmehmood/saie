@@ -1,67 +1,68 @@
 # Installation
 
-SAIE has **two pieces** that must both be installed:
+SAIE has **two pieces** that must both be installed for live SketchUp control:
 
-1. The **Python package** (`pip install saie`) — provides `saie`, `saie-mcp`, `sb`, `sketchup-mcp` commands.
-2. The **SketchUp Ruby plugin** — must be copied into SketchUp's Plugins directory so it auto-loads when SketchUp starts.
+1. The **Python package** (installed from source — provides `saie`, `saie-mcp`, `sb`, and `sketchup-mcp` commands).
+2. The **SketchUp Ruby plugin** — copied or linked into SketchUp's `Plugins` directory so it auto-loads when SketchUp starts.
+
+> **PyPI status:** SAIE is **not published to PyPI yet** (a PyPI package is planned). Install from source using the commands below.
 
 ---
 
 ## Prerequisites
 
-| | Version |
+| Requirement | Version / Notes |
 |---|---|
-| **SketchUp** | 2025 (Pro or Studio). 2024 may work but isn't tested. |
+| **SketchUp** | Developed and tested on **SketchUp 2025** (Pro or Studio). SketchUp 2026 and 2024 are not tested yet. |
 | **Python** | 3.10 or newer |
-| **OS** | Windows 10/11 or macOS 12+ |
-| **Anthropic key** (optional) | Set `ANTHROPIC_API_KEY` for `saie agent` |
-| **Ollama** (optional) | Run `ollama serve` for local agents |
+| **OS** | Windows 10/11 or macOS 12+ (some helpers such as `saie sketchup` and `source="window"` live capture are Windows-only) |
+| **Anthropic key** *(optional)* | Set `ANTHROPIC_API_KEY` and install `.[agent]` for `saie agent` with Claude |
+| **Ollama** *(optional)* | Run `ollama serve` and install `.[ollama]` for `saie agent --provider ollama` |
 
 ---
 
 ## 1 — Python package
 
-### From PyPI (recommended)
+### From a local clone (recommended)
 
 ```bash
-pip install saie
+git clone https://github.com/iamahsanmehmood/saie.git
+cd saie
+pip install -e .
 ```
 
 Optional extras:
 
 ```bash
-pip install "saie[agent]"     # adds anthropic SDK
-pip install "saie[ollama]"    # adds ollama client
-pip install "saie[all]"       # both
-pip install "saie[dev]"       # adds pytest/ruff/mypy
+pip install -e ".[agent]"    # adds anthropic SDK for `saie agent`
+pip install -e ".[ollama]"   # adds openai SDK for `saie agent --provider ollama`
+pip install -e ".[all]"      # both agent extras
+pip install -e ".[dev]"      # adds pytest, pytest-cov, ruff, mypy
+pip install -e ".[dev,all]"  # everything
 ```
 
-### From source
+### Directly from GitHub (non-editable)
 
 ```bash
-git clone https://github.com/iamahsanmehmood/saie.git
-cd saie
-pip install -e ".[dev,all]"
+pip install git+https://github.com/iamahsanmehmood/saie.git
 ```
 
-Editable installs are the right choice when developing the plugin too — every code change to `src/` takes effect on the next `saie` invocation.
-
-### Verify
+### Verify (no SketchUp needed)
 
 ```bash
 saie --help
 saie-mcp --help
 ```
 
-Both commands should print usage info.
+Both commands should print usage info and exit cleanly.
 
 ---
 
 ## 2 — SketchUp Ruby plugin
 
-The plugin folder is `ruby_plugin/su_mcp_bridge/` and the loader stub is `ruby_plugin/su_mcp_bridge.rb`. Both need to land in SketchUp's `Plugins` directory.
+The plugin lives at `ruby_plugin/su_mcp_bridge/` with loader `ruby_plugin/su_mcp_bridge.rb`. Both need to be in SketchUp's `Plugins` directory.
 
-### Automatic install (recommended)
+### Automatic install (from a local clone)
 
 **Windows (PowerShell):**
 
@@ -77,13 +78,13 @@ cd <repo-root>
 ./scripts/install_plugin.sh
 ```
 
-The script:
+The installer:
 
-1. Detects the SketchUp Plugins directory based on `[sketchup].version` in `saie.toml` (default `2025`).
-2. Copies `ruby_plugin/su_mcp_bridge.rb` and the `ruby_plugin/su_mcp_bridge/` folder.
-3. Creates `~/.saie/saie.toml` if it doesn't exist (a user-editable copy of the bundled defaults).
+1. Reads `[sketchup].version` from `saie.toml` (default `2025`) unless `-Version` / `--version` is passed.
+2. Copies `ruby_plugin/su_mcp_bridge.rb` and `ruby_plugin/su_mcp_bridge/` into SketchUp's `Plugins` directory.
+3. Copies `saie.toml` to `~/.saie/saie.toml` if no user config exists yet.
 
-For development you can pass `--symlink` (PowerShell: `-Symlink`) to create junctions instead of copies — every edit in `ruby_plugin/` is picked up on the next SketchUp launch.
+For development, pass `-Symlink` (PowerShell) or `--symlink` (macOS) to link `su_mcp_bridge/` directly to the repo so edits take effect on the next SketchUp launch.
 
 ### Manual install
 
@@ -96,23 +97,23 @@ For development you can pass `--symlink` (PowerShell: `-Symlink`) to create junc
 
 **macOS:**
 
-| Source | Destination |
+| Source (in repo) | Destination |
 |---|---|
 | `ruby_plugin/su_mcp_bridge.rb` | `~/Library/Application Support/SketchUp 2025/SketchUp/Plugins/su_mcp_bridge.rb` |
 | `ruby_plugin/su_mcp_bridge/` | `~/Library/Application Support/SketchUp 2025/SketchUp/Plugins/su_mcp_bridge/` |
 
 ---
 
-## 3 — Launch SketchUp
+## 3 — Launch SketchUp 2025
 
 Start SketchUp 2025. You should see:
 
-- A new **`Extensions → SAIE`** menu with **Dashboard & Logs**, **Open Live View in Browser**, **Restart Server**, etc.
+- A new **Extensions → SU MCP Bridge** menu with **Dashboard & Logs**, **Ruby Console (Developer)**, **Configure Port...**, **Open Live View in Browser**, **Stop Live View**, **Restart Server**, **Stop Server**, and **Cache Stats**.
 - A startup log line in the Ruby Console: `SU MCP Bridge Server started on port 9876 (v1.0.0)`.
 
 ---
 
-## 4 — Verify the bridge
+## 4 — Verify the bridge (requires SketchUp running)
 
 ```bash
 saie ping
@@ -120,26 +121,32 @@ saie ping
 
 Expected output:
 
-```json
-{"pong": true, "time": 1789..., "plugin_version": "1.0.0"}
+```text
+PONG  plugin_v1.0.0 (latency: ...ms)
 ```
 
-If the ping times out:
+If the ping fails:
 
-- Check that the SketchUp Ruby Console (`Window → Ruby Console`) shows the startup line.
-- Check that port 9876 isn't taken by another process — `netstat -an | findstr 9876` (Windows) or `lsof -i :9876` (macOS).
-- If it's taken, edit `~/.saie/saie.toml` and change `[bridge].port`, then restart SketchUp.
+- Open SketchUp's Ruby Console (`Window → Ruby Console` or `Extensions → SU MCP Bridge → Ruby Console (Developer)`) and check for plugin load errors.
+- Check whether port 9876 is already in use (`netstat -an | findstr 9876` on Windows, `lsof -i :9876` on macOS).
+- Check `~/.su_mcp_port` to see which port the plugin actually bound.
 
 ---
 
 ## 5 — Wire up an MCP client
 
-See [docs/MCP_CLIENTS.md](MCP_CLIENTS.md) for Claude Desktop, Cursor, Cline, and Antigravity setup.
+See [docs/MCP_CLIENTS.md](MCP_CLIENTS.md) for Claude Desktop, Claude Code, Cursor, and Cline setup.
 
-For Claude Desktop the entry is one line:
+For Claude Desktop, add:
 
 ```json
-{ "mcpServers": { "saie": { "command": "saie-mcp" } } }
+{
+  "mcpServers": {
+    "saie": {
+      "command": "saie-mcp"
+    }
+  }
+}
 ```
 
 ---
@@ -150,7 +157,7 @@ For Claude Desktop the entry is one line:
 pip uninstall saie
 ```
 
-Then delete the plugin files from the SketchUp Plugins directory shown above, plus `~/.saie/` if you want to remove your user config.
+Then delete `su_mcp_bridge.rb` and `su_mcp_bridge/` from the SketchUp `Plugins` directory above, plus `~/.saie/` if you want to remove your user config.
 
 ---
 
@@ -158,7 +165,7 @@ Then delete the plugin files from the SketchUp Plugins directory shown above, pl
 
 | Symptom | Fix |
 |---|---|
-| `saie ping` returns `connection refused` | SketchUp isn't running, or the plugin failed to load. Open SketchUp's Ruby Console for errors. |
-| Live stream shows Chrome instead of SketchUp | Already fixed in v1.0 — make sure you have the latest plugin files. The capture uses `GetWindowDC` for SketchUp's HWND, not the screen DC. |
-| `saie agent` errors with auth | Set `ANTHROPIC_API_KEY` in your shell, or pass `--provider ollama`. |
-| Multiple SketchUp installs (2024 + 2025) | Set `[sketchup].version = "2024"` in `saie.toml` or pass `SAIE_SKETCHUP_VERSION=2024`. |
+| `saie ping` fails with connection refused | SketchUp isn't running, or the plugin failed to load. Check SketchUp's Ruby Console. |
+| `saie agent` errors with `ANTHROPIC_API_KEY not set` | Set `ANTHROPIC_API_KEY` in your shell, or install `.[ollama]` and pass `--provider ollama`. |
+| Targeting a different SketchUp Plugins version folder | Pass `-Version <YYYY>` to `install_plugin.ps1` (`--version <YYYY>` to `install_plugin.sh`) or edit `[sketchup].version` in `saie.toml`. Note: only SketchUp 2025 has been tested. |
+| `execute_ruby` returns a disabled error | Raw Ruby execution is off by default. Set `[experimental] enable_raw_ruby_exec = true` in `saie.toml` or set `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`. |

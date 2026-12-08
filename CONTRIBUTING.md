@@ -1,111 +1,130 @@
 # Contributing to SAIE (SketchUp Automation & Intelligence Engine)
 
-Thank you for considering contributing! This guide will help you get started.
+Thank you for considering contributing! This guide covers local setup, testing, and how to add new operations.
 
-> Note: the Python package directory is still named `su_mcp_bridge/` and the CLI binary is `sb` for backward compatibility. SAIE is the project's display name; internal identifiers are unchanged.
+> Note: The canonical CLI commands are `saie` and `saie-mcp`, with `sb` and `sketchup-mcp` kept as backward-compatible aliases. The internal Python implementation lives under `src/su_mcp_bridge/` (re-exported via `src/saie/`).
 
-## 🛠️ Development Setup
+## Development Setup
 
 ### Prerequisites
 
 - **Python 3.10+**
-- **SketchUp 2025**
+- **SketchUp 2025** (for live integration testing; SketchUp 2026 is not tested yet)
 - **Git**
 
 ### 1. Clone and Install
 
 ```bash
-git clone https://github.com/iamahsanmehmood/su-mcp-bridge.git
-cd su-mcp-bridge
+git clone https://github.com/iamahsanmehmood/saie.git
+cd saie
 pip install -e ".[dev]"
 ```
 
-### 2. Deploy Ruby Plugin
+### 2. Deploy the Ruby Plugin
+
+**Windows (PowerShell):**
 
 ```powershell
-# Windows PowerShell (Run as Administrator)
-New-Item -ItemType Junction `
-  -Path "$env:APPDATA\SketchUp\SketchUp 2025\SketchUp\Plugins\su_mcp_bridge" `
-  -Target "<repo-path>\ruby_plugin\su_mcp_bridge"
-
-Copy-Item "<repo-path>\ruby_plugin\su_mcp_bridge.rb" `
-  "$env:APPDATA\SketchUp\SketchUp 2025\SketchUp\Plugins\"
+.\scripts\install_plugin.ps1 -Symlink
 ```
+
+**macOS:**
+
+```bash
+./scripts/install_plugin.sh --symlink
+```
+
+Or manually link/copy `ruby_plugin/su_mcp_bridge/` and `ruby_plugin/su_mcp_bridge.rb` into SketchUp's `Plugins` folder (see [docs/INSTALL.md](docs/INSTALL.md)).
 
 ### 3. Verify
 
 ```bash
-# Start SketchUp, then:
-sb ping
-# Expected: PONG  plugin_v1.0.0
+# No SketchUp required:
+saie --help
+saie-mcp --help
+pytest tests/unit -v
+
+# With SketchUp 2025 running:
+saie ping
+# Expected: PONG  plugin_v1.0.0 (latency: ...ms)
 ```
 
 ---
 
-## 🧪 Running Tests
+## Running Tests & Checks
 
 ```bash
-# Unit tests
+# Unit tests (no SketchUp needed)
 pytest tests/unit -v
 
 # With coverage
 pytest tests/unit --cov=su_mcp_bridge --cov-report=term-missing
 
-# Single file
-pytest tests/unit/test_geometry.py -v
+# Single test file
+pytest tests/unit/core/test_geometry.py -v
+
+# Lint and formatting (same checks as CI)
+ruff check src/
+ruff format --check src/
+
+# Integration tests (requires SketchUp 2025 running with the plugin loaded)
+pytest tests/integration/test_bridge.py -v
 ```
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-su-mcp-bridge/
-├── ruby_plugin/                 # SketchUp extension
+saie/
+├── ruby_plugin/                 # SketchUp Ruby extension
 │   ├── su_mcp_bridge.rb         # Extension loader
 │   └── su_mcp_bridge/
-│       ├── main.rb              # Server + handler registry
-│       ├── transport.rb         # WebSocket server
-│       ├── ai_id.rb             # Entity cache
+│       ├── main.rb              # Server + 65 JSON-RPC handlers
+│       ├── config.rb            # saie.toml loader
+│       ├── envelope.rb          # JSON-RPC 2.0 envelope helpers
+│       ├── transport.rb         # WebSocket server (127.0.0.1:9876)
+│       ├── stream_server.rb     # HTTP MJPEG server (127.0.0.1:9877)
+│       ├── ai_id.rb             # Entity tracker cache
 │       ├── logger.rb            # Logger + subscribers
-│       ├── dashboard.rb         # HTML UI
-│       └── ops/                 # Operation handlers
-│           ├── wall.rb, opening.rb, slab.rb, roof.rb
-│           ├── primitive.rb, component.rb, material.rb
-│           ├── capture.rb, animation.rb, dimension.rb
-│           ├── query.rb, lifecycle.rb, clash.rb
-│           └── ...
-├── src/su_mcp_bridge/           # Python package
-│   ├── core/                    # Geometry, reports, projects, lifecycle
-│   ├── transport/               # WebSocket client
-│   ├── mcp_server/              # MCP server (40+ tools)
-│   ├── api_agent/               # Claude + Ollama agents
-│   ├── cli/                     # sb CLI tool
-│   └── parser/                  # DXF parser
-├── tests/                       # Test suite
+│       ├── dashboard.rb         # HtmlDialog UI
+│       └── ops/                 # Operation handlers (wall, opening, slab, roof, ...)
+├── src/
+│   ├── saie/                    # Canonical user-facing package & saie-mcp entry point
+│   └── su_mcp_bridge/           # Core implementation
+│       ├── core/                # Config, geometry, model, diff, apply, reports, projects
+│       ├── transport/           # WebSocket client
+│       ├── mcp_server/          # MCP server (67 tools)
+│       ├── api_agent/           # Anthropic + Ollama agents
+│       ├── cli/                 # saie / sb CLI (22 subcommands)
+│       ├── parser/              # DXF parser
+│       └── tools/               # Tool definition registry
+├── examples/                    # Runnable examples (mcp_client_demo.py)
+├── scripts/                     # Plugin installers (PowerShell + bash)
+├── tests/                       # Unit, integration, and benchmark tests
 ├── docs/                        # Documentation
-├── scratch/                     # Test/demo scripts
+├── saie.toml                    # Bundled default configuration
 └── README.md
 ```
 
 ---
 
-## 🎨 Code Style
+## Code Style
 
 ### Python
-- **Formatter**: `black` (line length 100)
-- **Linter**: `ruff`
-- **Type hints**: Required for all public functions
+- **Formatter**: `ruff format` (line length 100, configured in `pyproject.toml`)
+- **Linter**: `ruff check src/`
+- **Type hints**: Recommended for all public functions
 - **Docstrings**: Google-style
 
 ### Ruby
-- **Style**: SketchUp Ruby API conventions
+- **Style**: SketchUp Ruby API conventions (checked with `ruby -c` in CI)
 - **Naming**: `snake_case` for methods, `UPPER_CASE` for constants
 - **Module structure**: All ops under `SUMCPBridge::Ops::*`
 
 ---
 
-## 🔄 Adding a New Operation
+## Adding a New Operation
 
 ### 1. Ruby Handler
 
@@ -140,43 +159,45 @@ def create_my_op(ai_id: str, ...) -> str:
     return json.dumps(result, indent=2)
 ```
 
+Update the tool count and tool list in `README.md`, `.mcp.json`, `smithery.yaml`, and `docs/MCP_TOOLS.md` — unit tests verify that the docs stay in sync with the registered tools.
+
 ### 4. CLI Command in `sb.py`
 
-Add parser entry + handler function + DISPATCH entry.
+Add parser entry + handler function + `DISPATCH` entry if user-facing.
 
 ### 5. Tests
 
-Add `tests/unit/test_my_op.py`.
+Add unit tests under `tests/unit/`.
 
 ---
 
-## 📝 Pull Request Checklist
+## Pull Request Checklist
 
-- [ ] All tests pass (`pytest tests/unit`)
-- [ ] New handler registered in `main.rb`
-- [ ] MCP tool added to `server.py` with docstring
-- [ ] CLI command added (if user-facing)
-- [ ] `docs/ARCHITECTURE.md` updated with new method
-- [ ] No hardcoded paths (use env vars or config)
-- [ ] Error handling: return `{"error": "..."}` on failure
+- [ ] Unit tests pass (`pytest tests/unit -v`)
+- [ ] `ruff check src/` and `ruff format --check src/` pass
+- [ ] New Ruby handler registered in `main.rb` and passes `ruby -c`
+- [ ] MCP tool added to `server.py` with docstring and documented in `README.md` and `docs/MCP_TOOLS.md`
+- [ ] `docs/ARCHITECTURE.md` and `docs/API_REFERENCE.md` updated if new JSON-RPC methods were added
+- [ ] No hardcoded user-specific paths
+- [ ] Domain errors returned as `{"error": "..."}`
 
 ---
 
-## 🐛 Debugging
+## Debugging
 
 ### Ruby Console
-Open SketchUp → Extensions → SAIE (SU MCP Bridge) → Ruby Console
+Open SketchUp → **Extensions → SU MCP Bridge → Ruby Console (Developer)**
 
 ### Dashboard
-Extensions → SAIE (SU MCP Bridge) → Dashboard & Logs
+Open SketchUp → **Extensions → SU MCP Bridge → Dashboard & Logs**
 
 ### Python Logging
 ```bash
-SU_MCP_BRIDGE_LOG=DEBUG sb status
+SU_MCP_BRIDGE_LOG=DEBUG saie status
 ```
 
 ---
 
-## 📄 License
+## License
 
 By contributing, you agree that your contributions will be licensed under the MIT License.

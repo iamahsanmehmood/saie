@@ -1,192 +1,71 @@
-# Publishing SAIE
+# Publishing SAIE (Planned Maintainer Runbook)
 
-Release pipeline for getting SAIE in front of users.
+> **Current status: Not published yet.** SAIE is currently distributed from source only (`git clone` or `pip install git+https://github.com/iamahsanmehmood/saie.git`). There is no PyPI package, GitHub Release, or MCP registry listing yet. Publishing is the maintainer's decision and will happen when ready.
 
-This document covers **every channel SAIE publishes to**, what each one needs, and how to ship a release.
+This document records the planned release channels, pre-flight checks, and steps for shipping a future release.
 
 ---
 
-## Release Channels
+## Planned Release Channels
 
-| Channel | URL | What we publish |
+| Channel | Planned Target | Planned Artifact |
 |---|---|---|
-| **PyPI** | <https://pypi.org/project/saie/> | Python wheel + sdist, installs `saie` + `saie-mcp` console scripts |
-| **GitHub Releases** | <https://github.com/iamahsanmehmood/saie/releases> | Tagged source + Ruby plugin zip + checksums |
-| **Anthropic MCP Registry** | <https://modelcontextprotocol.io/registry> | Listing for one-click Claude Desktop install |
-| **Smithery** | <https://smithery.ai/server/saie> | Hosted catalog entry with auto-install instructions |
-| **mcp.so** | <https://mcp.so/server/saie> | Community MCP directory |
-| **Cline marketplace** | Cline VS Code extension | Install card |
+| **PyPI** | `https://pypi.org/project/saie/` *(not published yet)* | Python wheel + sdist providing `saie` and `saie-mcp` |
+| **GitHub Releases** | `https://github.com/iamahsanmehmood/saie/releases` *(no releases yet)* | Tagged source, Python wheel/sdist, Ruby plugin zip, SHA-256 checksums |
+| **MCP Registry** | `https://github.com/modelcontextprotocol/registry` *(not submitted yet)* | Server manifest (`.mcp.json`) |
+| **Smithery** | `https://smithery.ai` *(not listed yet)* | Config manifest (`smithery.yaml`) |
+| **Community directories** | mcp.so, Cline marketplace *(not submitted yet)* | Directory submissions once a release exists |
 
 ---
 
 ## Pre-flight Checklist
 
-- [ ] `CHANGELOG.md` has an entry for the new version under `## [X.Y.Z] - YYYY-MM-DD`
+- [ ] `CHANGELOG.md` has a dated entry under `## [X.Y.Z] - YYYY-MM-DD`
 - [ ] `pyproject.toml` `version` bumped
-- [ ] `ruby_plugin/su_mcp_bridge/main.rb` `PLUGIN_VERSION` bumped
-- [ ] `src/su_mcp_bridge/__init__.py` `__version__` bumped
-- [ ] All unit + integration tests pass: `pytest tests/`
-- [ ] `ruff check src/` clean
-- [ ] README badges still resolve
-- [ ] `saie --help` and `saie-mcp --help` work in a fresh venv
-- [ ] Manual smoke test: `saie ping`, `saie agent "create a wall"`, live stream loads in browser
+- [ ] `ruby_plugin/su_mcp_bridge.rb` and `ruby_plugin/su_mcp_bridge/main.rb` `PLUGIN_VERSION` bumped
+- [ ] `src/su_mcp_bridge/__init__.py` `__version__` bumped (re-exported by `src/saie/__init__.py`)
+- [ ] `.mcp.json` `version` bumped
+- [ ] All unit tests pass: `pytest tests/unit -v`
+- [ ] Integration tests pass against SketchUp 2025: `pytest tests/integration/test_bridge.py -v`
+- [ ] Lint and format clean: `ruff check src/` and `ruff format --check src/`
+- [ ] Ruby syntax clean: `find ruby_plugin/ -name "*.rb" -print0 | xargs -0 ruby -c`
+- [ ] Wheel builds and installs cleanly in a fresh venv (`python -m build`, `twine check dist/*`, `saie --help`, `saie-mcp --help`)
+- [ ] Live SketchUp 2025 smoke test: `saie ping`, wall/opening creation, live stream in browser
 
 ---
 
-## 1. PyPI
-
-### One-time setup
-
-Create a PyPI account at <https://pypi.org/account/register/>, generate an API token, store it:
-
-```bash
-# ~/.pypirc
-[pypi]
-username = __token__
-password = pypi-AgEI...your-token...
-```
-
-Or use trusted publishing via GitHub Actions (the `release.yml` workflow already supports it — configure the PyPI project's *Trusted Publishers* tab to accept `iamahsanmehmood/saie`).
-
-### Build
+## 1. Building Distributions Locally
 
 ```bash
 pip install -U build twine
-python -m build           # produces dist/saie-X.Y.Z-py3-none-any.whl + .tar.gz
+python -m build           # produces dist/saie-X.Y.Z-py3-none-any.whl and .tar.gz
 twine check dist/*
 ```
 
-### Upload
+---
 
-```bash
-twine upload dist/*
-```
+## 2. GitHub Releases & PyPI (via `.github/workflows/release.yml`)
 
-After upload, `pip install saie` works worldwide within ~1 min.
+When the maintainer is ready to publish a release:
+
+1. Configure PyPI Trusted Publishing for `iamahsanmehmood/saie` (workflow `release.yml`, environment `pypi`) or upload manually with `twine upload dist/*`.
+2. Push a version tag (`vX.Y.Z`). `.github/workflows/release.yml` runs the CI workflow, builds the wheel, sdist, Ruby plugin zip (`saie-plugin-vX.Y.Z.zip`), and `checksums.sha256`, creates a GitHub Release, and publishes to PyPI on non-prerelease tags.
+3. Update `README.md`, `docs/INSTALL.md`, `.mcp.json`, and `smithery.yaml` to reference `pip install saie` once the package is live on PyPI.
 
 ---
 
-## 2. GitHub Releases
+## 3. MCP Registries & Directories (After PyPI Release)
 
-The CI workflow `.github/workflows/release.yml` triggers on tag push:
-
-```bash
-git tag v1.0.0 -m "Release v1.0.0"
-git push origin v1.0.0
-```
-
-CI will:
-
-1. Run all tests + lints
-2. Build the Python wheel + sdist
-3. Build a Ruby plugin zip (`saie-plugin-vX.Y.Z.zip` containing `ruby_plugin/`)
-4. Compute SHA-256 checksums
-5. Create a GitHub Release, attaching the wheel, sdist, plugin zip, and checksums
-6. Upload to PyPI (if Trusted Publishing is configured)
-
-Edit the release notes on the GitHub UI afterwards — paste the relevant `CHANGELOG.md` section.
+- **MCP Registry:** Update `.mcp.json` to use `pip install saie` and submit according to <https://github.com/modelcontextprotocol/registry>.
+- **Smithery:** Update `smithery.yaml` and connect the repo at <https://smithery.ai/new>.
+- **mcp.so / Cline marketplace:** Submit listings only after a live release is verified.
 
 ---
 
-## 3. Anthropic MCP Registry
+## Versioning Policy
 
-The MCP registry expects an `mcp.json` manifest at the repo root or `.well-known/`:
+SAIE plans to follow [Semantic Versioning](https://semver.org):
 
-```json
-{
-  "name": "saie",
-  "displayName": "SAIE — SketchUp Automation & Intelligence Engine",
-  "description": "AI-powered architectural modeling for SketchUp 2025.",
-  "version": "1.0.0",
-  "homepage": "https://github.com/iamahsanmehmood/saie",
-  "license": "MIT",
-  "author": { "name": "Ahsan Mehmood", "url": "https://github.com/iamahsanmehmood" },
-  "repository": "https://github.com/iamahsanmehmood/saie",
-  "transport": "stdio",
-  "install": {
-    "pip": "pip install saie",
-    "command": "saie-mcp"
-  },
-  "requirements": {
-    "python": ">=3.10",
-    "host_os": ["windows", "darwin"],
-    "external": ["SketchUp 2025"]
-  },
-  "tags": ["sketchup", "3d", "cad", "bim", "architecture", "automation"]
-}
-```
-
-Submit via the registry's PR template at <https://github.com/modelcontextprotocol/registry>.
-
----
-
-## 4. Smithery
-
-Smithery auto-discovers MCP servers from `smithery.yaml`. Already included in the repo root — Smithery picks it up automatically when the GitHub repo is connected.
-
-```yaml
-# smithery.yaml (see repo root)
-startCommand:
-  type: stdio
-  configSchema: ...
-```
-
-To list: open <https://smithery.ai/new>, connect the GitHub repo, confirm the auto-detected fields, publish.
-
----
-
-## 5. mcp.so
-
-Submit at <https://mcp.so/submit>. Required fields:
-
-- Name: `saie`
-- Repo: `https://github.com/iamahsanmehmood/saie`
-- Install: `pip install saie`
-- Command: `saie-mcp`
-- Tags: sketchup, architecture, cad
-
-The site re-syncs from the GitHub README weekly.
-
----
-
-## 6. Cline Marketplace
-
-Cline pulls MCP servers from <https://github.com/cline/mcp-marketplace>. Open a PR adding:
-
-```json
-// servers/saie.json
-{
-  "id": "saie",
-  "name": "SAIE — SketchUp",
-  "description": "AI control over SketchUp 2025.",
-  "type": "stdio",
-  "install": "pip install saie",
-  "command": "saie-mcp",
-  "githubUrl": "https://github.com/iamahsanmehmood/saie",
-  "category": "design"
-}
-```
-
----
-
-## Versioning policy
-
-SAIE follows [Semantic Versioning](https://semver.org):
-
-- **MAJOR** — breaking changes to MCP tool names / parameters, breaking changes to `saie.toml` schema, breaking Python API removals.
-- **MINOR** — new tools, new config fields with safe defaults, additive Python API.
+- **MAJOR** — breaking changes to MCP tool names/parameters, `saie.toml` schema, or Python public API.
+- **MINOR** — new tools, additive config fields with safe defaults, additive Python API.
 - **PATCH** — bug fixes, doc fixes, performance improvements.
-
-When publishing a new MAJOR, leave the previous MAJOR's wheels available on PyPI and document the migration in `CHANGELOG.md`.
-
----
-
-## Post-release
-
-After every release:
-
-1. Tweet / post the GitHub Release URL.
-2. Update <https://modelcontextprotocol.io/servers> if the listing is stale.
-3. Open the Smithery + mcp.so listings to confirm the new version banner.
-4. Update the README badge: `[![PyPI](https://img.shields.io/pypi/v/saie.svg)]` auto-refreshes.
-5. Watch <https://github.com/iamahsanmehmood/saie/issues> for upgrade reports for 48 hours.

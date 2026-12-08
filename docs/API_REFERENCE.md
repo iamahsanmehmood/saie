@@ -1,11 +1,11 @@
-# API Reference — JSON-RPC Methods
+# API Reference — JSON-RPC 2.0 Methods
 
-Complete reference for all JSON-RPC 2.0 methods supported by the SketchUp Ruby bridge.
+Reference for all **65** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
 
-**Transport**: WebSocket `ws://localhost:9876`
-**Protocol**: JSON-RPC 2.0
+- **Transport:** WebSocket `ws://127.0.0.1:9876` (port fallback `9876..9885`, written to `~/.su_mcp_port`)
+- **Protocol:** JSON-RPC 2.0 (`PROTOCOL_VERSION = "1.0"`, `PLUGIN_VERSION = "1.0.0"`)
 
-## Request Format
+## Request Envelope
 
 ```json
 {
@@ -21,7 +21,7 @@ Complete reference for all JSON-RPC 2.0 methods supported by the SketchUp Ruby b
 }
 ```
 
-## Response Format
+## Response Envelope
 
 ```json
 {
@@ -29,120 +29,131 @@ Complete reference for all JSON-RPC 2.0 methods supported by the SketchUp Ruby b
   "id": 1,
   "result": {
     "ai_id": "W1",
-    "status": "created"
+    "guid": "...",
+    "status": "created",
+    "bounds": { "min": [0, -100, 0], "max": [5000, 100, 2800] }
   }
 }
 ```
 
+> **Error convention:** Recoverable domain errors (missing entity, invalid params, disabled raw Ruby) are returned inside `result` as `{"error": "..."}`. Protocol errors (JSON parse error, unknown method, unhandled Ruby exception) use the JSON-RPC `error` object (`code`, `message`, optional `data`).
+
 ---
 
-## System Methods
+## System Methods (2)
 
 | Method | Params | Returns |
-|--------|--------|---------|
+|---|---|---|
 | `ping` | — | `{pong, time, plugin_version}` |
-| `hello` | — | `{name, version, protocol, methods[], capabilities{}}` |
+| `hello` | `client_version?` | `{protocol_version, plugin_version, capabilities[]}` |
 
-## Wall Methods
+## Wall & Opening Methods (7)
 
 | Method | Params | Returns |
-|--------|--------|---------|
-| `ops.wall.create` | `ai_id, centerline, thickness_mm, height_mm, layer?` | `{ai_id, status}` |
-| `ops.wall.modify` | `ai_id, centerline?, thickness_mm?, height_mm?` | `{ai_id, status}` |
+|---|---|---|
+| `ops.wall.create` | `ai_id?, centerline, thickness_mm, height_mm, level?, tags?` | `{ai_id, guid, status, bounds}` |
+| `ops.wall.modify` | `ai_id, centerline, thickness_mm, height_mm, level?, tags?` | `{ai_id, guid, status, bounds}` |
 | `ops.wall.delete` | `ai_id` | `{ai_id, status}` |
+| `ops.opening.cut` | `ai_id?, wall_id, offset_mm, width_mm, height_mm, sill_mm?, generate_frame?, tags?` | `{ai_id, wall_id, result_guid, status}` |
+| `ops.opening.batch_cut` | `wall_id, openings[], tags?` | `{wall_id, openings[], status, count}` |
+| `ops.opening.modify` | `ai_id, wall_id?, offset_mm?, width_mm?, height_mm?, sill_mm?` | `{ai_id, wall_id, status}` |
+| `ops.opening.delete` | `ai_id, wall_id?` | `{ai_id, wall_id, status}` |
 
-## Opening Methods
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `ops.opening.cut` | `wall_id, ai_id, offset_mm, width_mm, height_mm, sill_mm` | `{ai_id, status}` |
-| `ops.opening.modify` | `wall_id, ai_id, offset_mm?, width_mm?, height_mm?, sill_mm?` | `{ai_id, status}` |
-| `ops.opening.delete` | `wall_id, ai_id` | `{ai_id, status}` |
-
-## Geometry Methods
+## Slabs, Roofs, Primitives & Dimensions (6)
 
 | Method | Params | Returns |
-|--------|--------|---------|
-| `ops.slab.create` | `ai_id, polygon, thickness_mm, z_mm` | `{ai_id, status}` |
-| `ops.roof.create` | `ai_id, polygon, roof_type, ridge_height_mm, z_mm` | `{ai_id, status}` |
+|---|---|---|
+| `ops.slab.create` | `ai_id?, polygon, thickness_mm?, base_z_mm?, top_or_bottom?, tags?` | `{ai_id, guid, status}` |
+| `ops.slab.delete` | `ai_id` | `{ai_id, status}` |
+| `ops.roof.create` | `ai_id?, footprint, kind?, pitch_deg?, ridge_height_mm?, eave_overhang_mm?, base_z_mm?, tags?` | `{ai_id, guid, kind, status}` |
 | `ops.roof.delete` | `ai_id` | `{ai_id, status}` |
-| `ops.primitive.create` | `ai_id, shape, ...shape_params` | `{ai_id, status}` |
+| `ops.primitive.create` | `ai_id?, kind, dimensions, transform?, text?, tags?` | `{ai_id, guid, kind, status}` |
+| `ops.dimension.create` | `ai_id?, start_pt, end_pt, offset_vector?` *(all in inches)* | `{ai_id, entity_id, status}` |
 
-## Component & Material Methods
+## Components, Materials & Layers (8)
 
 | Method | Params | Returns |
-|--------|--------|---------|
-| `ops.component.place` | `ai_id, definition_name, position, rotation?` | `{ai_id, status}` |
+|---|---|---|
+| `ops.component.place` | `ai_id?, position_mm?, recipe?, definition_path?, rotation_deg?, scale?, width_mm?, height_mm?, thickness_mm?, attached_to?, tags?` | `{ai_id, guid, definition, status}` |
 | `ops.component.delete` | `ai_id` | `{ai_id, status}` |
-| `ops.material.upsert` | `name, color, alpha?` | `{name, status}` |
-| `ops.material.assign` | `ai_ids, material_name` | `{status}` |
-| `ops.layer.upsert` | `name, visible?` | `{name, status}` |
-| `ops.layer.assign` | `ai_ids, layer_name` | `{status}` |
-
-## Batch & Control Methods
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `ops.batch` | `operations[]` | `{results[], status}` |
-| `ops.clear_model` | — | `{status}` |
+| `ops.material.upsert` | `id, color_hex, alpha?` | `{id, status, rgb}` |
+| `ops.material.assign` | `material_id, target_ids[]` | `{applied[], missing[], status}` |
+| `ops.layer.upsert` | `id (or name), color?, visible?` | `{id, status}` |
+| `ops.layer.assign` | `layer_id, target_ids[]` | `{applied[], status}` |
 | `ops.delete` | `ai_id` | `{ai_id, status}` |
+| `ops.set_material` | `ai_id, color_hex` *(legacy helper)* | `{ai_id, material, status}` |
 
-## Lifecycle Methods
+## Batch, Clear & Raw Execution (3)
 
 | Method | Params | Returns |
-|--------|--------|---------|
+|---|---|---|
+| `ops.batch` | `ops[], mode? ("atomic" \| "best_effort")` | `result[]` |
+| `ops.clear_model` | — | `{status}` |
+| `ops.execute_ruby` | `code` *(opt-in: disabled by default via `enable_raw_ruby_exec = false`)* | `{success, result}` or `{success: false, error}` |
+
+## Lifecycle Methods (6)
+
+| Method | Params | Returns |
+|---|---|---|
 | `lifecycle.save` | `path?` | `{status, path}` |
 | `lifecycle.save_as` | `path` | `{status, path}` |
 | `lifecycle.new` | — | `{status}` |
 | `lifecycle.open` | `path` | `{status, path}` |
 | `lifecycle.close` | — | `{status}` |
-| `lifecycle.model_info` | — | `{title, path, modified, units, entity_count, ...}` |
+| `lifecycle.model_info` | — | `{title, path, modified, description, geo_location, units, entity_count, component_definitions, materials_count, layers_count}` |
 
-## Query Methods
+## Query & Attribute DB Methods (12)
 
 | Method | Params | Returns |
-|--------|--------|---------|
-| `query.scene_summary` | — | `{summary_text}` |
+|---|---|---|
+| `query.scene_summary` | — | `{title, modified, bounds, ai_entity_counts, ai_entity_total, raw_entity_count, layer_names, material_names}` |
 | `query.export_json` | — | `{entities[], total, type_counts}` |
-| `query.deep_scan` | — | `{definitions[], entities[], summary{}}` |
-| `query.entity` | `ai_id` | `{ai_id, type, bounds, ...}` |
-| `query.verify` | `expected_ids[]` | `{found[], missing[], orphans[]}` |
-| `query.clash_detect` | `tolerance_mm?` | `{clashes[], total, status}` |
-| `query.cache_stats` | — | `{total, hits, misses}` |
+| `query.deep_scan` | `limit?, offset?, include_attrs?, type_filter?` | `{definitions[], entities[], summary{}, page{}}` |
+| `query.entity` | `ai_id` | `{ai_id, guid, type, layer, bounds, wall_spec, openings_spec, roof_spec, component_spec}` |
+| `query.verify` | `expected_ids[]` | `{found[], missing[], orphans[], divergences, status}` |
+| `query.clash_detect` | `tolerance_mm?, ignore_pairs?` | `{clashes[], total, status, entities_checked}` |
+| `query.cache_stats` | — | `{total_tracked, purged_orphans, ...}` |
+| `query.attr.get` | `ai_id, dict_name, key?` | `{ai_id, dict_name, key?, value? \| data?}` |
+| `query.attr.list` | `ai_id` | `{ai_id, dictionaries[]}` |
+| `query.attr.find` | `dict_name, key, value?, type?, limit?, depth?` | `{matches[], count, limit_applied}` |
+| `ops.attr.set` | `ai_id, dict_name, key, value` | `{ai_id, dict_name, key, value, status}` |
+| `ops.attr.set_bulk` | `operations[]` | `{results[], count, status}` |
 
-## View Methods
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `view.capture` | `preset, resolution?, save_dir?` | `{path, sidecar_json}` |
-| `view.capture_canonical` | `resolution?, save_dir?` | `{paths{}}` |
-| `view.walkthrough` | `preset?, frames?, fps?, resolution?, save_dir?` | `{save_dir, mp4?, status}` |
-
-## Dimension Methods
+## Captures, Live View, View Control & Animation (21)
 
 | Method | Params | Returns |
-|--------|--------|---------|
-| `ops.dimension.create` | `start_point, end_point, offset_vector` | `{status}` |
+|---|---|---|
+| `view.capture` | `preset?, resolution?, width?, height?, style?, save_dir?, entity_id?, ai_id?, name?, isolate?, annotated?` | `{preset, path, scene_at_view, width, height, resolution, status}` |
+| `view.capture_canonical` | `resolution?, width?, height?, save_dir?` | `{captures[], save_dir, status}` |
+| `view.walkthrough` | `preset?, frames?, fps?, resolution?, save_dir?, orbit_height_mm?, start_pt?, end_pt?` | `{preset, frames, fps, save_dir, mp4, resolution, status}` |
+| `view.snapshot` | `width?, height?, quality?, source?, force?` | `{image_base64, mime, width, height, source, bytes, timestamp}` |
+| `view.stream.start` | `fps?` | `{status, port, url, stream_url, fps}` |
+| `view.stream.stop` | — | `{status, port?}` |
+| `view.stream.status` | — | `{running, port, url?, stream_url?, fps?, clients?, width, height, quality, cache_ms, source, win_capture_available, last_frame_bytes, last_frame_age_ms}` |
+| `view.stream.configure` | `width?, height?, quality?, cache_ms?, source?` | `Ops::Stream.status` dict |
+| `view.orbit` | `horizontal?, vertical?` | `{status, eye, target}` |
+| `view.zoom` | `factor?` | `{status, factor}` |
+| `view.zoom_extents` | — | `{status}` |
+| `view.zoom_selection` | — | `{status, count}` |
+| `view.pan` | `dx?, dy?, dz?` | `{status, delta}` |
+| `view.set_camera` | `eye?, target?, up?, perspective?, fov?` | `{status, eye, target, up}` |
+| `view.get_camera` | — | `{eye, target, up, perspective, fov}` |
+| `view.isolate` | `ai_id?, ai_ids?, persistent_id?, persistent_ids?, name?` | `{status, isolated, hidden_count}` |
+| `view.unisolate` | — | `{status, shown_count}` |
+| `selection.select` | `ai_id?, ai_ids?, persistent_id?, persistent_ids?, name?, mode?` | `{status, mode, count}` |
+| `selection.deselect` | `ai_id?, ai_ids?, persistent_id?, persistent_ids?` | `{status, count}` |
+| `selection.clear` | — | `{status, count}` |
+| `selection.info` | — | `{count, items[]}` |
 
 ---
 
-## Error Response
+## Protocol Error Codes (`envelope.rb`)
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "error": {
-    "code": -32602,
-    "message": "Entity not found: W99"
-  }
-}
-```
-
-## Standard Error Codes
-| Code | Meaning |
-|------|---------|
-| -32600 | Invalid request |
-| -32601 | Method not found |
-| -32602 | Invalid params |
-| -32603 | Internal error |
+| Code | Constant | Meaning |
+|---|---|---|
+| `-32700` | `PARSE_ERROR` | JSON parse failure |
+| `-32600` | `INVALID_REQUEST` | Malformed JSON-RPC envelope |
+| `-32601` | `METHOD_NOT_FOUND` | No handler registered for `method` |
+| `-32602` | `INVALID_PARAMS` | Invalid params |
+| `-32603` | `INTERNAL_ERROR` | Unhandled Ruby exception |
+| `-32000`..`-32004` | `APP_ERROR`..`BUSY` | Reserved application error constants |

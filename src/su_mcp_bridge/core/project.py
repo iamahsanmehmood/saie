@@ -327,7 +327,12 @@ class Project:
         building_path = self._root / self._BUILDING_FILE
         if not _initial and building_path.exists():
             ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            ver = self._root / "history" / "building_versions" / f"building.{ts}.json"
+            ver_dir = self._root / "history" / "building_versions"
+            ver = ver_dir / f"building.{ts}.json"
+            suffix = 1
+            while ver.exists():
+                ver = ver_dir / f"building.{ts}_{suffix}.json"
+                suffix += 1
             shutil.copy2(building_path, ver)
 
         building_path.write_text(text, encoding="utf-8")

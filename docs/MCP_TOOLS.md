@@ -1,170 +1,269 @@
 # MCP Tools Reference
 
-Complete reference for all MCP tools available when using SketchUp with Claude Desktop, Claude Code, or Antigravity.
+Complete reference for all **67** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
-## System Tools
+All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-### `ping`
-Test bridge connectivity.
-```json
-{"pong": true, "plugin_version": "1.0.0"}
-```
+- `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
+- `create_project`, `list_all_projects`, `set_active_project` (local project directories)
+- `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
 
-### `hello`
-Handshake — returns full capability list.
-
-### `scene_summary`
-Token-efficient (~200 token) model digest. Use this first to understand the model.
-
-### `deep_scan`
-Comprehensive recursive model introspection. Returns:
-- All `ComponentDefinition`s with face/edge counts
-- All AI-tracked entities with metadata (type, layer, material, bounds, volume, solid status)
-- Summary statistics
-
-### `model_info`
-Model metadata: path, title, units, entity count, definitions, materials, layers.
+Most linear dimensions are in **millimeters** (exception: `create_dimension` uses SketchUp inches).
 
 ---
 
-## Wall & Opening Tools
+## System & Scene Queries (9)
 
-### `create_wall(ai_id, centerline, thickness_mm, height_mm, ...)`
-| Param | Type | Required | Default |
-|-------|------|----------|---------|
-| `ai_id` | string | ✅ | — |
-| `centerline` | `[[x1,y1],[x2,y2]]` | ✅ | — |
-| `thickness_mm` | number | ❌ | 200 |
-| `height_mm` | number | ❌ | 2800 |
-| `layer` | string | ❌ | — |
+### `ping()`
+Test connectivity to the SketchUp bridge. Calls `ping`.
 
-### `modify_wall(ai_id, ...)`
-Modify an existing wall. Same params as `create_wall`.
+### `hello()`
+Handshake with the bridge. Sends `client_version: "1.0.0"` and returns `protocol_version`, `plugin_version`, and the list of registered Ruby JSON-RPC capabilities.
 
-### `delete_wall(ai_id)`
-Delete a wall by its `ai_id`.
+### `scene_summary()`
+Token-efficient (~200 token) model digest with bounds, entity counts, layer names, and material names. Calls `query.scene_summary`.
 
-### `cut_opening(wall_id, ai_id, offset_mm, width_mm, height_mm, sill_mm)`
-Cut a door/window opening in a wall.
-| Param | Type | Required | Notes |
-|-------|------|----------|-------|
-| `wall_id` | string | ✅ | Parent wall |
-| `ai_id` | string | ✅ | Opening ID |
-| `offset_mm` | number | ✅ | From wall start |
-| `width_mm` | number | ✅ | — |
-| `height_mm` | number | ✅ | — |
-| `sill_mm` | number | ❌ | 0 = door, 800+ = window |
+### `deep_scan(limit=None, offset=0, include_attrs=False, type_filter=None)`
+Comprehensive recursive model introspection with optional pagination and inline attribute embedding. Calls `query.deep_scan`.
 
-### `modify_opening(wall_id, ai_id, ...)`
-### `delete_opening(wall_id, ai_id)`
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `limit` | int \| None | `None` | Max entities per page (omit for all) |
+| `offset` | int | `0` | Skip first N entities |
+| `include_attrs` | bool | `False` | Embed non-internal attribute dicts under `"attrs"` |
+| `type_filter` | str \| None | `None` | Filter by entity type (`"wall"`, `"slab"`, `"roof"`, etc.) |
 
----
+### `model_info()`
+Model metadata: `title`, `path`, `modified`, `description`, `geo_location`, `units`, `entity_count`, `component_definitions`, `materials_count`, `layers_count`. Calls `lifecycle.model_info`.
 
-## Geometry Tools
-
-### `create_slab(ai_id, polygon, thickness_mm, z_mm)`
-Create a floor/ceiling slab from a polygon.
-
-### `create_roof(ai_id, polygon, roof_type, ridge_height_mm, z_mm)`
-Create a roof. Types: `flat`, `shed`, `gable`, `hip`.
-
-### `create_primitive(ai_id, shape, ...)`
-Create a primitive shape. Shapes: `box`, `sphere`, `cylinder`, `cone`, `prism`.
-
----
-
-## Component & Material Tools
-
-### `place_component(ai_id, definition_name, position, ...)`
-### `upsert_material(name, color, alpha)`
-### `assign_material(ai_ids, material_name)`
-
----
-
-## Batch Operations
-
-### `batch_operations(operations)`
-Execute multiple operations atomically (single undo step).
-```json
-{
-  "operations": [
-    {"method": "ops.wall.create", "params": {"ai_id": "W1", ...}},
-    {"method": "ops.wall.create", "params": {"ai_id": "W2", ...}}
-  ]
-}
-```
-
----
-
-## Query Tools
-
-### `verify_model(expected_ids)`
-Verify that expected entity IDs exist.
+### `get_selection()`
+Report currently selected entities (`persistent_id`, `ai_id`, `type`, `name`). Calls `selection.info`.
 
 ### `inspect_entity(ai_id)`
-Get detailed info about a single entity.
+Get attributes and stored specs for a single entity by `ai_id`. Calls `query.entity`.
 
-### `export_model_json`
-Export full model state as JSON.
+### `export_model_json()`
+Export all tracked model entities as JSON. Calls `query.export_json`.
 
-### `detect_clashes(tolerance_mm?)`
-AABB clash detection across all tracked entities.
-
----
-
-## Capture & Render Tools
-
-### `capture_view(preset, resolution?, save_dir?)`
-Single screenshot. Presets: `plan`, `iso`, `elev_n/e/s/w`.
-
-### `capture_canonical(resolution?, save_dir?)`
-All 6 canonical views in one call.
-
-### `capture_hq_render(preset?, resolution?, save_dir?)`
-Ultra-quality render (3840×2880 default).
-
-### `generate_walkthrough(preset?, frames?, fps?, resolution?)`
-Automated camera animation. Presets: `orbit`, `flythrough`, `cinematic`.
+### `verify_model(expected_ids)`
+Verify that all `expected_ids` (`list[str]`) exist in the model; reports `found`, `missing`, `orphans`, and `status`. Calls `query.verify`.
 
 ---
 
-## Lifecycle Tools
+## Walls & Openings (6)
 
-### `save_file(path?)`
-Save the model. Optional path for "Save As".
+### `create_wall(ai_id, centerline, thickness_mm=150, height_mm=2800, level="GF")`
+Create (or upsert if `ai_id` exists) a wall from a two-point centerline `[[x1, y1], [x2, y2]]` in mm. Calls `ops.wall.create`.
 
-### `save_as(path)`
-Save to a new file path.
+### `modify_wall(ai_id, centerline, thickness_mm=150, height_mm=2800, level="GF")`
+Modify an existing wall (erases and recreates). Caller must re-cut openings afterward. Calls `ops.wall.modify`.
+
+### `delete_wall(ai_id)`
+Delete a wall by `ai_id`. Calls `ops.wall.delete`.
+
+### `cut_opening(ai_id, wall_id, offset_mm, width_mm, height_mm, sill_mm=0)`
+Cut a door or window opening in a wall via boolean subtraction (`sill_mm=0` for doors, e.g. `900` for windows). Calls `ops.opening.cut`. Note: see [docs/LIMITATIONS.md](LIMITATIONS.md) regarding multiple sequential boolean cuts on one wall.
+
+### `modify_opening(ai_id, wall_id="", offset_mm=0, width_mm=0, height_mm=0, sill_mm=0)`
+Modify an existing opening by rebuilding its host wall and re-cutting openings. Non-zero values are forwarded. Calls `ops.opening.modify`.
+
+### `delete_opening(ai_id, wall_id="")`
+Delete an opening and rebuild the host wall without it. Calls `ops.opening.delete`.
+
+---
+
+## Slabs, Roofs, Primitives, Components & Dimensions (8)
+
+### `create_slab(ai_id, polygon, thickness_mm=150, top_or_bottom="bottom", base_z_mm=0)`
+Create a floor or ceiling slab from a polygon `[[x, y], ...]` (at least 3 points, mm). Calls `ops.slab.create`.
+
+### `create_roof(ai_id, footprint, kind="gable", pitch_deg=30, ridge_height_mm=0, eave_overhang_mm=0, base_z_mm=0)`
+Create a roof from a footprint polygon `[[x, y], ...]` (mm). `kind`: `"flat"`, `"shed"`, `"gable"`, or `"hip"`. Calls `ops.roof.create`.
+
+### `delete_roof(ai_id)`
+Delete a roof by `ai_id`. Calls `ops.roof.delete`.
+
+### `place_component(ai_id, position_mm, recipe="", definition_path="", rotation_deg=0, width_mm=900, height_mm=2100, thickness_mm=40, attached_to="")`
+Place a component instance at `[x, y, z]` mm from either a built-in `recipe` (`"door"` or `"window"`) or an external `.skp` `definition_path`. Calls `ops.component.place`.
+
+### `delete_component(ai_id)`
+Delete a component instance by `ai_id`. Calls `ops.component.delete`.
+
+### `create_primitive(ai_id, kind, dimensions, position_mm=None, rotation_deg=None)`
+Create a primitive shape (`kind`: `"box"`, `"sphere"`, `"cylinder"`, `"cone"`, or `"pyramid"` — the Ruby handler also accepts `"text"`). `dimensions` is a dict (e.g. `{"width_mm": 1000, "depth_mm": 500, "height_mm": 800}`). `position_mm` is `[x, y, z]` mm; `rotation_deg` is `[rx, ry, rz]` degrees. Calls `ops.primitive.create`.
+
+### `create_dimension(ai_id, start_pt, end_pt, offset_vector=None)`
+Add a linear dimension between `start_pt` and `end_pt` (`[x, y, z]` in **inches**, per `ops/dimension.rb`). Calls `ops.dimension.create`.
+
+### `delete_entity(ai_id)`
+Delete any AI-tracked entity by `ai_id`. Calls `ops.delete`.
+
+---
+
+## Materials & Layers (4)
+
+### `upsert_material(id, color_hex, alpha=1.0)`
+Create or update a material (`color_hex` is `"RRGGBB"` without `#`, `alpha` in `0.0..1.0`). Calls `ops.material.upsert`.
+
+### `assign_material(material_id, target_ids)`
+Assign a material to a list of entity `ai_id`s (`target_ids: list[str]`). Calls `ops.material.assign`.
+
+### `upsert_layer(id, color=None, visible=True)`
+Create or update a SketchUp tag/layer (`color`: optional `[r, g, b]` 0–255). Calls `ops.layer.upsert`.
+
+### `assign_layer(layer_id, target_ids)`
+Assign a list of entity `ai_id`s to a layer. Calls `ops.layer.assign`.
+
+---
+
+## BIM Attribute Database (5)
+
+### `get_entity_attribute(ai_id, dict_name, key=None)`
+Read one `key` or the entire attribute dictionary `dict_name` (e.g. `"bim"`) from an entity. Calls `query.attr.get`.
+
+### `list_entity_dictionaries(ai_id)`
+List all attribute dictionary names on an entity. Calls `query.attr.list`.
+
+### `find_entities_by_attribute(dict_name, key, value=None, entity_type=None, limit=None, depth=None)`
+Scan model entities for attribute matches with optional `value`, `entity_type`, early-exit `limit`, and recursion `depth`. Calls `query.attr.find`.
+
+### `set_entity_attribute(ai_id, dict_name, key, value)`
+Write a scalar (`str | float | bool`) attribute key to an entity. Calls `ops.attr.set`.
+
+### `set_entity_attributes_bulk(operations)`
+Atomically write multiple `{ai_id, dict_name, key, value}` entries in one undo step. Calls `ops.attr.set_bulk`.
+
+---
+
+## View Control, Selection & Isolation (12)
+
+### `orbit_view(horizontal=0.0, vertical=0.0)`
+Orbit the camera around its current target (degrees). Calls `view.orbit`.
+
+### `zoom_view(factor=1.0)`
+Zoom the camera (`< 1.0` zooms in, `> 1.0` zooms out). Calls `view.zoom`.
+
+### `zoom_extents()`
+Zoom to fit all visible entities. Calls `view.zoom_extents`.
+
+### `zoom_selection()`
+Zoom to fit the current selection. Calls `view.zoom_selection`.
+
+### `pan_view(dx=0.0, dy=0.0, dz=0.0)`
+Pan camera eye and target by `(dx, dy, dz)`. Calls `view.pan`.
+
+### `set_camera(eye=None, target=None, up=None, perspective=None, fov=None)`
+Set camera vectors/projection directly; omitted fields keep current values. Calls `view.set_camera`.
+
+### `get_camera()`
+Read current camera `eye`, `target`, `up`, `perspective`, and `fov`. Calls `view.get_camera`.
+
+### `select_entity(ai_id=None, ai_ids=None, persistent_id=None, persistent_ids=None, name=None, mode="add")`
+Select entities (`mode`: `"add"`, `"replace"`, or `"toggle"`). Calls `selection.select`.
+
+### `deselect_entity(ai_id=None, ai_ids=None, persistent_id=None, persistent_ids=None)`
+Remove specified entities from the current selection. Calls `selection.deselect`.
+
+### `clear_selection()`
+Deselect all entities. Calls `selection.clear`.
+
+### `isolate_entity(ai_id=None, ai_ids=None, persistent_id=None, persistent_ids=None)`
+Hide all top-level entities except the specified targets (or current selection if omitted). Calls `view.isolate`.
+
+### `show_all()`
+Unhide all hidden top-level entities. Calls `view.unisolate`.
+
+---
+
+## Captures & Live View (9)
+
+### `capture_view(preset="iso", resolution="med", style="default", entity_id=None, ai_id=None, name=None, isolate=False)`
+Capture a view to disk, optionally targeting and isolating a specific entity. Calls `view.capture`.
+
+- `preset`: `"plan"`, `"iso"`, `"elev_n"`, `"elev_s"`, `"elev_e"`, `"elev_w"`
+- `resolution`: `"low"` (512×384), `"med"` (1024×768), `"high"` (1920×1440), `"ultra"` (3840×2880)
+- `style`: `"default"`, `"hidden_line"`, `"wireframe"`, `"shaded"`, `"shaded_tex"`, `"monochrome"`, `"xray"`
+
+### `capture_view_to_dir(preset="iso", resolution="med", save_dir="")`
+Capture a view to `save_dir` (defaults to the active project's `captures/` folder if set). Calls `view.capture`.
+
+### `capture_canonical(resolution="med", save_dir="")`
+Capture all 6 canonical presets (`plan`, `iso`, `elev_n`, `elev_e`, `elev_s`, `elev_w`) in one call. Calls `view.capture_canonical`.
+
+### `capture_hq_render(preset="iso", resolution="ultra", save_dir="")`
+Capture a high-resolution render (default `"ultra"`, 3840×2880), routing to the active project's `assets/` folder when `save_dir` is omitted. Calls `view.capture`.
+
+### `view_snapshot(width=800, height=600, quality=70, source="window")`
+Return an inline JPEG image (`MCPImage`) directly to the MCP client. `source="window"` captures SketchUp's window framebuffer on Windows (automatically falls back to `"view"` on macOS); `source="view"` uses `view.write_image` at `width`×`height`. Calls `view.snapshot`.
+
+### `start_live_view(fps=5)`
+Start the local HTTP MJPEG server (clamped to 1–30 fps) and return its URL (`http://localhost:9877/`). Calls `view.stream.start`.
+
+### `stop_live_view()`
+Stop the HTTP MJPEG server and disconnect browser clients. Calls `view.stream.stop`.
+
+### `live_view_status()`
+Report live-view server status (running state, port, URL, client count, last frame age). Calls `view.stream.status`.
+
+### `configure_live_view(width=None, height=None, quality=None, cache_ms=None)`
+Update default capture dimensions, JPEG quality, and frame cache window (`cache_ms`). Calls `view.stream.configure`.
+
+---
+
+## Reports, Clash Detection & DXF Parsing (3)
+
+### `generate_report(format="md")`
+Run `query.deep_scan` and write a Markdown (`"md"`), CSV (`"csv"`), or JSON (`"json"`) report file.
+
+### `detect_clashes(tolerance_mm=1.0)`
+Run AABB clash detection across all AI-tracked entities. Calls `query.clash_detect`.
+
+### `parse_dxf_plan(filepath, layer_name="", default_thickness_mm=200.0, default_height_mm=2500.0, scale_factor=1.0)`
+Parse a local 2D `.dxf` file using `ezdxf` and return wall creation dicts (`LINE`, `LWPOLYLINE`, `POLYLINE`). Does not require SketchUp.
+
+---
+
+## Lifecycle & Project Management (8)
 
 ### `new_file()`
-Create a new empty model.
+Create a new empty SketchUp model. Calls `lifecycle.new`.
 
 ### `open_file(path)`
-Open an existing .skp file.
+Open an existing `.skp` file in SketchUp. Calls `lifecycle.open`.
+
+### `save_file(path="")`
+Save the active model (auto-routes to active project's `model/` folder when `path` is empty). Calls `lifecycle.save`.
+
+### `save_as(path)`
+Save the active model to a new `.skp` path. Calls `lifecycle.save_as`.
+
+### `clear_model()`
+Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(Note: see [docs/LIMITATIONS.md](LIMITATIONS.md) regarding clearing very large models.)*
+
+### `create_project(name, base_dir="")`
+Create a local project folder under `base_dir` (default `~/Documents/SU_MCP_Projects`) and set it active. Does not require SketchUp.
+
+### `list_all_projects(base_dir="")`
+List existing project folders under `base_dir` (default `~/Documents/SU_MCP_Projects`). Does not require SketchUp.
+
+### `set_active_project(name, base_dir="")`
+Fuzzy-match and activate an existing project folder. Does not require SketchUp.
 
 ---
 
-## Project Tools
+## Animation (1)
 
-### `create_project(name, base_dir?)`
-Create a new project with structured folder layout.
-
-### `list_all_projects(base_dir?)`
-List all existing projects.
-
-### `set_active_project(name, base_dir?)`
-Open and activate a project. All outputs auto-route to its folders.
+### `generate_walkthrough(preset="orbit", frames=120, fps=30, resolution="med", save_dir="")`
+Render a multi-frame camera walkthrough (`preset`: `"orbit"`, `"flythrough"`, or `"cinematic"`; `resolution`: `"low"` 640×480, `"med"` 1280×720, `"high"` 1920×1080) and stitch to MP4 if FFmpeg is found. Calls `view.walkthrough`.
 
 ---
 
-## Report Tools
+## Batch & Advanced (2)
 
-### `generate_report(format?)`
-Generate a model report. Formats: `md` (Markdown), `csv`, `json`.
+### `batch_operations(ops)`
+Execute a list of `{"method": "...", "params": {...}}` operations atomically in a single SketchUp undo step, with adaptive timeout scaling (`15s + 0.8s/op`, capped at 300s). Calls `ops.batch`.
 
----
+### `execute_ruby(code)`
+Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
-## DXF Tools
-
-### `parse_dxf_plan(filepath, layer_name?, default_thickness_mm?, default_height_mm?, scale_factor?)`
-Parse a DXF file to extract wall centerlines.
+> **Disabled by default (opt-in).** By default `[experimental].enable_raw_ruby_exec = false`, and calling `execute_ruby` immediately returns an error without contacting SketchUp. To opt in, set `enable_raw_ruby_exec = true` under `[experimental]` in `saie.toml` or set `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.

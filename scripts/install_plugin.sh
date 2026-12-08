@@ -113,5 +113,5 @@ echo "✓ SAIE plugin installed."
 echo
 echo "Next steps:"
 echo "  1. Launch SketchUp $VERSION."
-echo "  2. Look for 'Extensions → SAIE' in the menu bar."
+echo "  2. Look for 'Extensions → SU MCP Bridge' in the menu bar."
 echo "  3. Verify with: saie ping"

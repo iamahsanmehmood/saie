@@ -2,7 +2,7 @@
 SAIE central configuration loader.
 
 Single source of truth for ports, paths, and feature flags. Used by:
-  • The Python MCP server (`saie.mcp_server.server`)
+  • The Python MCP server (`su_mcp_bridge.mcp_server.server`)
   • The Python CLI (`saie` / `sb`)
   • The Python WS client (`su_mcp_bridge.transport.ws_client`)
 
@@ -118,7 +118,7 @@ class SecurityConfig:
 
 @dataclass
 class ExperimentalConfig:
-    enable_raw_ruby_exec: bool = True
+    enable_raw_ruby_exec: bool = False
     enable_walkthrough_video: bool = True
     enable_dxf_import: bool = True
 

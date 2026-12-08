@@ -26,7 +26,9 @@ host        = "127.0.0.1"
 port        = 9876
 port_range  = 10        # scan up to port+10 on conflict
 # Where the plugin advertises the chosen port; clients read this on connect.
-# Path is resolved relative to the user's home directory.
+# Note: the current Ruby transport and Python WS client use ~/.su_mcp_port
+# (and ~/.su_mcp_stream_port for the MJPEG stream). This field is kept in
+# SaieConfig / SUMCPBridge::Config for future unification.
 port_file   = "~/.saie_port"
 # Connection timeout (seconds) for the Python client when calling SketchUp.
 timeout     = 30.0
@@ -62,13 +64,14 @@ cache_ms    = 100
 version          = "2025"          # used to construct the Plugins path
 install_path     = ""              # e.g. "C:/Program Files/SketchUp/SketchUp 2025"
 plugins_path     = ""              # explicit override; if blank, derived from version
-# Auto-start the bridge when SketchUp launches. Set to false if you want to
-# start it manually from the Extensions → SAIE menu.
+# Auto-start setting stored in config (current plugin auto-starts on load
+# and is managed from the Extensions → SU MCP Bridge menu).
 autostart_bridge = true
 
 
 [projects]
-# Where `saie project create ...` puts project folders. ~ expands to home.
+# Config root path for projects. Note: su_mcp_bridge.core.project currently
+# defaults to ~/Documents/SU_MCP_Projects unless base_dir is passed.
 root             = "~/Documents/SAIE_Projects"
 # Subfolder layout created inside every new project.
 subdirs          = ["model", "captures", "reports", "data/scan_history", "assets"]
@@ -104,17 +107,18 @@ file                 = ""           # e.g. "~/.saie/saie.log"
 
 
 [security]
-# Lock the bridge to localhost only. Setting this to false and changing
-# bridge.host to "0.0.0.0" exposes SketchUp on the network — DO NOT do this
-# unless you understand the risk: anyone on the network can mutate your model.
+# The Ruby bridge and stream servers currently bind 127.0.0.1 only.
 localhost_only       = true
-# Optional shared secret. When set, every JSON-RPC request must include
-# `params.auth_token`. Empty string = no auth (default for localhost use).
+# Reserved for future authentication support (not yet enforced by the bridge).
 auth_token           = ""
 
 
 [experimental]
-# Phase-gated features. Flip these on at your own risk.
-enable_raw_ruby_exec     = true     # ops.execute_ruby tool — full Ruby eval
+# Phase-gated features.
+# Raw Ruby execution is disabled by default (opt-in) and enforced by both the
+# Python MCP server (execute_ruby) and the Ruby plugin (ops.execute_ruby).
+# Set to true here or set SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true to enable.
+enable_raw_ruby_exec     = false    # ops.execute_ruby tool — opt-in arbitrary Ruby eval
+# Reserved flags loaded into config (not yet enforced at runtime).
 enable_walkthrough_video = true     # view.walkthrough — multi-frame animations
 enable_dxf_import        = true     # parse_dxf_plan tool — 2D CAD import

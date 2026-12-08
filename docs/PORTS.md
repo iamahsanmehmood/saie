@@ -1,115 +1,102 @@
 # Port Reference
 
-SAIE uses **two** TCP ports, both bound to `127.0.0.1` by default. This page lists every port, what speaks on it, and how to change it.
+SAIE uses **two** local TCP ports, both bound to `127.0.0.1` inside the SketchUp Ruby plugin.
 
 ---
 
 ## Port Table
 
-| Port | Purpose | Protocol | Direction | Set in |
+| Port | Purpose | Protocol | Direction | Port file |
 |---|---|---|---|---|
-| **9876** | Bridge (JSON-RPC) | WebSocket | Python ↔ SketchUp | `[bridge].port` |
-| **9877** | Live view stream | HTTP/MJPEG | Any browser → SketchUp | `[stream].port` |
+| **9876** | Bridge (JSON-RPC) | WebSocket | Python ↔ SketchUp | `~/.su_mcp_port` |
+| **9877** | Live view stream | HTTP / MJPEG | Local browser → SketchUp | `~/.su_mcp_stream_port` |
 
-Both ports auto-fall-back to the next free port if busy — search range is `port` to `port + port_range`. The plugin writes the actual port chosen to `~/.saie_port` (configurable via `[bridge].port_file`).
+If the starting port is busy, each server probes up to 10 consecutive ports (`start_port .. start_port + 9`) and writes the actual port chosen to its port file.
 
 ---
 
 ## 9876 — WebSocket Bridge
 
-This is the **core RPC channel** between the Python MCP server and SketchUp.
+The **core RPC channel** between Python clients and SketchUp.
 
-**Protocol:** JSON-RPC 2.0 frames carried over a single persistent WebSocket connection.
-
-**Speaker:** the Ruby plugin runs a tiny `TCPServer` inside SketchUp's main thread; the Python side uses the `websockets` library.
-
-**Reachable by:**
-
-- The Python MCP server (`saie-mcp`) — for serving tool calls from Claude / Cursor / Antigravity.
-- The `saie` CLI — for direct commands like `saie ping` and `saie agent`.
-- Any custom Python client using `from saie import SketchUpWSClient`.
-
-**Closing the firewall:** the bridge binds to `127.0.0.1` only. Windows Firewall and macOS application firewalls do **not** prompt because no remote address can reach it. If you want to expose it to a trusted LAN:
-
-```toml
-[bridge]
-host = "0.0.0.0"
-[security]
-localhost_only = false
-auth_token = "long-random-string-here"
-```
-
-This is **discouraged unless you also set an auth token**: anyone reachable on `bridge.port` could modify your SketchUp model.
+- **Protocol:** JSON-RPC 2.0 frames carried over a persistent WebSocket connection.
+- **Server:** `SUMCPBridge::WSTransport` (`ruby_plugin/su_mcp_bridge/transport.rb`) binds `TCPServer.new('127.0.0.1', port)` on SketchUp's main thread and polls on a `UI.start_timer` loop.
+- **Clients:**
+  - The Python MCP server (`saie-mcp`)
+  - The `saie` / `sb` CLI
+  - Custom Python scripts using `from saie import SketchUpWSClient`
+- **Localhost only:** `transport.rb` binds `127.0.0.1` unconditionally, and authentication token enforcement is not implemented yet. Keep the bridge on loopback only.
 
 ---
 
 ## 9877 — HTTP MJPEG Live View
 
-A browser-friendly view of the SketchUp viewport.
+A browser-friendly view of the SketchUp viewport, served by `SUMCPBridge::StreamServer` (`ruby_plugin/su_mcp_bridge/stream_server.rb`) on `127.0.0.1`.
 
-**Protocol:** HTTP/1.1. Routes:
+### Routes
 
 | Path | Returns |
 |---|---|
-| `/` | Minimal HTML viewer (`<img src="/stream">`) |
-| `/stream` | `multipart/x-mixed-replace; boundary=sumcpframe` — continuous JPEG frames |
-| `/snapshot.jpg` | A single fresh JPEG (one-shot) |
+| `/` or `/index.html` | Minimal HTML viewer (`<img src="/stream">`) |
+| `/stream` or `/stream.mjpg` | `multipart/x-mixed-replace; boundary=sumcpframe` continuous JPEG frames |
+| `/snapshot.jpg` or `/snapshot` | Single fresh JPEG (one-shot) |
 | `/healthz` | `200 OK` plain text `ok` |
 
-**Started on demand** — the TCPServer isn't opened until you call `start_live_view` MCP tool, `saie stream start`, or click *Open Live View* in the Dashboard.
+### Starting the stream
 
-**Performance:** Each frame triggers a synchronous Win32 `BitBlt` from SketchUp's window DC on the main thread. At the default 5 fps that's ~200 ms between captures — fine for normal modeling. Going above 15 fps will cause visible stutter in heavy scenes.
+The HTTP listener is lazy-initialized and stays closed until you start it via:
 
-**Capture sources:**
+- The `start_live_view` MCP tool (`view.stream.start` JSON-RPC method), or
+- Inside SketchUp: **Extensions → SU MCP Bridge → Open Live View in Browser**, or
+- Inside the SAIE Dashboard (**Live View → Start Stream**).
 
-- `source = "window"` *(default)* — `GetWindowDC` + `BitBlt`. Captures SketchUp's real framebuffer including OpenGL overlays (axes, selection highlights, gizmos, inference tooltips). Works whether SketchUp is in the foreground or behind another window.
-- `source = "view"` — `view.write_image`. Clean offline render at any requested resolution. **No** overlays; useful for AI inspection of pure geometry.
+### Capture sources
+
+- `source = "window"` *(default on Windows)* — Uses Win32 `GetWindowDC` + `BitBlt` (`ops/win_capture.rb`) to capture SketchUp's window framebuffer including axes, selection highlights, and viewport overlays, even when another window is in front. On macOS (where Win32 DLLs are unavailable), it automatically falls back to `source = "view"`.
+- `source = "view"` — Calls SketchUp's `view.write_image` for a clean offline render at the requested `width` × `height` without UI overlays.
 
 ---
 
 ## Port Discovery
 
-When the Ruby plugin can't bind to the configured port (e.g. you have two SketchUps open), it scans the next 10 ports and uses the first free one. Then it writes the chosen port to `~/.saie_port`:
+When `WSTransport` starts, it writes the bound port to `~/.su_mcp_port`:
 
 ```text
-$ cat ~/.saie_port
-9878
+9876
 ```
 
-The Python client reads this file on connect, so your CLI / MCP server always finds the right port automatically. **Never commit this file** — it's already in `.gitignore`.
+- `SketchUpWSClient(port=None)` (used by the `saie` CLI when `SKETCHUP_PORT` is unset) reads `~/.su_mcp_port` automatically.
+- `saie-mcp` reads `SKETCHUP_PORT` (default `9876`). If SketchUp bound a fallback port (such as `9877`), set `SKETCHUP_PORT=9877` for `saie-mcp` or pass `port=9877` explicitly in Python.
+- `StreamServer` writes its bound port to `~/.su_mcp_stream_port`.
+- All port files (`.su_mcp_port`, `.su_mcp_stream_port`, `.saie_port`) are listed in `.gitignore`.
 
 ---
 
 ## Changing Ports
 
-**Permanent change:**
+**In `saie.toml`** (read by the Ruby plugin on startup when no SketchUp preference override is stored):
 
 ```toml
 # ~/.saie/saie.toml
 [bridge]
 port = 19876
-[stream]
-port = 19877
 ```
 
-Then restart SketchUp.
+**Via SketchUp's menu:** **Extensions → SU MCP Bridge → Configure Port...** saves the port in SketchUp's preference store (`Sketchup.write_default("SU_MCP_Bridge", "port", ...)`) and restarts the server immediately. This preference takes precedence over `saie.toml`.
 
-**One-off change (e.g. CI):**
+**Via environment variables:**
 
 ```bash
-SAIE_BRIDGE_PORT=29876 SAIE_STREAM_PORT=29877 sketchup &
-SAIE_BRIDGE_PORT=29876 saie ping
+# Override port for the Python CLI / MCP server
+SKETCHUP_PORT=19876 saie ping
 ```
-
-**Inside the Configure Port dialog:** `Extensions → SAIE → Configure Port...` writes the user-override into SketchUp's preference store; it takes precedence over `saie.toml`.
 
 ---
 
 ## Conflict Cheat Sheet
 
-| Conflict | Resolution |
+| Conflict | Behaviour / Resolution |
 |---|---|
-| Port already in use at startup | Auto-fallback to next free in range. Check `~/.saie_port` for actual port. |
-| Two SketchUps both want 9876 | First one wins; second falls back to 9877+. The MJPEG server in the second SketchUp will also shift. |
-| Corporate VPN reserves 9876 | Change `[bridge].port` to something in the 30000-40000 range. |
-| Bridge and stream collide on same range | Both default ranges are 10, so they don't overlap (9876–9885 vs 9877–9886). If you customise, keep them separate. |
+| Port 9876 already in use at startup | `WSTransport` probes `9876..9885` and writes the actual port to `~/.su_mcp_port`. |
+| Two SketchUp instances open | The first binds `9876`; the second falls back to the next free port (`9877+`). Note that the bridge (`9876..9885`) and stream (`9877..9886`) ranges overlap, so whichever starts second skips already-bound ports. |
+| `saie-mcp` connects to the wrong instance | Set `SKETCHUP_PORT=<port>` explicitly to match the target SketchUp instance. |

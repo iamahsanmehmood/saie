@@ -1,12 +1,12 @@
 # MCP Client Setup
 
-How to wire up SAIE in every major MCP host.
+How to wire up SAIE in MCP hosts that support stdio (or HTTP) MCP servers.
 
-The common idea: every host needs to know **how to spawn the MCP server**. After `pip install saie`, the `saie-mcp` console script handles stdio transport — every host just needs one line pointing at it.
+After installing SAIE from source (see [docs/INSTALL.md](INSTALL.md)), the `saie-mcp` console script (or `python -m saie`) launches the MCP server over **stdio** by default.
 
 ---
 
-## Claude Desktop (Anthropic)
+## Claude Desktop
 
 **Config file:**
 
@@ -23,20 +23,22 @@ The common idea: every host needs to know **how to spawn the MCP server**. After
 }
 ```
 
-Restart Claude Desktop. The 🔌 icon shows `saie` connected.
+Restart Claude Desktop to load the server.
 
-**With an explicit Python interpreter** (useful when `saie-mcp` isn't on PATH):
+**With an explicit virtual-environment Python interpreter** (recommended when `saie-mcp` is not on your global `PATH`):
 
 ```json
 {
   "mcpServers": {
     "saie": {
-      "command": "C:/Users/Admin/.venvs/saie/Scripts/python.exe",
+      "command": "<path-to-venv>/Scripts/python.exe",
       "args": ["-m", "saie"]
     }
   }
 }
 ```
+
+*(On macOS/Linux, use `<path-to-venv>/bin/python`.)*
 
 ---
 
@@ -47,21 +49,7 @@ claude mcp add saie -- saie-mcp
 claude mcp list
 ```
 
-Or in the user-level config file `~/.claude/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "saie": { "command": "saie-mcp" }
-  }
-}
-```
-
----
-
-## Cursor
-
-**Config:** Settings → MCP → Edit `mcp.json`.
+Or in `~/.claude/mcp.json`:
 
 ```json
 {
@@ -73,7 +61,21 @@ Or in the user-level config file `~/.claude/mcp.json`:
 }
 ```
 
-Cursor will list `saie` under available tools in the agent panel. Approve once and it'll auto-allow subsequent calls.
+---
+
+## Cursor
+
+**Config:** Settings → MCP → Edit `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "saie": {
+      "command": "saie-mcp"
+    }
+  }
+}
+```
 
 ---
 
@@ -98,7 +100,9 @@ In `.continue/config.json`:
 {
   "mcp": {
     "servers": {
-      "saie": { "command": "saie-mcp" }
+      "saie": {
+        "command": "saie-mcp"
+      }
     }
   }
 }
@@ -106,50 +110,42 @@ In `.continue/config.json`:
 
 ---
 
-## Antigravity (Anthropic)
+## Any Other Stdio MCP Host
 
-SAIE is bundled. Open the integrations panel and toggle **SAIE — SketchUp** on. Antigravity will pick up `saie-mcp` from your active Python environment.
+Any MCP client that spawns a local stdio server can connect using:
 
-If using a non-default Python, set:
-
-```toml
-# antigravity/integrations.toml
-[saie]
-command = "C:/Users/Admin/.venvs/saie/Scripts/python.exe"
-args    = ["-m", "saie"]
-```
+- Command: `saie-mcp` (or `<path-to-venv>/Scripts/python.exe` with args `["-m", "saie"]`)
+- Optional environment variables:
+  - `SKETCHUP_HOST` (default `localhost`)
+  - `SKETCHUP_PORT` (default `9876`)
+  - `SAIE_CONFIG` (explicit path to `saie.toml`)
+  - `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC` (`true` to opt in to `execute_ruby`; defaults to `false`)
 
 ---
 
-## Open Interpreter
+## HTTP Transports (`sse` / `streamable-http`)
 
-```bash
-interpreter --mcp-server saie:saie-mcp
-```
-
----
-
-## Custom (HTTP-mode hosts)
-
-The default transport is **stdio**. For HTTP-mode MCP hosts (some IDE integrations, hosted sandboxes), run the server in HTTP mode:
+The default transport is **stdio**. For HTTP-mode MCP hosts, `saie-mcp` also supports `--transport sse` and `--transport streamable-http`:
 
 ```bash
 saie-mcp --transport sse --host 127.0.0.1 --port 8765
+# or
+saie-mcp --transport streamable-http --host 127.0.0.1 --port 8765
 ```
 
-Then point the host at `http://127.0.0.1:8765/sse`.
+Run `saie-mcp --help` to see all transport flags.
 
 ---
 
-## Programmatic use (Anthropic Agent SDK)
+## Programmatic MCP Client (Python)
 
-```python
-import asyncio
-from anthropic import Anthropic
-# Spawn saie-mcp via stdio, connect with the MCP Python SDK,
-# and pass discovered tools into Anthropic's tool-use API.
-# See examples/agent_sdk_demo.py for a full working example.
+A runnable end-to-end example using the official Python `mcp` SDK (`stdio_client` + `ClientSession`) is included in [examples/mcp_client_demo.py](../examples/mcp_client_demo.py):
+
+```bash
+python examples/mcp_client_demo.py
 ```
+
+It spawns `python -m saie`, lists all 67 registered tools, and demonstrates the default `execute_ruby` opt-in guard — with no running SketchUp instance required.
 
 ---
 
@@ -157,7 +153,7 @@ from anthropic import Anthropic
 
 | Symptom | Fix |
 |---|---|
-| Host shows `saie` as red / failed | Open the host's MCP log. Usually means `saie-mcp` isn't on PATH for the host's Python — set the full interpreter path as above. |
-| `saie` tools list is empty | The MCP server started but couldn't reach the SketchUp bridge. Run `saie ping` in a terminal — if that fails, SketchUp isn't running or the plugin failed to load. |
-| Tool calls time out | The default RPC timeout is 30 s. Large `deep_scan` or `generate_walkthrough` calls may exceed it — increase `[bridge].timeout` in `saie.toml`. |
-| Multiple SketchUps confuse the host | Only one bridge per host. Stop one SketchUp or run them on different ports (`SAIE_BRIDGE_PORT=9876` vs `=19876`). |
+| Host shows `saie` failed to start | Check the host's MCP logs. Most often `saie-mcp` is not on the host's `PATH` — point `command` at your virtual environment's `python` with `args: ["-m", "saie"]`. |
+| Tool calls return `Cannot connect to SketchUp` | The MCP server registers all 67 tools at startup and connects lazily on first tool call. Run `saie ping` in a terminal to verify SketchUp 2025 is running and the Ruby plugin loaded. |
+| Tool calls time out | Default RPC timeout is 30 s (`ops.batch` auto-scales up to 300 s). Large `deep_scan` calls should use `limit` and `offset` pagination. |
+| Multiple SketchUp instances are open | Pass `SKETCHUP_PORT=<port>` in the server's `env` config to target a specific instance. |
