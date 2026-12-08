@@ -57,7 +57,8 @@ log = get_logger(__name__)
 mcp = MCPServer(
     "SAIE — SketchUp Automation & Intelligence Engine",
     instructions=(
-        "Control SketchUp 2025 for architectural modeling. "
+        "Control SketchUp 2025 for architectural modeling or inspect and export "
+        ".skp files directly on disk using file_* tools with no SketchUp running. "
         "Create/modify/delete walls, openings, slabs, roofs, components, "
         "materials, and primitives. Capture views and query model state. "
         "Read/write BIM metadata attributes on any entity. "
@@ -1514,6 +1515,176 @@ def set_entity_attributes_bulk(operations: list[dict]) -> str:
     """
     result = _call("ops.attr.set_bulk", {"operations": operations})
     return json.dumps(result, indent=2)
+
+
+# ===========================================================================
+# FILE MODE TOOLS (offline .skp via OpenSKP — no SketchUp or bridge needed)
+# ===========================================================================
+
+
+@mcp.tool()
+def file_info(path: str) -> str:
+    """Inspect a .skp file on disk without running SketchUp.
+
+    Returns SketchUp version, file format (VFF/classic), units, entity counts
+    (definitions, instances, faces, edges, materials, tags, scenes), world
+    bounding box (mm and inches), tag/material/scene names, and model-level
+    attribute dictionaries.
+
+    Args:
+        path: Path to a .skp file on disk.
+    """
+    from su_mcp_bridge.core.file_mode import file_info as _file_info
+
+    return json.dumps(_file_info(path), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_tree(
+    path: str,
+    limit: int | None = None,
+    offset: int = 0,
+    type_filter: str | None = None,
+    max_depth: int | None = None,
+    include_attrs: bool = False,
+) -> str:
+    """Return the paged hierarchy of groups and component instances in a .skp file.
+
+    Works offline on disk without SketchUp. Supports limit/offset pagination
+    matching deep_scan, plus optional type filtering and depth limiting.
+
+    Args:
+        path: Path to a .skp file on disk.
+        limit: Max nodes to return per page (omit for all).
+        offset: Skip the first N nodes (default 0).
+        type_filter: Optional filter: "group" or "component".
+        max_depth: Optional maximum nesting depth (0 = root-level instances only).
+        include_attrs: If True, include instance and definition attribute dictionaries.
+    """
+    from su_mcp_bridge.core.file_mode import file_tree as _file_tree
+
+    result = _file_tree(
+        path,
+        limit=limit,
+        offset=offset,
+        type_filter=type_filter,
+        max_depth=max_depth,
+        include_attrs=include_attrs,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_inspect(
+    path: str,
+    target: str,
+    kind: str = "auto",
+) -> str:
+    """Inspect one definition, placed instance, or the model root in a .skp file.
+
+    Returns faces with exact areas, edges with exact lengths, materials used,
+    attribute dictionaries, bounding box, solid status/volume, and child instances.
+    Works offline on disk without SketchUp.
+
+    Args:
+        path: Path to a .skp file on disk.
+        target: Instance path (e.g. "Assembly / Post_A"), instance name or GUID,
+            definition name or GUID, or "root" for top-level loose geometry.
+        kind: Lookup scope: "auto" (default), "instance", or "definition".
+    """
+    from su_mcp_bridge.core.file_mode import file_inspect as _file_inspect
+
+    return json.dumps(_file_inspect(path, target=target, kind=kind), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_quantities(
+    path: str,
+    include_hidden: bool = True,
+) -> str:
+    """Compute builder takeoff totals from a .skp file on disk without SketchUp.
+
+    Returns face area by material and by tag, edge length by tag, placed instance
+    counts by definition, and volumes of all closed manifold solids.
+
+    Args:
+        path: Path to a .skp file on disk.
+        include_hidden: If True (default), include hidden entities and hidden tags;
+            set False to exclude hidden instances, faces, edges, and hidden tags.
+    """
+    from su_mcp_bridge.core.file_mode import file_quantities as _file_quantities
+
+    return json.dumps(
+        _file_quantities(path, include_hidden=include_hidden),
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def file_export(
+    path: str,
+    format: str,
+    output_path: str = "",
+    output_dir: str = "",
+    units: str = "mm",
+    textures: bool = False,
+    instanced: bool = False,
+    binary_stl: bool = True,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    heading: float = 0.0,
+) -> str:
+    """Export a .skp file to GLB, IFC, DAE, KMZ, DXF, OBJ, or STL without SketchUp.
+
+    Writes the output file under the active project's exports/ folder by default
+    (or next to the .skp file under exports/ when no project is active), unless
+    output_path or output_dir is specified.
+
+    Args:
+        path: Path to the source .skp file.
+        format: Target format: "glb", "ifc", "dae", "kmz", "dxf", "obj", or "stl".
+        output_path: Optional destination file path (relative paths resolve under exports/).
+        output_dir: Optional destination directory (filename uses the .skp stem).
+        units: Export coordinate units for GLB/STL: "mm" (default) or "m".
+        textures: Embed textures in GLB export (default False).
+        instanced: Preserve component instancing in GLB export (default False).
+        binary_stl: Write binary STL (True, default) or ASCII STL (False).
+        latitude: Optional WGS84 latitude in degrees for KMZ placement.
+        longitude: Optional WGS84 longitude in degrees for KMZ placement.
+        heading: Optional clockwise heading in degrees from true north for KMZ (default 0.0).
+    """
+    from su_mcp_bridge.core.file_mode import file_export as _file_export
+
+    result = _file_export(
+        path,
+        format=format,
+        output_path=output_path,
+        output_dir=output_dir,
+        units=units,
+        textures=textures,
+        instanced=instanced,
+        binary_stl=binary_stl,
+        latitude=latitude,
+        longitude=longitude,
+        heading=heading,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_provenance(path: str) -> str:
+    """Return OpenSKP's provenance report for a .skp file without SketchUp.
+
+    Reports stored format, SketchUp save versions, GUIDs, timestamps, embedded
+    file paths, geolocation, and plugin attribute dictionaries recorded in the file.
+
+    Args:
+        path: Path to a .skp file on disk.
+    """
+    from su_mcp_bridge.core.file_mode import file_provenance as _file_provenance
+
+    return json.dumps(_file_provenance(path), indent=2, ensure_ascii=False)
 
 
 # ===========================================================================
