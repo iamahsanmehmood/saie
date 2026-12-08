@@ -99,7 +99,7 @@ saie/
 │       ├── cli/                 # saie / sb CLI (23 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
-├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics)
+├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics, lgs-framing, takeoff-and-quantities)
 ├── AGENTS.md                    # Agent skill index and operating rules
 ├── examples/                    # Runnable examples (mcp_client_demo.py)
 ├── scripts/                     # Plugin installers (PowerShell + bash)

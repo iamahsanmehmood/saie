@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Knowledge Skills (Part 2)
+- **Two additional domain skills under `skills/<name>/SKILL.md`** (bringing total built-in skills to **5 MCP prompts** and **10 MCP resources**, bundled in wheels and listed in `AGENTS.md` and `mcp.instructions`):
+  - `lgs-framing` ([reference-sections-and-checks.md](skills/lgs-framing/reference-sections-and-checks.md)): General cold-formed / light gauge steel framing knowledge—member names and roles, open-section face-count invariant (`2p + 4`), mil vs metric BMT thickness naming, panelised hierarchy, the inward-facing envelope rule and stud-in-track seating, conventional header-and-jack vs trussed opening assemblies, screwed mechanical connections and fabrication features, roof trusses (common, truncated hip girder, jack), hip-rafter slope table, ground-up staged build sequence, and relational checks before finishing.
+  - `takeoff-and-quantities` ([reference-reconciliation-and-checks.md](skills/takeoff-and-quantities/reference-reconciliation-and-checks.md)): Quantity takeoff and revision-audit methodology—the three core rules, one-source-per-quantity discipline, bidirectional schedule reconciliation, 3D surface-area vs net-area distinctions, hidden and non-solid audits, a 10-point pre-delivery checks list, and an OpenSKP-verified Pavilion Rev A → Rev B worked example using `file_quantities` and `file_compare`.
+- **Worked-example unit test**: Extended `tests/unit/test_skills.py` to assert all 5 skills / 5 prompts / 10 resources and to construct the Pavilion Rev A and Rev B models via `openskp.create_vff()`, asserting every quoted `file_quantities` and `file_compare` figure in `skills/takeoff-and-quantities/SKILL.md`.
+
 ### Added — File Mode (Part 2: Diff, Scrub & Live Saved-Model Verification)
 - **Three new MCP tools (bringing the server total to 76)**:
   - `file_compare(path_a, path_b)`: Offline `.skp` comparison matched strictly by names and content (never internal IDs) — reports definitions added/removed/changed, placed instance counts per definition, materials added/removed/changed (RGB color, opacity, texture), tags added/removed/changed, total face area per material and per tag, and world bounds.
