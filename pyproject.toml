@@ -36,6 +36,8 @@ dependencies = [
     "pillow>=10.0.0",
     "ezdxf>=1.1.0",
     "openskp>=1.8.0",
+    "numpy>=2.2.6",
+    "mapbox_earcut>=1.0",
     "tomli>=2.0.0; python_version < '3.11'",
 ]
 

@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
   - `file_provenance`: Exposes `openskp.provenance_report()` as structured JSON.
 - **Offline CLI commands (`saie file`, bringing CLI subcommands to 23)**: `saie file info`, `saie file tree`, `saie file inspect`, `saie file quantities`, `saie file export`, and `saie file provenance`, each supporting `--json` and returning clear errors on missing, non-`.skp`, empty, or truncated files.
 - **Unit tests & SDK verification**: Added `tests/unit/test_file_mode.py` building VFF and classic `.skp` models via `openskp.create_vff()` / `openskp.create()`, testing all 6 tools, all 7 export formats, error paths, CLI commands, and real stdio MCP server execution with no WebSocket listener; cross-checked every numeric output against SketchUp 2025's C API (`SketchUpAPI.dll`).
+- **Direct geometry dependencies**: Declared `numpy>=2.2.6` and `mapbox_earcut>=1.0` directly in `pyproject.toml` (matching `openskp`'s lower bounds) since `core/file_mode.py` imports both directly.
 
 ### Changed — Documentation, Security Defaults & Compatibility
 - **Raw Ruby opt-in enforced by default**: Changed `[experimental].enable_raw_ruby_exec` default from `true` to `false` in `saie.toml`, `core/config.py`, and `ruby_plugin/su_mcp_bridge/config.rb`. Both the `execute_ruby` MCP tool and the `ops.execute_ruby` Ruby handler now enforce this flag and return a clear error explaining how to opt in via `saie.toml` or `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.
