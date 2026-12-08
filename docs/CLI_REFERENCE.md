@@ -155,17 +155,19 @@ Inspect one definition, placed instance (by path, name, or GUID), or `root` in f
 ### `saie file quantities <path> [--exclude-hidden] [--json]`
 Compute builder takeoff totals: face area by material and by tag, edge length by tag, placed instance counts by definition, and volumes of all closed manifold solids.
 
-### `saie file export <path> --format <glb|ifc|dae|kmz|dxf|obj|stl> [options]`
-Export a `.skp` file through OpenSKP's exporters. Writes under `<active-project>/exports/` by default (or `<source-dir>/exports/` if no project is active).
+### `saie file export <path> --format <glb|obj|stl|ply|ifc|dae|kmz|json|dxf> [options]`
+Export a `.skp` file through OpenSKP's public exporters without overwriting the input file. Writes under `<active-project>/exports/` by default (or `<source-dir>/exports/` if no project is active).
 
 ```bash
 saie file export model.skp --format glb [--units mm|m] [--textures] [--instanced]
+saie file export model.skp --format obj
+saie file export model.skp --format stl [--units mm|m] [--ascii-stl]
+saie file export model.skp --format ply [--binary-ply]
 saie file export model.skp --format ifc
 saie file export model.skp --format dae
 saie file export model.skp --format kmz [--latitude 48.8584 --longitude 2.2945 --heading 0]
+saie file export model.skp --format json
 saie file export model.skp --format dxf
-saie file export model.skp --format obj
-saie file export model.skp --format stl [--units mm|m] [--ascii-stl]
 ```
 
 Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the output destination.

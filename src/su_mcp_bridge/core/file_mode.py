@@ -31,8 +31,10 @@ from openskp.export import dxf as openskp_dxf
 from openskp.export import glb as openskp_glb
 from openskp.export import ifc as openskp_ifc
 from openskp.export import instanced_glb as openskp_instanced_glb
+from openskp.export import json_export as openskp_json
 from openskp.export import kmz as openskp_kmz
 from openskp.export import obj as openskp_obj
+from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
 INCHES_TO_MM = 25.4
@@ -47,12 +49,14 @@ DEFAULT_MATERIAL = "<default>"
 
 SUPPORTED_EXPORT_FORMATS: tuple[str, ...] = (
     "glb",
+    "obj",
+    "stl",
+    "ply",
     "ifc",
     "dae",
     "kmz",
+    "json",
     "dxf",
-    "obj",
-    "stl",
 )
 
 _IDENTITY_MAT: tuple[float, ...] = (
@@ -1706,36 +1710,58 @@ def _resolve_export_destination(
 def file_export(
     path: str,
     format: str,
+    out_path: str = "",
     output_path: str = "",
     output_dir: str = "",
     units: str = "mm",
     textures: bool = False,
     instanced: bool = False,
     binary_stl: bool = True,
+    binary_ply: bool = False,
     latitude: float | None = None,
     longitude: float | None = None,
     heading: float = 0.0,
 ) -> dict[str, Any]:
-    """Export a ``.skp`` file to GLB, IFC, DAE, KMZ, DXF, OBJ, or STL via OpenSKP."""
+    """Export a ``.skp`` file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF via OpenSKP.
+
+    Never overwrites the input ``.skp`` file. Refuses unknown formats with the
+    exact list of supported formats available in OpenSKP.
+    """
     fmt = (format or "").strip().lower().lstrip(".")
     if fmt not in SUPPORTED_EXPORT_FORMATS:
         return {
             "error": (
                 f"Unsupported export format {format!r}. "
                 f"Supported formats: {', '.join(SUPPORTED_EXPORT_FORMATS)}"
-            )
+            ),
+            "supported_formats": list(SUPPORTED_EXPORT_FORMATS),
         }
+
+    out_a = (out_path or "").strip()
+    out_b = (output_path or "").strip()
+    if out_a and out_b and out_a != out_b:
+        return {"error": "Provide either out_path or output_path, not two different paths."}
+    effective_out = out_a or out_b
 
     if (latitude is None) != (longitude is None):
         return {"error": "Both latitude and longitude must be provided together for KMZ placement."}
 
-    resolved, skp, _model, err = _open_and_parse(path)
-    if err is not None or resolved is None or skp is None:
+    resolved, skp, model, err = _open_and_parse(path)
+    if err is not None or resolved is None or skp is None or model is None:
         return err or {"error": "Unable to parse .skp file."}
 
     dest = _resolve_export_destination(
-        resolved, fmt, output_path=output_path, output_dir=output_dir
+        resolved, fmt, output_path=effective_out, output_dir=output_dir
     )
+    if _paths_point_to_same_file(resolved, dest):
+        return {
+            "error": (
+                f"Refusing to overwrite input file: output path must differ from path ({resolved})."
+            ),
+            "path": str(resolved),
+            "output_path": str(dest),
+        }
+
     dest.parent.mkdir(parents=True, exist_ok=True)
     sidecars: list[str] = []
 
@@ -1782,8 +1808,16 @@ def file_export(
                 if mtl_path.exists():
                     sidecars.append(str(mtl_path.resolve()))
             elif fmt == "stl":
+                if units not in ("m", "mm"):
+                    return {
+                        "error": f"Invalid units {units!r} for STL export; expected 'm' or 'mm'."
+                    }
                 scale = 1000.0 if units == "mm" else 1.0
                 openskp_stl.export(scene, dest, binary=binary_stl, scale=scale)
+            elif fmt == "ply":
+                openskp_ply.export(scene, dest, binary=binary_ply)
+            elif fmt == "json":
+                openskp_json.export(model, dest, scene=scene)
     except Exception as exc:
         return {
             "error": f"Export to {fmt.upper()} failed: {exc}",
