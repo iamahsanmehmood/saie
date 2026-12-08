@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — File Mode (Part 2: Diff, Scrub & Live Saved-Model Verification)
+- **Three new MCP tools (bringing the server total to 76)**:
+  - `file_compare(path_a, path_b)`: Offline `.skp` comparison matched strictly by names and content (never internal IDs) — reports definitions added/removed/changed, placed instance counts per definition, materials added/removed/changed (RGB color, opacity, texture), tags added/removed/changed, total face area per material and per tag, and world bounds.
+  - `file_scrub(path, out_path, dry_run, remove, keep)`: Offline provenance scrubbing wrapping `openskp.scrub()` (`openskp>=1.8.0`). Strictly refuses to overwrite the input file (even on `dry_run=True`) and previews removable items without writing on `dry_run=True`.
+  - `verify_saved(expected, tolerance_mm)`: Live-mode verification that calls the new Ruby JSON-RPC handler `lifecycle.save_copy` (`Sketchup::Model#save_copy`, leaving the open document's path, title, and modified state untouched; brings registered Ruby handlers to 66), parses the saved temporary `.skp` copy offline with OpenSKP via `core/file_mode.compare_saved_file()`, checks definition instance counts, materials, tags, and bounds within tolerance (plus optional counts, face areas, and solid metrics), and cleans up the temporary copy automatically. If an older Ruby plugin does not support `lifecycle.save_copy`, returns a clear plugin-update error and never falls back to `lifecycle.save_as`.
+- **Offline CLI subcommands**: Added `saie file compare` and `saie file scrub` (both supporting `--json` and human-readable output).
+- **Skill wording fix & tool references**: Reworded `skills/sketchup-modelling/SKILL.md` Section 3, item 3 to clarify that hiding a tag does not delete edges (it hides them, making faces on other tags look open while moving visible geometry still drags the hidden edges), and documented `file_compare`, `file_scrub`, and `verify_saved` in `skills/sketchup-modelling/SKILL.md` and `AGENTS.md`.
+- **Unit tests**: Extended `tests/unit/test_file_mode.py` with tests for ID-independent and cross-format `file_compare`, `file_scrub` (`dry_run`, overwrite refusal, byte-for-byte input preservation, provenance check), `compare_saved_file`, mocked-bridge `verify_saved`, CLI subcommands, and offline MCP stdio execution.
+
 ### Added — Knowledge Skills (Part 1)
 - **Three domain skills under `skills/<name>/SKILL.md`** (each with YAML front matter and a companion reference file beside it):
   - `sketchup-modelling`: SketchUp's geometry and container structure, native tool effects, common model faults, choosing between offline `file_*` mode and live bridge tools, and SAIE's step-by-step build-and-verify loop.

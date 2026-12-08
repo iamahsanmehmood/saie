@@ -1,6 +1,6 @@
 # API Reference — JSON-RPC 2.0 Methods
 
-Reference for all **65** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
+Reference for all **66** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
 
 - **Transport:** WebSocket `ws://127.0.0.1:9876` (port fallback `9876..9885`, written to `~/.su_mcp_port`)
 - **Protocol:** JSON-RPC 2.0 (`PROTOCOL_VERSION = "1.0"`, `PLUGIN_VERSION = "1.0.0"`)
@@ -91,12 +91,13 @@ Reference for all **65** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `ops.clear_model` | — | `{status}` |
 | `ops.execute_ruby` | `code` *(opt-in: disabled by default via `enable_raw_ruby_exec = false`)* | `{success, result}` or `{success: false, error}` |
 
-## Lifecycle Methods (6)
+## Lifecycle Methods (7)
 
 | Method | Params | Returns |
 |---|---|---|
 | `lifecycle.save` | `path?` | `{status, path}` |
 | `lifecycle.save_as` | `path` | `{status, path}` |
+| `lifecycle.save_copy` | `path` | `{status, path}` *(writes a copy via `model.save_copy` without changing the active document path, title, or modified state)* |
 | `lifecycle.new` | — | `{status}` |
 | `lifecycle.open` | `path` | `{status, path}` |
 | `lifecycle.close` | — | `{status}` |

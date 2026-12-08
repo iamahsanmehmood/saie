@@ -191,6 +191,7 @@ module SUMCPBridge
         # Lifecycle
         "lifecycle.save"        => ->(p) { Ops::Lifecycle.save(p) },
         "lifecycle.save_as"     => ->(p) { Ops::Lifecycle.save_as(p) },
+        "lifecycle.save_copy"   => ->(p) { Ops::Lifecycle.save_copy(p) },
         "lifecycle.new"         => ->(_p) { Ops::Lifecycle.new_file(_p) },
         "lifecycle.open"        => ->(p) { Ops::Lifecycle.open_file(p) },
         "lifecycle.close"       => ->(_p) { Ops::Lifecycle.close(_p) },

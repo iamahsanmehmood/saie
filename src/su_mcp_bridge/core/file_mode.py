@@ -1,8 +1,8 @@
-"""core/file_mode.py — Offline SketchUp (.skp) inspection and export via OpenSKP.
+"""core/file_mode.py — Offline SketchUp (.skp) inspection, diffing, scrubbing, and export via OpenSKP.
 
-Reads, inspects, quantifies, reports provenance for, and exports `.skp` files
-directly from disk using OpenSKP's public API, without requiring SketchUp to be
-running and without touching the WebSocket bridge.
+Reads, inspects, quantifies, compares, scrubs, verifies, reports provenance for,
+and exports `.skp` files directly from disk using OpenSKP's public API, without
+requiring SketchUp to be running and without touching the WebSocket bridge.
 
 All SketchUp geometry is stored internally in inches. Returned geometric values
 are reported in millimeters / square meters / cubic meters (matching SAIE's mm
@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 import pathlib
 import struct
 import zipfile
 from collections import deque
+from collections.abc import Sequence
 from typing import Any
 
 import mapbox_earcut
@@ -839,21 +841,22 @@ def _build_unique_child_paths(
 # ---------------------------------------------------------------------------
 
 
-def file_info(path: str) -> dict[str, Any]:
-    """Read high-level metadata, entity counts, bounds, and dictionaries from a ``.skp`` file."""
-    resolved, _skp, model, err = _open_and_parse(path)
-    if err is not None or resolved is None or model is None:
-        return err or {"error": "Unable to parse .skp file."}
-
-    # Lightweight format/GUID detection from provenance_report (skips geometry pools)
+def _compute_info_from_model(
+    resolved: pathlib.Path,
+    model: openskp_model.SkpModel,
+    *,
+    include_provenance: bool = True,
+) -> dict[str, Any]:
+    """Build the ``file_info`` payload from an already-parsed OpenSKP model."""
     file_format = "unknown"
     file_guid = ""
-    try:
-        prov = openskp.provenance_report(str(resolved))
-        file_format = prov.format
-        file_guid = prov.file_guid
-    except _PARSE_ERRORS:
-        pass
+    if include_provenance:
+        try:
+            prov = openskp.provenance_report(str(resolved))
+            file_format = prov.format
+            file_guid = prov.file_guid
+        except _PARSE_ERRORS:
+            pass
 
     raw_version = model.version or "unknown"
     clean_version = raw_version.strip("{}")
@@ -926,6 +929,14 @@ def file_info(path: str) -> dict[str, Any]:
         "scenes": [page.name for page in model.pages],
         "attribute_dictionaries": _json_safe(model.attribute_dictionaries),
     }
+
+
+def file_info(path: str) -> dict[str, Any]:
+    """Read high-level metadata, entity counts, bounds, and dictionaries from a ``.skp`` file."""
+    resolved, _skp, model, err = _open_and_parse(path)
+    if err is not None or resolved is None or model is None:
+        return err or {"error": "Unable to parse .skp file."}
+    return _compute_info_from_model(resolved, model, include_provenance=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1450,15 +1461,13 @@ def file_inspect(
 # ---------------------------------------------------------------------------
 
 
-def file_quantities(
-    path: str,
+def _compute_quantities_from_model(
+    resolved: pathlib.Path,
+    model: openskp_model.SkpModel,
+    *,
     include_hidden: bool = True,
 ) -> dict[str, Any]:
-    """Compute builder takeoff totals across all placed geometry in a ``.skp`` file."""
-    resolved, _skp, model, err = _open_and_parse(path)
-    if err is not None or resolved is None or model is None:
-        return err or {"error": "Unable to parse .skp file."}
-
+    """Compute builder takeoff totals from an already-parsed OpenSKP model."""
     hidden_layers = {layer.name for layer in model.layers if layer.hidden}
 
     face_by_mat: dict[str, list[float]] = {}  # name -> [count, area_in2]
@@ -1649,6 +1658,17 @@ def file_quantities(
     return result
 
 
+def file_quantities(
+    path: str,
+    include_hidden: bool = True,
+) -> dict[str, Any]:
+    """Compute builder takeoff totals across all placed geometry in a ``.skp`` file."""
+    resolved, _skp, model, err = _open_and_parse(path)
+    if err is not None or resolved is None or model is None:
+        return err or {"error": "Unable to parse .skp file."}
+    return _compute_quantities_from_model(resolved, model, include_hidden=include_hidden)
+
+
 # ---------------------------------------------------------------------------
 # Tool 5: file_export
 # ---------------------------------------------------------------------------
@@ -1800,3 +1820,1148 @@ def file_provenance(path: str) -> dict[str, Any]:
             "error": f"Failed to read provenance from .skp file (damaged, truncated, or unsupported): {exc}",
             "path": str(resolved),
         }
+
+
+# ---------------------------------------------------------------------------
+# Tool 7: file_compare
+# ---------------------------------------------------------------------------
+
+
+def _bounds_differ_mm(
+    bounds_a: dict[str, list[float]] | None,
+    bounds_b: dict[str, list[float]] | None,
+    tolerance_mm: float,
+) -> bool:
+    """Return True if two ``bounds_mm`` dicts differ by more than *tolerance_mm*."""
+    if bounds_a is None and bounds_b is None:
+        return False
+    if bounds_a is None or bounds_b is None:
+        return True
+    for key in ("min", "max", "size"):
+        va = bounds_a.get(key)
+        vb = bounds_b.get(key)
+        if va is None or vb is None or len(va) != 3 or len(vb) != 3:
+            if va != vb:
+                return True
+            continue
+        if any(abs(float(va[i]) - float(vb[i])) > tolerance_mm for i in range(3)):
+            return True
+    return False
+
+
+def _definition_content_signature(
+    defn: openskp_model.Definition,
+    model: openskp_model.SkpModel,
+) -> dict[str, Any]:
+    """Build an ID-free content signature for a definition (local space)."""
+    kind = "group" if defn.is_group else ("image" if defn.is_image else "component")
+
+    local_face_area_in2 = 0.0
+    for face in defn.faces.values():
+        area_in2, _, _ = _face_area_and_normal(face, defn, _IDENTITY_MAT)
+        local_face_area_in2 += area_in2
+
+    local_edge_len_in = 0.0
+    for edge in defn.edges.values():
+        info = _edge_endpoints_and_length(edge, defn, _IDENTITY_MAT)
+        if info is not None:
+            local_edge_len_in += info[2]
+
+    child_defs: dict[str, int] = {}
+    for inst in defn.instances:
+        if inst.ref_idx is None or inst.ref_idx not in model.definitions:
+            continue
+        c_name = model.definitions[inst.ref_idx].name or "<unnamed>"
+        child_defs[c_name] = child_defs.get(c_name, 0) + 1
+
+    bbox = _BBox()
+    _collect_definition_bounds(defn, model, _IDENTITY_MAT, bbox, {defn.id})
+
+    return {
+        "kind": kind,
+        "face_count": len(defn.faces),
+        "edge_count": len(defn.edges),
+        "child_count": len(defn.instances),
+        "child_definitions": dict(sorted(child_defs.items())),
+        "local_face_area_m2": round(local_face_area_in2 * INCHES2_TO_M2, 6),
+        "local_edge_length_m": round(local_edge_len_in * INCHES_TO_M, 6),
+        "is_solid": _is_manifold_solid(defn),
+        "local_bounds_mm": bbox.to_mm_dict(),
+    }
+
+
+def _index_definitions_by_content(
+    model: openskp_model.SkpModel,
+) -> tuple[dict[str, dict[str, Any]], dict[int, str]]:
+    """Index model definitions strictly by name and content (never internal ID)."""
+    grouped: dict[str, list[tuple[openskp_model.Definition, dict[str, Any]]]] = {}
+    for defn in model.definitions.values():
+        base = defn.name or "<unnamed>"
+        sig = _definition_content_signature(defn, model)
+        grouped.setdefault(base, []).append((defn, sig))
+
+    by_key: dict[str, dict[str, Any]] = {}
+    id_to_key: dict[int, str] = {}
+    for base in sorted(grouped):
+        items = grouped[base]
+        if len(items) == 1:
+            defn, sig = items[0]
+            by_key[base] = sig
+            id_to_key[defn.id] = base
+        else:
+            items.sort(
+                key=lambda pair: (
+                    pair[1]["kind"],
+                    pair[1]["face_count"],
+                    pair[1]["edge_count"],
+                    pair[1]["child_count"],
+                    pair[1]["local_face_area_m2"],
+                    pair[1]["local_edge_length_m"],
+                    pair[1]["is_solid"],
+                    str(pair[1]["local_bounds_mm"]),
+                )
+            )
+            for idx, (defn, sig) in enumerate(items, start=1):
+                key = f"{base}#{idx}"
+                by_key[key] = sig
+                id_to_key[defn.id] = key
+    return by_key, id_to_key
+
+
+def _placed_instance_counts_by_key(
+    model: openskp_model.SkpModel,
+    id_to_key: dict[int, str],
+) -> dict[str, dict[str, Any]]:
+    """Count placed instances recursively keyed by content-matched definition name."""
+    counts: dict[str, dict[str, Any]] = {}
+
+    def _walk(defn: openskp_model.Definition, active: set[int]) -> None:
+        for inst in defn.instances:
+            if inst.ref_idx is None or inst.ref_idx not in model.definitions:
+                continue
+            if inst.ref_idx in active:
+                continue
+            child = model.definitions[inst.ref_idx]
+            key = id_to_key.get(child.id, child.name or "<unnamed>")
+            kind = _instance_kind(inst, child)
+            if key not in counts:
+                counts[key] = {"count": 0, "kind": kind}
+            counts[key]["count"] += 1
+            active.add(inst.ref_idx)
+            _walk(child, active)
+            active.discard(inst.ref_idx)
+
+    _walk(model.root, set())
+    return dict(sorted(counts.items()))
+
+
+def _material_compare_record(mat: openskp_model.Material) -> dict[str, Any]:
+    color = getattr(mat, "color", (200, 200, 200, 255))
+    rgb = [int(color[0]), int(color[1]), int(color[2])]
+    opacity = round(float(getattr(mat, "transparency", 1.0)), 4)
+    return {
+        "rgb": rgb,
+        "opacity": opacity,
+        "has_texture": mat.texture is not None,
+        "texture_filename": mat.texture.filename if mat.texture is not None else None,
+    }
+
+
+def _index_materials_by_name(model: openskp_model.SkpModel) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for mat in model.materials:
+        base = mat.name or "<unnamed>"
+        grouped.setdefault(base, []).append(_material_compare_record(mat))
+
+    indexed: dict[str, dict[str, Any]] = {}
+    for base in sorted(grouped):
+        recs = grouped[base]
+        if len(recs) == 1:
+            indexed[base] = recs[0]
+        else:
+            recs.sort(
+                key=lambda r: (
+                    r["rgb"],
+                    r["opacity"],
+                    r["has_texture"],
+                    r["texture_filename"] or "",
+                )
+            )
+            for idx, rec in enumerate(recs, start=1):
+                indexed[f"{base}#{idx}"] = rec
+    return indexed
+
+
+def _tag_compare_record(layer: openskp_model.Layer) -> dict[str, Any]:
+    r = 120 if layer.color_r is None else int(layer.color_r)
+    g = 120 if layer.color_g is None else int(layer.color_g)
+    b = 120 if layer.color_b is None else int(layer.color_b)
+    return {
+        "rgb": [r, g, b],
+        "hidden": bool(layer.hidden),
+    }
+
+
+def _index_tags_by_name(model: openskp_model.SkpModel) -> dict[str, dict[str, Any]]:
+    indexed: dict[str, dict[str, Any]] = {}
+    for layer in model.layers:
+        indexed[layer.name] = _tag_compare_record(layer)
+    return dict(sorted(indexed.items()))
+
+
+def _compare_area_tables(
+    table_a: dict[str, dict[str, Any]],
+    table_b: dict[str, dict[str, Any]],
+    area_tolerance_m2: float,
+) -> dict[str, Any]:
+    """Compare two face-area breakdown dicts (by material or by tag)."""
+    keys_a = set(table_a)
+    keys_b = set(table_b)
+
+    added: dict[str, dict[str, Any]] = {}
+    for k in sorted(keys_b - keys_a):
+        added[k] = {
+            "face_count": table_b[k]["face_count"],
+            "area_m2": table_b[k]["area_m2"],
+        }
+
+    removed: dict[str, dict[str, Any]] = {}
+    for k in sorted(keys_a - keys_b):
+        removed[k] = {
+            "face_count": table_a[k]["face_count"],
+            "area_m2": table_a[k]["area_m2"],
+        }
+
+    changed: dict[str, dict[str, Any]] = {}
+    unchanged_count = 0
+    for k in sorted(keys_a & keys_b):
+        ra = table_a[k]
+        rb = table_b[k]
+        delta_area = rb["area_m2"] - ra["area_m2"]
+        delta_faces = rb["face_count"] - ra["face_count"]
+        if abs(delta_area) > area_tolerance_m2 or delta_faces != 0:
+            changed[k] = {
+                "before_m2": ra["area_m2"],
+                "after_m2": rb["area_m2"],
+                "delta_m2": round(delta_area, 6),
+                "before_faces": ra["face_count"],
+                "after_faces": rb["face_count"],
+                "delta_faces": delta_faces,
+            }
+        else:
+            unchanged_count += 1
+
+    total_before = round(sum(v["area_m2"] for v in table_a.values()), 6)
+    total_after = round(sum(v["area_m2"] for v in table_b.values()), 6)
+    return {
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "unchanged_count": unchanged_count,
+        "total_before_m2": total_before,
+        "total_after_m2": total_after,
+        "total_delta_m2": round(total_after - total_before, 6),
+    }
+
+
+def file_compare(
+    path_a: str,
+    path_b: str,
+    tolerance_mm: float = 0.01,
+    area_tolerance_m2: float = 1e-5,
+) -> dict[str, Any]:
+    """Compare two ``.skp`` files by names and content (never internal IDs).
+
+    Diffs definitions (added/removed/changed), placed instance counts per
+    definition, materials (added/removed/changed color, opacity, texture),
+    tags (added/removed/changed visibility or color), total face area per
+    material and per tag, and world bounding boxes.
+    """
+    if tolerance_mm < 0:
+        return {"error": f"tolerance_mm must be >= 0, got {tolerance_mm}"}
+    if area_tolerance_m2 < 0:
+        return {"error": f"area_tolerance_m2 must be >= 0, got {area_tolerance_m2}"}
+
+    resolved_a, _skp_a, model_a, err_a = _open_and_parse(path_a)
+    if err_a is not None or resolved_a is None or model_a is None:
+        out = dict(err_a or {"error": "Unable to parse path_a."})
+        out["which"] = "path_a"
+        return out
+
+    resolved_b, _skp_b, model_b, err_b = _open_and_parse(path_b)
+    if err_b is not None or resolved_b is None or model_b is None:
+        out = dict(err_b or {"error": "Unable to parse path_b."})
+        out["which"] = "path_b"
+        return out
+
+    info_a = _compute_info_from_model(resolved_a, model_a, include_provenance=False)
+    info_b = _compute_info_from_model(resolved_b, model_b, include_provenance=False)
+    qty_a = _compute_quantities_from_model(resolved_a, model_a, include_hidden=True)
+    qty_b = _compute_quantities_from_model(resolved_b, model_b, include_hidden=True)
+
+    # 1. Definitions matched by name & content
+    defs_a, id_map_a = _index_definitions_by_content(model_a)
+    defs_b, id_map_b = _index_definitions_by_content(model_b)
+    def_keys_a = set(defs_a)
+    def_keys_b = set(defs_b)
+
+    defs_added = sorted(def_keys_b - def_keys_a)
+    defs_removed = sorted(def_keys_a - def_keys_b)
+    defs_changed: list[dict[str, Any]] = []
+    defs_unchanged = 0
+    edge_tol_m = tolerance_mm / 1000.0
+    for name in sorted(def_keys_a & def_keys_b):
+        sa = defs_a[name]
+        sb = defs_b[name]
+        changed_fields: list[str] = []
+        for field in (
+            "kind",
+            "face_count",
+            "edge_count",
+            "child_count",
+            "child_definitions",
+            "is_solid",
+        ):
+            if sa[field] != sb[field]:
+                changed_fields.append(field)
+        if abs(sa["local_face_area_m2"] - sb["local_face_area_m2"]) > area_tolerance_m2:
+            changed_fields.append("local_face_area_m2")
+        if abs(sa["local_edge_length_m"] - sb["local_edge_length_m"]) > edge_tol_m:
+            changed_fields.append("local_edge_length_m")
+        if _bounds_differ_mm(sa["local_bounds_mm"], sb["local_bounds_mm"], tolerance_mm):
+            changed_fields.append("local_bounds_mm")
+
+        if changed_fields:
+            defs_changed.append(
+                {
+                    "name": name,
+                    "changed_fields": changed_fields,
+                    "before": sa,
+                    "after": sb,
+                }
+            )
+        else:
+            defs_unchanged += 1
+
+    # 2. Placed instance counts per definition
+    inst_a = _placed_instance_counts_by_key(model_a, id_map_a)
+    inst_b = _placed_instance_counts_by_key(model_b, id_map_b)
+    inst_keys_a = set(inst_a)
+    inst_keys_b = set(inst_b)
+
+    inst_added = {k: inst_b[k] for k in sorted(inst_keys_b - inst_keys_a)}
+    inst_removed = {k: inst_a[k] for k in sorted(inst_keys_a - inst_keys_b)}
+    inst_changed: dict[str, dict[str, Any]] = {}
+    inst_unchanged = 0
+    for k in sorted(inst_keys_a & inst_keys_b):
+        ca = inst_a[k]["count"]
+        cb = inst_b[k]["count"]
+        ka = inst_a[k]["kind"]
+        kb = inst_b[k]["kind"]
+        if ca != cb or ka != kb:
+            entry: dict[str, Any] = {
+                "before": ca,
+                "after": cb,
+                "delta": cb - ca,
+                "kind": kb,
+            }
+            if ka != kb:
+                entry["before_kind"] = ka
+            inst_changed[k] = entry
+        else:
+            inst_unchanged += 1
+
+    total_inst_before = sum(v["count"] for v in inst_a.values())
+    total_inst_after = sum(v["count"] for v in inst_b.values())
+
+    # 3. Materials matched by name
+    mats_a = _index_materials_by_name(model_a)
+    mats_b = _index_materials_by_name(model_b)
+    mat_keys_a = set(mats_a)
+    mat_keys_b = set(mats_b)
+
+    mats_added = sorted(mat_keys_b - mat_keys_a)
+    mats_removed = sorted(mat_keys_a - mat_keys_b)
+    mats_changed: list[dict[str, Any]] = []
+    mats_unchanged = 0
+    for name in sorted(mat_keys_a & mat_keys_b):
+        ma = mats_a[name]
+        mb = mats_b[name]
+        c_fields: list[str] = []
+        if ma["rgb"] != mb["rgb"]:
+            c_fields.append("rgb")
+        if abs(ma["opacity"] - mb["opacity"]) > 1e-3:
+            c_fields.append("opacity")
+        if ma["has_texture"] != mb["has_texture"]:
+            c_fields.append("has_texture")
+        if ma["texture_filename"] != mb["texture_filename"]:
+            c_fields.append("texture_filename")
+        if c_fields:
+            mats_changed.append(
+                {
+                    "name": name,
+                    "changed_fields": c_fields,
+                    "before": ma,
+                    "after": mb,
+                }
+            )
+        else:
+            mats_unchanged += 1
+
+    # 4. Tags (layers) matched by name
+    tags_a = _index_tags_by_name(model_a)
+    tags_b = _index_tags_by_name(model_b)
+    tag_keys_a = set(tags_a)
+    tag_keys_b = set(tags_b)
+
+    tags_added = sorted(tag_keys_b - tag_keys_a)
+    tags_removed = sorted(tag_keys_a - tag_keys_b)
+    tags_changed: list[dict[str, Any]] = []
+    tags_unchanged = 0
+    for name in sorted(tag_keys_a & tag_keys_b):
+        ta = tags_a[name]
+        tb = tags_b[name]
+        t_fields: list[str] = []
+        if ta["rgb"] != tb["rgb"]:
+            t_fields.append("rgb")
+        if ta["hidden"] != tb["hidden"]:
+            t_fields.append("hidden")
+        if t_fields:
+            tags_changed.append(
+                {
+                    "name": name,
+                    "changed_fields": t_fields,
+                    "before": ta,
+                    "after": tb,
+                }
+            )
+        else:
+            tags_unchanged += 1
+
+    # 5. Face area per material & per tag
+    mat_area_diff = _compare_area_tables(
+        qty_a["face_area_by_material"],
+        qty_b["face_area_by_material"],
+        area_tolerance_m2,
+    )
+    tag_area_diff = _compare_area_tables(
+        qty_a["face_area_by_tag"],
+        qty_b["face_area_by_tag"],
+        area_tolerance_m2,
+    )
+
+    # 6. Bounds comparison
+    bounds_a = info_a["bounds_mm"]
+    bounds_b = info_b["bounds_mm"]
+    bounds_changed = _bounds_differ_mm(bounds_a, bounds_b, tolerance_mm)
+    bounds_diff: dict[str, Any] = {
+        "changed": bounds_changed,
+        "before": bounds_a,
+        "after": bounds_b,
+    }
+    if bounds_a is not None and bounds_b is not None:
+        bounds_diff["delta_min_mm"] = [
+            round(bounds_b["min"][i] - bounds_a["min"][i], 4) for i in range(3)
+        ]
+        bounds_diff["delta_max_mm"] = [
+            round(bounds_b["max"][i] - bounds_a["max"][i], 4) for i in range(3)
+        ]
+        bounds_diff["delta_size_mm"] = [
+            round(bounds_b["size"][i] - bounds_a["size"][i], 4) for i in range(3)
+        ]
+
+    # 7. High-level counts comparison
+    counts_diff: dict[str, dict[str, int]] = {}
+    for key in ("definitions", "instances", "faces", "edges", "materials", "tags", "scenes"):
+        va = int(info_a["counts"][key])
+        vb = int(info_b["counts"][key])
+        counts_diff[key] = {"before": va, "after": vb, "delta": vb - va}
+    sa_solids = int(qty_a["totals"]["solid_count"])
+    sb_solids = int(qty_b["totals"]["solid_count"])
+    counts_diff["solids"] = {
+        "before": sa_solids,
+        "after": sb_solids,
+        "delta": sb_solids - sa_solids,
+    }
+
+    identical = (
+        not defs_added
+        and not defs_removed
+        and not defs_changed
+        and not inst_added
+        and not inst_removed
+        and not inst_changed
+        and not mats_added
+        and not mats_removed
+        and not mats_changed
+        and not tags_added
+        and not tags_removed
+        and not tags_changed
+        and not mat_area_diff["added"]
+        and not mat_area_diff["removed"]
+        and not mat_area_diff["changed"]
+        and not tag_area_diff["added"]
+        and not tag_area_diff["removed"]
+        and not tag_area_diff["changed"]
+        and not bounds_changed
+    )
+
+    return {
+        "path_a": str(resolved_a),
+        "path_b": str(resolved_b),
+        "identical": identical,
+        "tolerances": {
+            "length_mm": tolerance_mm,
+            "area_m2": area_tolerance_m2,
+        },
+        "summary": {
+            "identical": identical,
+            "definitions_added": len(defs_added),
+            "definitions_removed": len(defs_removed),
+            "definitions_changed": len(defs_changed),
+            "instance_count_changes": len(inst_added) + len(inst_removed) + len(inst_changed),
+            "materials_added": len(mats_added),
+            "materials_removed": len(mats_removed),
+            "materials_changed": len(mats_changed),
+            "tags_added": len(tags_added),
+            "tags_removed": len(tags_removed),
+            "tags_changed": len(tags_changed),
+            "face_area_by_material_changes": (
+                len(mat_area_diff["added"])
+                + len(mat_area_diff["removed"])
+                + len(mat_area_diff["changed"])
+            ),
+            "face_area_by_tag_changes": (
+                len(tag_area_diff["added"])
+                + len(tag_area_diff["removed"])
+                + len(tag_area_diff["changed"])
+            ),
+            "bounds_changed": bounds_changed,
+        },
+        "counts": counts_diff,
+        "definitions": {
+            "added": defs_added,
+            "removed": defs_removed,
+            "changed": defs_changed,
+            "unchanged_count": defs_unchanged,
+        },
+        "instance_counts_by_definition": {
+            "added": inst_added,
+            "removed": inst_removed,
+            "changed": inst_changed,
+            "unchanged_count": inst_unchanged,
+            "total_before": total_inst_before,
+            "total_after": total_inst_after,
+            "total_delta": total_inst_after - total_inst_before,
+        },
+        "materials": {
+            "added": mats_added,
+            "removed": mats_removed,
+            "changed": mats_changed,
+            "unchanged_count": mats_unchanged,
+        },
+        "tags": {
+            "added": tags_added,
+            "removed": tags_removed,
+            "changed": tags_changed,
+            "unchanged_count": tags_unchanged,
+        },
+        "face_area_by_material": mat_area_diff,
+        "face_area_by_tag": tag_area_diff,
+        "bounds_mm": bounds_diff,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 8: file_scrub
+# ---------------------------------------------------------------------------
+
+
+def _paths_point_to_same_file(src: pathlib.Path, dst: pathlib.Path) -> bool:
+    """Return True if *src* and *dst* refer to the same file on disk."""
+    if os.path.normcase(str(src)) == os.path.normcase(str(dst)):
+        return True
+    if dst.exists():
+        try:
+            return os.path.samefile(src, dst)
+        except OSError:
+            return False
+    return False
+
+
+def file_scrub(
+    path: str,
+    out_path: str = "",
+    dry_run: bool = False,
+    remove: Sequence[str] | str | None = None,
+    keep: Sequence[str] | str | None = None,
+) -> dict[str, Any]:
+    """Scrub provenance metadata from a ``.skp`` file via ``openskp.scrub()``.
+
+    Never overwrites the input file: ``out_path`` must point to a different
+    path than ``path`` (checked even when ``dry_run=True``).
+    """
+    resolved, err = _validate_skp_path(path)
+    if err is not None or resolved is None:
+        return err or {"error": "Invalid .skp file path."}
+
+    out_str = (out_path or "").strip()
+    if not out_str:
+        if dry_run:
+            dst = resolved.with_name(f"{resolved.stem}_scrubbed.skp")
+        else:
+            return {
+                "error": (
+                    "out_path is required when dry_run is False "
+                    "(file_scrub never overwrites the input file)."
+                ),
+                "path": str(resolved),
+            }
+    else:
+        try:
+            dst = pathlib.Path(out_str).expanduser().resolve()
+        except OSError as exc:
+            return {"error": f"Invalid out_path {out_path!r}: {exc}", "path": str(resolved)}
+        if dst.exists() and dst.is_dir():
+            dst = (dst / f"{resolved.stem}_scrubbed.skp").resolve()
+
+    if _paths_point_to_same_file(resolved, dst):
+        return {
+            "error": (
+                f"Refusing to overwrite input file: out_path must differ from path ({resolved})."
+            ),
+            "path": str(resolved),
+            "out_path": str(dst),
+        }
+
+    if not dry_run:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        scrub_result = openskp.scrub(
+            resolved,
+            dst,
+            remove=remove,
+            keep=keep,
+            dry_run=bool(dry_run),
+        )
+    except ValueError as exc:
+        return {
+            "error": str(exc),
+            "path": str(resolved),
+            "valid_categories": list(openskp.ALL_SCRUB_CATEGORIES) + ["all"],
+        }
+    except _PARSE_ERRORS as exc:
+        return {
+            "error": (f"Failed to scrub .skp file (damaged, truncated, or unsupported): {exc}"),
+            "path": str(resolved),
+        }
+
+    payload = _json_safe(scrub_result.to_dict())
+    payload["status"] = "dry_run" if dry_run else "scrubbed"
+    payload["source_path"] = str(resolved)
+    payload["output_path"] = None if dry_run else str(dst)
+    payload["output_written"] = False if dry_run else dst.exists()
+    if not dry_run and dst.exists():
+        payload["output_size_bytes"] = dst.stat().st_size
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Offline comparison engine for verify_saved
+# ---------------------------------------------------------------------------
+
+_VERIFY_EXPECTED_KEYS = frozenset(
+    {
+        "definitions",
+        "instance_counts_by_definition",
+        "counts_per_definition",
+        "strict_definitions",
+        "materials",
+        "strict_materials",
+        "tags",
+        "layers",
+        "strict_tags",
+        "bounds_mm",
+        "counts",
+        "face_area_by_material_m2",
+        "face_area_by_tag_m2",
+        "solid_count",
+        "total_solid_volume_m3",
+        "tolerance_mm",
+        "area_tolerance_m2",
+        "volume_tolerance_m3",
+    }
+)
+
+
+def _as_vec3(value: Any, label: str) -> tuple[list[float] | None, str | None]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None, f"{label} must be a 3-number list [x, y, z], got {value!r}"
+    try:
+        return [float(value[0]), float(value[1]), float(value[2])], None
+    except (TypeError, ValueError):
+        return None, f"{label} must contain numeric values, got {value!r}"
+
+
+def compare_saved_file(
+    path: str,
+    expected: dict[str, Any],
+    tolerance_mm: float = 1.0,
+    area_tolerance_m2: float = 1e-4,
+) -> dict[str, Any]:
+    """Compare a saved ``.skp`` file on disk against expected model properties.
+
+    Used by the live-mode ``verify_saved`` MCP tool after saving a temporary
+    copy through the SketchUp bridge, and callable directly on any ``.skp``
+    file in offline tests.
+
+    Supported keys inside *expected*:
+      - ``definitions`` (or ``instance_counts_by_definition`` /
+        ``counts_per_definition``): ``{def_name: expected_placed_count}`` or
+        ``[def_name, ...]`` (existence check). Set ``strict_definitions=True``
+        to also flag unexpected extra placed definitions.
+      - ``materials``: ``[mat_name, ...]`` (existence check) or
+        ``{mat_name: [r, g, b] | {"rgb": [...], "opacity": ...}}``. Set
+        ``strict_materials=True`` to also flag unexpected extra materials.
+      - ``tags`` (or ``layers``): ``[tag_name, ...]`` (existence check) or
+        ``{tag_name: bool_hidden | {"hidden": bool, "rgb": [...]}}``. Set
+        ``strict_tags=True`` to flag unexpected extra tags (excluding ``Layer0``
+        unless explicitly checked).
+      - ``bounds_mm``: ``{"min": [x,y,z], "max": [x,y,z], "size": [x,y,z]}``
+        (any subset), verified within ``tolerance_mm``.
+      - ``counts``: ``{count_key: int}`` checked against ``file_info.counts``
+        (plus ``"solids"``).
+      - ``face_area_by_material_m2`` / ``face_area_by_tag_m2``:
+        ``{name: expected_area_m2}`` checked within ``area_tolerance_m2``.
+      - ``solid_count``: ``int`` and ``total_solid_volume_m3``: ``float``.
+      - ``tolerance_mm`` / ``area_tolerance_m2`` / ``volume_tolerance_m3``:
+        optional per-call tolerance overrides.
+    """
+    if not isinstance(expected, dict):
+        return {"error": f"expected must be a JSON object/dict, got {type(expected).__name__}."}
+
+    tol_mm = float(expected.get("tolerance_mm", tolerance_mm))
+    area_tol = float(expected.get("area_tolerance_m2", area_tolerance_m2))
+    vol_tol = float(expected.get("volume_tolerance_m3", 1e-4))
+    if tol_mm < 0 or area_tol < 0 or vol_tol < 0:
+        return {
+            "error": "Tolerances (tolerance_mm, area_tolerance_m2, volume_tolerance_m3) must be >= 0."
+        }
+
+    warnings = [
+        f"Unrecognized expected key ignored: {k!r}"
+        for k in sorted(expected)
+        if k not in _VERIFY_EXPECTED_KEYS
+    ]
+
+    resolved, _skp, model, err = _open_and_parse(path)
+    if err is not None or resolved is None or model is None:
+        return err or {"error": "Unable to parse .skp file."}
+
+    info = _compute_info_from_model(resolved, model, include_provenance=False)
+    qty = _compute_quantities_from_model(resolved, model, include_hidden=True)
+    _defs_sig, id_map = _index_definitions_by_content(model)
+    actual_inst_counts = {
+        k: v["count"] for k, v in _placed_instance_counts_by_key(model, id_map).items()
+    }
+    actual_def_names = set(_defs_sig)
+    actual_materials = _index_materials_by_name(model)
+    actual_tags = _index_tags_by_name(model)
+
+    checks: list[dict[str, Any]] = []
+    mismatches: list[dict[str, Any]] = []
+
+    def _record(
+        category: str,
+        target: str,
+        passed: bool,
+        exp_val: Any,
+        act_val: Any,
+        detail: str = "",
+    ) -> None:
+        item: dict[str, Any] = {
+            "category": category,
+            "target": target,
+            "passed": passed,
+            "expected": exp_val,
+            "actual": act_val,
+        }
+        if detail:
+            item["detail"] = detail
+        checks.append(item)
+        if not passed:
+            mismatches.append(item)
+
+    # 1. Definitions / instance counts per definition
+    exp_defs = None
+    for alias in ("definitions", "instance_counts_by_definition", "counts_per_definition"):
+        if alias in expected:
+            exp_defs = expected[alias]
+            break
+
+    if exp_defs is not None:
+        if isinstance(exp_defs, dict):
+            for def_name, exp_count in exp_defs.items():
+                try:
+                    want = int(exp_count)
+                except (TypeError, ValueError):
+                    return {
+                        "error": f"Expected count for definition {def_name!r} must be an integer, got {exp_count!r}."
+                    }
+                got = actual_inst_counts.get(def_name, 0)
+                _record(
+                    "definitions",
+                    def_name,
+                    got == want,
+                    want,
+                    got,
+                    "" if got == want else f"expected {want} placed instance(s), found {got}",
+                )
+            if expected.get("strict_definitions"):
+                extras = sorted(set(actual_inst_counts) - set(exp_defs))
+                for extra in extras:
+                    _record(
+                        "definitions",
+                        extra,
+                        False,
+                        0,
+                        actual_inst_counts[extra],
+                        f"unexpected placed definition {extra!r} ({actual_inst_counts[extra]} instance(s))",
+                    )
+        elif isinstance(exp_defs, list):
+            for def_name in exp_defs:
+                present = def_name in actual_def_names or def_name in actual_inst_counts
+                _record(
+                    "definitions",
+                    str(def_name),
+                    present,
+                    "present",
+                    "present" if present else "missing",
+                    "" if present else f"definition {def_name!r} not found in saved model",
+                )
+            if expected.get("strict_definitions"):
+                extras = sorted(set(actual_inst_counts) - set(exp_defs))
+                for extra in extras:
+                    _record(
+                        "definitions",
+                        extra,
+                        False,
+                        "absent",
+                        actual_inst_counts[extra],
+                        f"unexpected placed definition {extra!r}",
+                    )
+        else:
+            return {
+                "error": "expected['definitions'] must be a dict {name: count} or list of names."
+            }
+
+    # 2. Materials
+    if "materials" in expected:
+        exp_mats = expected["materials"]
+        if isinstance(exp_mats, list):
+            for mat_name in exp_mats:
+                present = mat_name in actual_materials
+                _record(
+                    "materials",
+                    str(mat_name),
+                    present,
+                    "present",
+                    "present" if present else "missing",
+                    "" if present else f"material {mat_name!r} not found in saved model",
+                )
+            exp_mat_names = set(exp_mats)
+        elif isinstance(exp_mats, dict):
+            for mat_name, spec in exp_mats.items():
+                if mat_name not in actual_materials:
+                    _record(
+                        "materials",
+                        mat_name,
+                        False,
+                        spec,
+                        None,
+                        f"material {mat_name!r} not found in saved model",
+                    )
+                    continue
+                act_mat = actual_materials[mat_name]
+                if spec is None:
+                    _record("materials", mat_name, True, "present", act_mat)
+                elif isinstance(spec, (list, tuple)) and len(spec) == 3:
+                    want_rgb = [int(spec[0]), int(spec[1]), int(spec[2])]
+                    ok = act_mat["rgb"] == want_rgb
+                    _record(
+                        "materials",
+                        mat_name,
+                        ok,
+                        {"rgb": want_rgb},
+                        {"rgb": act_mat["rgb"]},
+                        "" if ok else f"RGB mismatch: expected {want_rgb}, got {act_mat['rgb']}",
+                    )
+                elif isinstance(spec, dict):
+                    ok = True
+                    details: list[str] = []
+                    if "rgb" in spec:
+                        want_rgb = [int(c) for c in spec["rgb"]]
+                        if act_mat["rgb"] != want_rgb:
+                            ok = False
+                            details.append(f"rgb expected {want_rgb}, got {act_mat['rgb']}")
+                    if "opacity" in spec:
+                        want_op = float(spec["opacity"])
+                        if abs(act_mat["opacity"] - want_op) > 0.01:
+                            ok = False
+                            details.append(f"opacity expected {want_op}, got {act_mat['opacity']}")
+                    _record("materials", mat_name, ok, spec, act_mat, "; ".join(details))
+                else:
+                    return {
+                        "error": f"Invalid material spec for {mat_name!r}: expected [r, g, b], dict, or null."
+                    }
+            exp_mat_names = set(exp_mats)
+        else:
+            return {"error": "expected['materials'] must be a list of names or a dict."}
+
+        if expected.get("strict_materials"):
+            for extra in sorted(set(actual_materials) - exp_mat_names):
+                _record(
+                    "materials",
+                    extra,
+                    False,
+                    "absent",
+                    actual_materials[extra],
+                    f"unexpected extra material {extra!r}",
+                )
+
+    # 3. Tags / layers
+    exp_tags = expected["tags"] if "tags" in expected else expected.get("layers")
+    if exp_tags is not None:
+        if isinstance(exp_tags, list):
+            for tag_name in exp_tags:
+                present = tag_name in actual_tags
+                _record(
+                    "tags",
+                    str(tag_name),
+                    present,
+                    "present",
+                    "present" if present else "missing",
+                    "" if present else f"tag {tag_name!r} not found in saved model",
+                )
+            exp_tag_names = set(exp_tags)
+        elif isinstance(exp_tags, dict):
+            for tag_name, spec in exp_tags.items():
+                if tag_name not in actual_tags:
+                    _record(
+                        "tags",
+                        tag_name,
+                        False,
+                        spec,
+                        None,
+                        f"tag {tag_name!r} not found in saved model",
+                    )
+                    continue
+                act_tag = actual_tags[tag_name]
+                if isinstance(spec, bool):
+                    ok = act_tag["hidden"] == spec
+                    _record(
+                        "tags",
+                        tag_name,
+                        ok,
+                        {"hidden": spec},
+                        {"hidden": act_tag["hidden"]},
+                        "" if ok else f"hidden expected {spec}, got {act_tag['hidden']}",
+                    )
+                elif isinstance(spec, dict):
+                    ok = True
+                    details = []
+                    if "hidden" in spec and act_tag["hidden"] != bool(spec["hidden"]):
+                        ok = False
+                        details.append(
+                            f"hidden expected {bool(spec['hidden'])}, got {act_tag['hidden']}"
+                        )
+                    if "rgb" in spec:
+                        want_rgb = [int(c) for c in spec["rgb"]]
+                        if act_tag["rgb"] != want_rgb:
+                            ok = False
+                            details.append(f"rgb expected {want_rgb}, got {act_tag['rgb']}")
+                    _record("tags", tag_name, ok, spec, act_tag, "; ".join(details))
+                elif spec is None:
+                    _record("tags", tag_name, True, "present", act_tag)
+                else:
+                    return {
+                        "error": f"Invalid tag spec for {tag_name!r}: expected bool, dict, or null."
+                    }
+            exp_tag_names = set(exp_tags)
+        else:
+            return {"error": "expected['tags'] must be a list of names or a dict."}
+
+        if expected.get("strict_tags"):
+            allowed = set(exp_tag_names) | {DEFAULT_TAG}
+            for extra in sorted(set(actual_tags) - allowed):
+                _record(
+                    "tags",
+                    extra,
+                    False,
+                    "absent",
+                    actual_tags[extra],
+                    f"unexpected extra tag {extra!r}",
+                )
+
+    # 4. World bounds (mm) within tolerance_mm
+    if "bounds_mm" in expected:
+        exp_bounds = expected["bounds_mm"]
+        if not isinstance(exp_bounds, dict):
+            return {
+                "error": "expected['bounds_mm'] must be a dict with any of 'min', 'max', 'size'."
+            }
+        actual_bounds = info["bounds_mm"]
+        for field in ("min", "max", "size"):
+            if field not in exp_bounds:
+                continue
+            want_vec, vec_err = _as_vec3(exp_bounds[field], f"bounds_mm.{field}")
+            if vec_err is not None or want_vec is None:
+                return {"error": vec_err}
+            if actual_bounds is None:
+                _record(
+                    "bounds_mm",
+                    field,
+                    False,
+                    want_vec,
+                    None,
+                    "saved model has no geometry (bounds_mm is null)",
+                )
+                continue
+            got_vec = actual_bounds[field]
+            raw_deltas = [got_vec[i] - want_vec[i] for i in range(3)]
+            deltas = [round(d, 4) for d in raw_deltas]
+            max_err = max(abs(d) for d in raw_deltas)
+            ok = max_err <= tol_mm
+            _record(
+                "bounds_mm",
+                field,
+                ok,
+                want_vec,
+                got_vec,
+                (
+                    ""
+                    if ok
+                    else f"max axis error {round(max_err, 4)} mm exceeds tolerance {tol_mm} mm (delta={deltas})"
+                ),
+            )
+
+    # 5. Summary counts
+    if "counts" in expected:
+        exp_counts = expected["counts"]
+        if not isinstance(exp_counts, dict):
+            return {"error": "expected['counts'] must be a dict {count_key: int}."}
+        actual_counts_map = dict(info["counts"])
+        actual_counts_map["solids"] = int(qty["totals"]["solid_count"])
+        for count_key, want_val in exp_counts.items():
+            if count_key not in actual_counts_map:
+                warnings.append(f"Unknown counts key ignored: {count_key!r}")
+                continue
+            want = int(want_val)
+            got = int(actual_counts_map[count_key])
+            _record(
+                "counts",
+                count_key,
+                got == want,
+                want,
+                got,
+                "" if got == want else f"expected {want}, got {got}",
+            )
+
+    # 6. Face area by material / by tag
+    if "face_area_by_material_m2" in expected:
+        exp_mat_areas = expected["face_area_by_material_m2"]
+        if not isinstance(exp_mat_areas, dict):
+            return {"error": "expected['face_area_by_material_m2'] must be a dict {material: m2}."}
+        for mat_name, want_area in exp_mat_areas.items():
+            want = float(want_area)
+            got = float(qty["face_area_by_material"].get(mat_name, {}).get("area_m2", 0.0))
+            diff = abs(got - want)
+            ok = diff <= area_tol
+            _record(
+                "face_area_by_material_m2",
+                mat_name,
+                ok,
+                want,
+                got,
+                "" if ok else f"area error {round(diff, 6)} m2 exceeds tolerance {area_tol} m2",
+            )
+
+    if "face_area_by_tag_m2" in expected:
+        exp_tag_areas = expected["face_area_by_tag_m2"]
+        if not isinstance(exp_tag_areas, dict):
+            return {"error": "expected['face_area_by_tag_m2'] must be a dict {tag: m2}."}
+        for tag_name, want_area in exp_tag_areas.items():
+            want = float(want_area)
+            got = float(qty["face_area_by_tag"].get(tag_name, {}).get("area_m2", 0.0))
+            diff = abs(got - want)
+            ok = diff <= area_tol
+            _record(
+                "face_area_by_tag_m2",
+                tag_name,
+                ok,
+                want,
+                got,
+                "" if ok else f"area error {round(diff, 6)} m2 exceeds tolerance {area_tol} m2",
+            )
+
+    # 7. Solids & total solid volume
+    if "solid_count" in expected:
+        want = int(expected["solid_count"])
+        got = int(qty["totals"]["solid_count"])
+        _record(
+            "solids",
+            "solid_count",
+            got == want,
+            want,
+            got,
+            "" if got == want else f"expected {want} solid(s), got {got}",
+        )
+
+    if "total_solid_volume_m3" in expected:
+        want = float(expected["total_solid_volume_m3"])
+        got = float(qty["totals"]["total_solid_volume_m3"])
+        diff = abs(got - want)
+        ok = diff <= vol_tol
+        _record(
+            "solids",
+            "total_solid_volume_m3",
+            ok,
+            want,
+            got,
+            "" if ok else f"volume error {round(diff, 6)} m3 exceeds tolerance {vol_tol} m3",
+        )
+
+    if not checks:
+        return {
+            "error": (
+                "expected must specify at least one check (e.g. definitions, materials, "
+                "tags, bounds_mm, counts, face_area_by_material_m2, face_area_by_tag_m2, "
+                "solid_count, or total_solid_volume_m3)."
+            ),
+            "warnings": warnings,
+        }
+
+    passed = len(mismatches) == 0
+    return {
+        "status": "verified" if passed else "mismatch",
+        "passed": passed,
+        "file_path": str(resolved),
+        "tolerance_mm": tol_mm,
+        "checks_run": len(checks),
+        "checks_passed": len(checks) - len(mismatches),
+        "checks_failed": len(mismatches),
+        "checks": checks,
+        "mismatches": mismatches,
+        "warnings": warnings,
+        "actual_summary": {
+            "sketchup_version": info["sketchup_version"],
+            "counts": info["counts"],
+            "instance_counts_by_definition": actual_inst_counts,
+            "materials": sorted(actual_materials),
+            "tags": sorted(actual_tags),
+            "bounds_mm": info["bounds_mm"],
+            "solid_count": qty["totals"]["solid_count"],
+            "total_solid_volume_m3": qty["totals"]["total_solid_volume_m3"],
+        },
+    }

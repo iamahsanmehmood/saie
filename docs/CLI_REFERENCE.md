@@ -22,7 +22,7 @@ saie ping
 ```
 
 ### `saie status`
-Show bridge status, plugin version, protocol version (`v1.0`), registered method count (65), and scene summary.
+Show bridge status, plugin version, protocol version (`v1.0`), registered method count (66), and scene summary.
 ```bash
 saie status
 ```
@@ -172,6 +172,12 @@ Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the outp
 
 ### `saie file provenance <path> [--json]`
 Print OpenSKP's provenance report (format, SketchUp save version, file GUID, stored timestamps, embedded paths, geolocation, and plugin attribute dictionaries).
+
+### `saie file compare <path_a> <path_b> [--tolerance-mm 0.01] [--area-tolerance-m2 1e-5] [--json]`
+Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, placed instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds.
+
+### `saie file scrub <path> [out_path] [--dry-run] [--remove CAT ...] [--keep CAT ...] [--json]`
+Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file via `openskp.scrub()` without ever overwriting `<path>`. Default categories are `contributor`, `paths`, and `definition-load-times`; pass `--remove all` or specific optional categories (`location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`) as needed.
 
 ---
 

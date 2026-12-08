@@ -466,6 +466,7 @@ Response includes `"limit_applied": true` when a limit was used.
 |--------|---------|--------|
 | `lifecycle.save`       | Save current file | optional `path` |
 | `lifecycle.save_as`    | Save to new path  | `path` |
+| `lifecycle.save_copy`  | Save a copy without changing active model path/title/modified state | `path` |
 | `lifecycle.new`        | New empty file    | — |
 | `lifecycle.open`       | Open `.skp`       | `path` |
 | `lifecycle.close`      | Close model       | — |
@@ -483,7 +484,7 @@ The Ruby bridge (`main.rb`) also registers:
 - Live view & view control (`view.snapshot`, `view.stream.*`, `view.orbit`, `view.zoom`, `view.zoom_extents`, `view.zoom_selection`, `view.pan`, `view.set_camera`, `view.get_camera`, `view.isolate`, `view.unisolate`, `selection.*`)
 - `ops.execute_ruby` (disabled by default via `[experimental].enable_raw_ruby_exec = false`)
 
-See [docs/API_REFERENCE.md](API_REFERENCE.md) for the complete 65-method table.
+See [docs/API_REFERENCE.md](API_REFERENCE.md) for the complete 66-method table.
 
 ---
 

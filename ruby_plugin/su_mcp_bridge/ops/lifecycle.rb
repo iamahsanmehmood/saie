@@ -37,6 +37,22 @@ module SUMCPBridge
         end
       end
 
+      # Save a copy of the active model without changing its path, title, or modified state.
+      def self.save_copy(params)
+        path = params["path"]
+        return { "error" => "path is required for save_copy" } unless path && !path.empty?
+
+        model = Sketchup.active_model
+        begin
+          result = model.save_copy(path)
+          Logger.info("Model copy saved: #{path}")
+          { "status" => result ? "saved" : "save_failed", "path" => path }
+        rescue => e
+          Logger.error("lifecycle.save_copy failed: #{e.message}")
+          { "error" => "save_copy failed: #{e.message}" }
+        end
+      end
+
       # Create a new empty model.
       def self.new_file(_params)
         auto_save

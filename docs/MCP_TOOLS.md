@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **73** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **76** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub` (offline `.skp` file mode via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -13,7 +13,7 @@ Most linear dimensions are in **millimeters** (exception: `create_dimension` use
 
 ---
 
-## System & Scene Queries (9)
+## System & Scene Queries (10)
 
 ### `ping()`
 Test connectivity to the SketchUp bridge. Calls `ping`.
@@ -48,6 +48,16 @@ Export all tracked model entities as JSON. Calls `query.export_json`.
 
 ### `verify_model(expected_ids)`
 Verify that all `expected_ids` (`list[str]`) exist in the model; reports `found`, `missing`, `orphans`, and `status`. Calls `query.verify`.
+
+### `verify_saved(expected, tolerance_mm=1.0)`
+Save a temporary `.skp` copy of the open SketchUp model through the live bridge (`lifecycle.save_copy`, backed by `model.save_copy` so the open document's path, title, and modified state remain untouched), parse the saved bytes offline via OpenSKP, and compare against what you expect to have built. Cleans up the temporary copy automatically. If an older Ruby plugin is installed without `lifecycle.save_copy`, returns a clear error instructing the user to update the plugin (never falls back to `lifecycle.save_as`).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `expected` | dict | *(required)* | Expected model properties: `definitions` (or `instance_counts_by_definition`: `{name: count}` or `[name, ...]`), `materials` (`[name, ...]` or `{name: [r,g,b] \| {"rgb": ..., "opacity": ...}}`), `tags` (`[name, ...]` or `{name: hidden_bool \| {"hidden": ..., "rgb": ...}}`), `bounds_mm` (`min`/`max`/`size` subset), `counts`, `face_area_by_material_m2`, `face_area_by_tag_m2`, `solid_count`, `total_solid_volume_m3`, plus optional `strict_definitions`, `strict_materials`, `strict_tags`, and tolerance overrides |
+| `tolerance_mm` | float | `1.0` | Maximum allowed per-axis error in mm for `bounds_mm` checks |
+
+Returns `status` (`"verified"` or `"mismatch"`), `passed`, `checks_run`, `checks_passed`, `checks_failed`, `checks`, `mismatches`, `warnings`, `actual_summary`, and `temp_copy_cleaned`.
 
 ---
 
@@ -271,9 +281,9 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (6)
+## File mode (no SketchUp needed) (8)
 
-These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all six tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, or damaged/truncated `.skp` files.
+These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eight tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, or damaged/truncated `.skp` files.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -326,3 +336,24 @@ Export a `.skp` file through OpenSKP's exporters without SketchUp. By default wr
 
 ### `file_provenance(path)`
 Return OpenSKP's provenance report (`openskp.provenance_report(path).to_dict()`): file format, SketchUp save version, file GUID, stored provenance items with source record paths (timestamps, save clients, embedded file paths, geolocation, plugin dictionaries), and path-derived summary.
+
+### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5)`
+Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, `definitions` (`added`, `removed`, `changed`, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path_a` | str | *(required)* | Baseline ("before") `.skp` file path |
+| `path_b` | str | *(required)* | Updated ("after") `.skp` file path |
+| `tolerance_mm` | float | `0.01` | Linear tolerance in mm for bounds and local edge-length comparisons |
+| `area_tolerance_m2` | float | `1e-5` | Area tolerance in m² for face-area comparisons |
+
+### `file_scrub(path, out_path="", dry_run=False, remove=None, keep=None)`
+Scrub provenance metadata from a `.skp` file into a **new** output file via `openskp.scrub()`. Strictly refuses to overwrite the input file (`out_path` must differ from `path`, enforced even when `dry_run=True`).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Source `.skp` file path |
+| `out_path` | str | `""` | Destination `.skp` file path (required when `dry_run=False`; must differ from `path`) |
+| `dry_run` | bool | `False` | If `True`, report what would be removed without writing any file |
+| `remove` | list[str] \| str \| None | `None` | Categories to remove instead of defaults (`contributor`, `paths`, `definition-load-times`); optional categories: `location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`, or `"all"` |
+| `keep` | list[str] \| str \| None | `None` | Categories to keep even when selected for removal |

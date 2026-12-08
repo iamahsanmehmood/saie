@@ -25,6 +25,7 @@ import base64
 import json
 import os
 import sys
+import tempfile
 from typing import Any
 
 try:
@@ -676,6 +677,106 @@ def verify_model(expected_ids: list[str]) -> str:
     """
     result = _call("query.verify", {"expected_ids": expected_ids})
     return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+def verify_saved(
+    expected: dict[str, Any],
+    tolerance_mm: float = 1.0,
+) -> str:
+    """Save a temporary .skp copy of the open SketchUp model and verify it with OpenSKP.
+
+    Uses the live bridge (`lifecycle.save_copy`, backed by `model.save_copy`) to
+    write a temporary `.skp` copy without altering the open document's path,
+    title, or modified state, parses the saved bytes offline with OpenSKP, and
+    compares against what you expect to have built: placed instance counts per
+    definition, materials, tags, and world bounds within tolerance (plus
+    optional counts, face areas, and solid counts/volumes). Deletes the
+    temporary copy automatically.
+
+    Requires a SketchUp Ruby plugin version that exposes `lifecycle.save_copy`;
+    never falls back to `lifecycle.save_as`.
+
+    Args:
+        expected: Dict of expected model properties. Supported keys:
+            - "definitions" (or "instance_counts_by_definition"):
+              {definition_name: expected_placed_count} or [definition_name, ...]
+            - "materials": [name, ...] or {name: [r, g, b] | {"rgb": ..., "opacity": ...}}
+            - "tags": [name, ...] or {name: hidden_bool | {"hidden": ..., "rgb": ...}}
+            - "bounds_mm": {"min": [x,y,z], "max": [x,y,z], "size": [x,y,z]} (any subset)
+            - "counts": {"faces": N, "edges": N, "instances": N, "solids": N, ...}
+            - "face_area_by_material_m2" / "face_area_by_tag_m2": {name: area_m2}
+            - "solid_count": int, "total_solid_volume_m3": float
+            - "strict_definitions" / "strict_materials" / "strict_tags": bool
+            - "tolerance_mm" / "area_tolerance_m2" / "volume_tolerance_m3": float
+        tolerance_mm: Max allowed per-axis error in mm for bounds_mm checks (default 1.0).
+    """
+    from su_mcp_bridge.core.file_mode import compare_saved_file
+
+    if not isinstance(expected, dict) or not expected:
+        return json.dumps(
+            {
+                "error": (
+                    "expected must be a non-empty JSON object specifying at least one "
+                    "check (e.g. definitions, materials, tags, bounds_mm, counts)."
+                )
+            },
+            indent=2,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="saie_verify_") as tmp_dir:
+        temp_skp = os.path.join(tmp_dir, "verify_copy.skp")
+        save_res = _call("lifecycle.save_copy", {"path": temp_skp})
+        if isinstance(save_res, dict) and save_res.get("error"):
+            err_msg = str(save_res.get("error", ""))
+            err_code = save_res.get("code")
+            if (
+                err_code == -32601
+                or "method not found" in err_msg.lower()
+                or "unknown method" in err_msg.lower()
+            ):
+                return json.dumps(
+                    {
+                        "error": (
+                            "The installed SketchUp Ruby plugin does not support "
+                            "'lifecycle.save_copy'. Update the SAIE Ruby plugin (for example "
+                            "with scripts/install_plugin.ps1 or scripts/install_plugin.sh) and "
+                            "restart SketchUp. verify_saved does not fall back to "
+                            "lifecycle.save_as so your open document path is never altered."
+                        ),
+                        "code": err_code if err_code is not None else -32601,
+                        "bridge_error": err_msg,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            return json.dumps(save_res, indent=2, ensure_ascii=False)
+        if not isinstance(save_res, dict) or save_res.get("status") != "saved":
+            return json.dumps(
+                {
+                    "error": "Failed to save temporary .skp copy through the SketchUp bridge.",
+                    "save_result": save_res,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+
+        saved_path = str(save_res.get("path") or temp_skp)
+        if not os.path.isfile(saved_path):
+            return json.dumps(
+                {
+                    "error": f"Bridge reported save succeeded, but file was not found at {saved_path}",
+                    "save_result": save_res,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+
+        result = compare_saved_file(saved_path, expected, tolerance_mm=tolerance_mm)
+
+    result["verified_via"] = "bridge_save_copy_and_openskp"
+    result["temp_copy_cleaned"] = True
+    return json.dumps(result, indent=2, ensure_ascii=False)
 
 
 # ===========================================================================
@@ -1690,6 +1791,74 @@ def file_provenance(path: str) -> str:
     from su_mcp_bridge.core.file_mode import file_provenance as _file_provenance
 
     return json.dumps(_file_provenance(path), indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_compare(
+    path_a: str,
+    path_b: str,
+    tolerance_mm: float = 0.01,
+    area_tolerance_m2: float = 1e-5,
+) -> str:
+    """Compare two .skp files on disk by names and content (never internal IDs).
+
+    Works offline without SketchUp. Reports definitions added/removed/changed,
+    placed instance count deltas per definition, materials added/removed/changed
+    (color RGB, opacity, texture), tags added/removed/changed, total face area
+    deltas per material and per tag, and world bounding box changes.
+
+    Args:
+        path_a: Path to the baseline ("before") .skp file.
+        path_b: Path to the updated ("after") .skp file.
+        tolerance_mm: Linear tolerance in mm for bounds and edge comparisons (default 0.01).
+        area_tolerance_m2: Area tolerance in m2 for face area comparisons (default 1e-5).
+    """
+    from su_mcp_bridge.core.file_mode import file_compare as _file_compare
+
+    result = _file_compare(
+        path_a,
+        path_b,
+        tolerance_mm=tolerance_mm,
+        area_tolerance_m2=area_tolerance_m2,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_scrub(
+    path: str,
+    out_path: str = "",
+    dry_run: bool = False,
+    remove: list[str] | str | None = None,
+    keep: list[str] | str | None = None,
+) -> str:
+    """Scrub provenance metadata from a .skp file into a new output file without SketchUp.
+
+    Wraps OpenSKP's ``scrub()`` API and strictly refuses to overwrite the input
+    file (out_path must differ from path). Set ``dry_run=True`` to preview what
+    would be removed without writing any file.
+
+    Default scrubbed categories: ``contributor``, ``paths``, ``definition-load-times``.
+    Optional categories (pass via ``remove`` or ``remove="all"``): ``location``,
+    ``history``, ``guids``, ``plugin-dictionaries``, ``warehouse``.
+
+    Args:
+        path: Path to the source .skp file.
+        out_path: Destination .skp file path (required when dry_run=False; must differ from path).
+        dry_run: If True, inspect and report scrub actions without writing out_path.
+        remove: Optional list of categories (or "all") to remove instead of defaults.
+        keep: Optional list of categories to keep even when selected for removal.
+    """
+    from su_mcp_bridge.core.file_mode import file_scrub as _file_scrub
+
+    result = _file_scrub(
+        path,
+        out_path=out_path,
+        dry_run=dry_run,
+        remove=remove,
+        keep=keep,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
 
 
 # ===========================================================================

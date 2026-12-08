@@ -25,8 +25,8 @@ Companion reference sheets are also exposed directly as MCP resources:
 
 1. **Read the matching skill first.** If a task involves drawings *and* modelling a building in SketchUp, read `reading-drawings`, `construction-basics`, and `sketchup-modelling` before starting.
 2. **Choose offline file mode vs live mode intentionally:**
-   - Use **`file_*`** (`file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`) when SketchUp is not running, when examining another `.skp` file on disk, or when you need whole-model counts/takeoffs/exports across every entity (including geometry without SAIE `ai_id` tags).
-   - Use **live bridge tools** (`create_wall`, `cut_opening`, `create_slab`, `create_roof`, `view_snapshot`, `deep_scan`, etc.) when editing or viewing the active SketchUp 2025 session.
+   - Use **`file_*`** (`file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`) when SketchUp is not running, when examining or comparing `.skp` files on disk, when scrubbing provenance metadata into a clean copy, or when you need whole-model counts/takeoffs/exports across every entity (including geometry without SAIE `ai_id` tags).
+   - Use **live bridge tools** (`create_wall`, `cut_opening`, `create_slab`, `create_roof`, `view_snapshot`, `deep_scan`, `verify_saved`, etc.) when editing, viewing, or verifying the active SketchUp 2025 session.
 3. **Never invent measurements or hide contradictions.** Quote printed dimensions or verified-scale measurements; report missing information as *Not Known* with the reason; flag conflicts between sheets or between model and drawing instead of silently guessing.
-4. **Verify after every live build step.** Run `verify_model` / `deep_scan` and take a visual check (`view_snapshot` or `capture_view`) rather than assuming geometry succeeded.
+4. **Verify after every live build step.** Run `verify_model` / `deep_scan` (and `verify_saved` at major milestones to cross-check the saved `.skp` bytes via OpenSKP) and take a visual check (`view_snapshot` or `capture_view`) rather than assuming geometry succeeded.
 5. **Respect safety defaults.** Raw Ruby execution (`execute_ruby`) is disabled by default; do not ask to enable it unless declarative tools genuinely cannot perform the task.

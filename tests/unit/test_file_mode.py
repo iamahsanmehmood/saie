@@ -1,7 +1,10 @@
-"""tests/unit/test_file_mode.py — Offline OpenSKP file mode tests.
+"""tests/unit/test_file_mode.py — Offline OpenSKP file mode & saved-model verification tests.
 
-Covers all six read-only `file_*` tools, the `saie file` CLI subcommands,
-error handling (missing, non-.skp, directory, empty, and truncated files),
+Covers all eight `file_*` tools (`file_info`, `file_tree`, `file_inspect`,
+`file_quantities`, `file_export`, `file_provenance`, `file_compare`,
+`file_scrub`), the offline comparison engine (`compare_saved_file`) and mocked
+live-bridge `verify_saved` MCP tool, the `saie file` CLI subcommands, error
+handling (missing, non-.skp, directory, empty, and truncated files),
 project-folder export routing across all seven formats, and full MCP stdio
 server execution with nothing listening on the SketchUp WebSocket port.
 
@@ -12,6 +15,7 @@ All `.skp` models are constructed programmatically inside the tests using
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -32,11 +36,14 @@ from su_mcp_bridge.core.file_mode import (
     INCHES3_TO_M3,
     INCHES_TO_M,
     INCHES_TO_MM,
+    compare_saved_file,
+    file_compare,
     file_export,
     file_info,
     file_inspect,
     file_provenance,
     file_quantities,
+    file_scrub,
     file_tree,
 )
 from su_mcp_bridge.mcp_server import server as mcp_server_mod
@@ -630,7 +637,11 @@ def test_file_provenance_vff_and_classic(vff_building: pathlib.Path, classic_she
 # ---------------------------------------------------------------------------
 
 
-def _call_each_tool(path: str, tmp_dir: pathlib.Path) -> dict[str, dict[str, Any]]:
+def _call_each_tool(
+    path: str,
+    tmp_dir: pathlib.Path,
+    valid_other: pathlib.Path,
+) -> dict[str, dict[str, Any]]:
     return {
         "file_info": file_info(path),
         "file_tree": file_tree(path),
@@ -638,6 +649,10 @@ def _call_each_tool(path: str, tmp_dir: pathlib.Path) -> dict[str, dict[str, Any
         "file_quantities": file_quantities(path),
         "file_export": file_export(path, format="obj", output_dir=str(tmp_dir / "out")),
         "file_provenance": file_provenance(path),
+        "file_compare_a": file_compare(path, str(valid_other)),
+        "file_compare_b": file_compare(str(valid_other), path),
+        "file_scrub": file_scrub(path, str(tmp_dir / "scrubbed_err.skp"), dry_run=True),
+        "compare_saved_file": compare_saved_file(path, {"tags": ["Layer0"]}),
     }
 
 
@@ -673,7 +688,7 @@ def test_all_tools_error_on_missing_non_skp_and_damaged_files(
     ]
 
     for label, target_path, expected_substr in cases:
-        results = _call_each_tool(target_path, tmp_path)
+        results = _call_each_tool(target_path, tmp_path, valid_other=vff_building)
         for tool_name, res in results.items():
             assert isinstance(res, dict), f"{tool_name} ({label}) did not return dict"
             assert "error" in res and res["error"], (
@@ -682,6 +697,10 @@ def test_all_tools_error_on_missing_non_skp_and_damaged_files(
             assert expected_substr in res["error"].lower(), (
                 f"{tool_name} ({label}) unexpected error message: {res['error']!r}"
             )
+            if tool_name == "file_compare_a":
+                assert res.get("which") == "path_a"
+            elif tool_name == "file_compare_b":
+                assert res.get("which") == "path_b"
 
 
 # ---------------------------------------------------------------------------
@@ -691,10 +710,12 @@ def test_all_tools_error_on_missing_non_skp_and_damaged_files(
 
 def test_mcp_tools_direct_never_touch_bridge(
     vff_building: pathlib.Path,
+    geo_l_block: pathlib.Path,
+    tmp_path: pathlib.Path,
     isolated_project: project_mod.ProjectContext,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Calling all 6 file_* MCP tools directly must never instantiate SketchUpWSClient."""
+    """Calling all 8 file_* MCP tools directly must never instantiate SketchUpWSClient."""
     monkeypatch.setattr(mcp_server_mod, "_client", None)
 
     def _forbid_bridge(*args: Any, **kwargs: Any) -> Any:
@@ -709,11 +730,23 @@ def test_mcp_tools_direct_never_touch_bridge(
     assert "error" not in json.loads(mcp_server_mod.file_quantities(str(vff_building)))
     assert "error" not in json.loads(mcp_server_mod.file_export(str(vff_building), format="obj"))
     assert "error" not in json.loads(mcp_server_mod.file_provenance(str(vff_building)))
+    cmp_res = json.loads(mcp_server_mod.file_compare(str(vff_building), str(vff_building)))
+    assert "error" not in cmp_res and cmp_res["identical"] is True
+    scrub_res = json.loads(
+        mcp_server_mod.file_scrub(
+            str(geo_l_block),
+            out_path=str(tmp_path / "direct_scrubbed.skp"),
+            dry_run=True,
+            remove="all",
+        )
+    )
+    assert "error" not in scrub_res and scrub_res["status"] == "dry_run"
     assert mcp_server_mod._client is None
 
 
 def test_mcp_server_stdio_works_without_websocket_listener(
     vff_building: pathlib.Path,
+    geo_l_block: pathlib.Path,
     tmp_path: pathlib.Path,
 ):
     """Spawn the real MCP server over stdio with nothing listening on SKETCHUP_PORT."""
@@ -725,6 +758,7 @@ def test_mcp_server_stdio_works_without_websocket_listener(
     env["SKETCHUP_HOST"] = "127.0.0.1"
     env["SKETCHUP_PORT"] = str(dead_port)
     export_dir = tmp_path / "mcp_exports"
+    scrub_out = tmp_path / "mcp_scrubbed.skp"
 
     async def _run() -> None:
         params = StdioServerParameters(
@@ -746,6 +780,9 @@ def test_mcp_server_stdio_works_without_websocket_listener(
                 "file_quantities",
                 "file_export",
                 "file_provenance",
+                "file_compare",
+                "file_scrub",
+                "verify_saved",
             ):
                 assert expected in names
 
@@ -787,6 +824,28 @@ def test_mcp_server_stdio_works_without_websocket_listener(
 
             prov = _payload(await session.call_tool("file_provenance", {"path": str(vff_building)}))
             assert prov["format"] == "vff"
+
+            cmp_res = _payload(
+                await session.call_tool(
+                    "file_compare",
+                    {"path_a": str(vff_building), "path_b": str(vff_building)},
+                )
+            )
+            assert cmp_res["identical"] is True
+
+            scrub_res = _payload(
+                await session.call_tool(
+                    "file_scrub",
+                    {
+                        "path": str(geo_l_block),
+                        "out_path": str(scrub_out),
+                        "dry_run": False,
+                        "remove": "all",
+                    },
+                )
+            )
+            assert scrub_res["status"] == "scrubbed"
+            assert scrub_out.exists()
 
     asyncio.run(_run())
 
@@ -859,7 +918,530 @@ def test_cli_file_subcommands(vff_building: pathlib.Path, tmp_path: pathlib.Path
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["format"] == "vff"
 
+    # compare (--json and human-readable)
+    r = _run_cli("file", "compare", str(vff_building), str(vff_building), "--json", dead_port=port)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["identical"] is True
+    r_cmp_hr = _run_cli("file", "compare", str(vff_building), str(vff_building), dead_port=port)
+    assert r_cmp_hr.returncode == 0 and "Identical:  Yes" in r_cmp_hr.stdout
+
+    # scrub (--dry-run and real scrub + overwrite guard exit code)
+    scrub_out = tmp_path / "cli_scrubbed.skp"
+    r_dry = _run_cli(
+        "file",
+        "scrub",
+        str(vff_building),
+        "--dry-run",
+        "--remove",
+        "all",
+        "--json",
+        dead_port=port,
+    )
+    assert r_dry.returncode == 0, r_dry.stderr
+    assert json.loads(r_dry.stdout)["status"] == "dry_run"
+
+    r_scrub = _run_cli(
+        "file",
+        "scrub",
+        str(vff_building),
+        str(scrub_out),
+        "--remove",
+        "all",
+        "--json",
+        dead_port=port,
+    )
+    assert r_scrub.returncode == 0, r_scrub.stderr
+    assert json.loads(r_scrub.stdout)["status"] == "scrubbed"
+    assert scrub_out.exists()
+
+    r_scrub_hr = _run_cli(
+        "file",
+        "scrub",
+        str(vff_building),
+        str(tmp_path / "cli_scrubbed_hr.skp"),
+        "--dry-run",
+        dead_port=port,
+    )
+    assert r_scrub_hr.returncode == 0 and "Status:     dry_run" in r_scrub_hr.stdout
+
+    # Overwrite refusal returns non-zero
+    r_ow = _run_cli("file", "scrub", str(vff_building), str(vff_building), dead_port=port)
+    assert r_ow.returncode != 0
+    assert "overwrite" in r_ow.stderr.lower()
+
     # Error exit code on missing file
     r_err = _run_cli("file", "info", str(tmp_path / "missing.skp"), dead_port=port)
     assert r_err.returncode != 0
     assert "ERROR:" in r_err.stderr
+
+
+# ---------------------------------------------------------------------------
+# 10. file_compare (content/name matching, cross-format equality, full diffs)
+# ---------------------------------------------------------------------------
+
+
+def test_file_compare_matches_by_name_and_content_not_internal_ids(tmp_path: pathlib.Path):
+    """Two separately built models with different creation order (different IDs/GUIDs) compare identical."""
+    path_a = tmp_path / "model_a.skp"
+    path_b = tmp_path / "model_b.skp"
+
+    # Model A: create Brick then Timber; Post then Panel
+    ba = openskp.create_vff()
+    ma_brick = ba.add_material("Brick", (180, 75, 60))
+    ma_timber = ba.add_material("Timber", (160, 115, 70))
+    la_walls = ba.add_layer("Walls", color=(200, 100, 80))
+    la_posts = ba.add_layer("Posts", color=(90, 140, 200))
+    with ba.add_component_definition("Post") as da_post:
+        _add_box(da_post, 0, 0, 0, 4, 4, 96)
+    with ba.add_component_definition("Panel") as da_panel:
+        _add_box(da_panel, 0, 0, 0, 48, 6, 96)
+    ba.add_instance(da_post, name="P1", translation=(0, 0, 0), material=ma_timber, layer=la_posts)
+    ba.add_instance(da_post, name="P2", translation=(48, 0, 0), material=ma_timber, layer=la_posts)
+    ba.add_instance(da_panel, name="W1", translation=(4, 0, 0), material=ma_brick, layer=la_walls)
+    ba.save(str(path_a))
+
+    # Model B: create Timber then Brick; Panel then Post (different internal IDs & GUIDs!)
+    bb = openskp.create_vff()
+    mb_timber = bb.add_material("Timber", (160, 115, 70))
+    mb_brick = bb.add_material("Brick", (180, 75, 60))
+    lb_posts = bb.add_layer("Posts", color=(90, 140, 200))
+    lb_walls = bb.add_layer("Walls", color=(200, 100, 80))
+    with bb.add_component_definition("Panel") as db_panel:
+        _add_box(db_panel, 0, 0, 0, 48, 6, 96)
+    with bb.add_component_definition("Post") as db_post:
+        _add_box(db_post, 0, 0, 0, 4, 4, 96)
+    bb.add_instance(db_panel, name="W1", translation=(4, 0, 0), material=mb_brick, layer=lb_walls)
+    bb.add_instance(db_post, name="P2", translation=(48, 0, 0), material=mb_timber, layer=lb_posts)
+    bb.add_instance(db_post, name="P1", translation=(0, 0, 0), material=mb_timber, layer=lb_posts)
+    bb.save(str(path_b))
+
+    cmp_res = file_compare(str(path_a), str(path_b))
+    assert "error" not in cmp_res
+    assert cmp_res["identical"] is True
+    assert cmp_res["summary"]["identical"] is True
+    assert cmp_res["definitions"]["added"] == []
+    assert cmp_res["definitions"]["removed"] == []
+    assert cmp_res["definitions"]["changed"] == []
+    assert cmp_res["instance_counts_by_definition"]["changed"] == {}
+    assert cmp_res["materials"]["changed"] == []
+    assert cmp_res["tags"]["changed"] == []
+    assert cmp_res["bounds_mm"]["changed"] is False
+
+
+def test_file_compare_classic_vs_vff_identical_geometry(tmp_path: pathlib.Path):
+    """Identical content saved as classic v17 and VFF 2025 compares identical."""
+    p_classic = tmp_path / "same_v17.skp"
+    p_vff = tmp_path / "same_vff.skp"
+
+    for builder, dest in ((openskp.create(), p_classic), (openskp.create_vff(), p_vff)):
+        mat = builder.add_material("Paint", (210, 200, 190))
+        lay = builder.add_layer("Body", color=(100, 150, 200))
+        with builder.add_component_definition("UnitBox") as d_box:
+            _add_box(d_box, 0, 0, 0, 20, 10, 30)
+        builder.add_instance(d_box, name="Box_1", translation=(0, 0, 0), material=mat, layer=lay)
+        builder.save(str(dest))
+
+    cmp_res = file_compare(str(p_classic), str(p_vff))
+    assert "error" not in cmp_res
+    assert cmp_res["identical"] is True
+
+
+def test_file_compare_detects_all_diff_categories(tmp_path: pathlib.Path):
+    """Detect added/removed/changed definitions, instance counts, materials, tags, areas, and bounds."""
+    rev_a = tmp_path / "rev_a.skp"
+    rev_b = tmp_path / "rev_b.skp"
+
+    # Revision A
+    ba = openskp.create_vff()
+    ma_brick = ba.add_material("Brick", (180, 75, 60))
+    ma_glass = ba.add_material("Glass", (120, 180, 220), opacity=0.5)
+    ma_old = ba.add_material("OldTrim", (90, 90, 90))
+    la_walls = ba.add_layer("Walls", color=(180, 75, 60), hidden=False)
+    la_posts = ba.add_layer("Posts", color=(120, 120, 120), hidden=False)
+    la_old = ba.add_layer("TempTag", hidden=False)
+
+    with ba.add_component_definition("Post") as da_post:
+        _add_box(da_post, 0, 0, 0, 4, 4, 80)  # area = 2*(16 + 320 + 320) = 1312 in2
+    with ba.add_component_definition("OldBrace") as da_brace:
+        _add_box(da_brace, 0, 0, 0, 2, 2, 20)  # area = 2*(4 + 40 + 40) = 168 in2
+
+    ba.add_instance(
+        da_post, name="Post_1", translation=(0, 0, 0), material=ma_brick, layer=la_posts
+    )
+    ba.add_instance(
+        da_post, name="Post_2", translation=(40, 0, 0), material=ma_brick, layer=la_posts
+    )
+    ba.add_instance(da_brace, name="Brace_1", translation=(10, 0, 0), material=ma_old, layer=la_old)
+    ba.add_face([(0, 20, 0), (40, 20, 0), (40, 40, 0), (0, 40, 0)], material=ma_glass)
+    ba.save(str(rev_a))
+
+    # Revision B:
+    # - Post definition made taller (80 -> 100 in) AND 3rd instance added (count 2 -> 3)
+    # - OldBrace removed, Beam definition added (1 instance)
+    # - Brick RGB changed, Glass opacity changed, OldTrim removed, Steel added
+    # - TempTag removed, Roof added, Walls hidden toggled True
+    # - Bounds grow in X (to 120 in) and Z (to 100 in)
+    bb = openskp.create_vff()
+    mb_brick = bb.add_material("Brick", (200, 60, 50))
+    mb_glass = bb.add_material("Glass", (120, 180, 220), opacity=0.25)
+    mb_steel = bb.add_material("Steel", (80, 95, 110))
+    lb_walls = bb.add_layer("Walls", color=(180, 75, 60), hidden=True)
+    lb_posts = bb.add_layer("Posts", color=(120, 120, 120), hidden=False)
+    lb_roof = bb.add_layer("Roof", color=(50, 90, 140), hidden=False)
+
+    with bb.add_component_definition("Post") as db_post:
+        _add_box(db_post, 0, 0, 0, 4, 4, 100)  # area = 2*(16 + 400 + 400) = 1632 in2
+    with bb.add_component_definition("Beam") as db_beam:
+        _add_box(db_beam, 0, 0, 0, 80, 4, 8)  # area = 2*(320 + 640 + 32) = 1984 in2
+
+    bb.add_instance(
+        db_post, name="Post_1", translation=(0, 0, 0), material=mb_brick, layer=lb_posts
+    )
+    bb.add_instance(
+        db_post, name="Post_2", translation=(40, 0, 0), material=mb_brick, layer=lb_posts
+    )
+    bb.add_instance(
+        db_post, name="Post_3", translation=(116, 0, 0), material=mb_brick, layer=lb_posts
+    )
+    bb.add_instance(
+        db_beam, name="Beam_1", translation=(0, 0, 92), material=mb_steel, layer=lb_roof
+    )
+    bb.add_face([(0, 20, 0), (40, 20, 0), (40, 40, 0), (0, 40, 0)], material=mb_glass)
+    # Keep Walls layer referenced by a group? Even without faces it's in model.layers.
+    _ = lb_walls
+    bb.save(str(rev_b))
+
+    diff = file_compare(str(rev_a), str(rev_b))
+    assert "error" not in diff
+    assert diff["identical"] is False
+
+    # Definitions
+    assert diff["definitions"]["added"] == ["Beam"]
+    assert diff["definitions"]["removed"] == ["OldBrace"]
+    changed_def_names = {c["name"]: c for c in diff["definitions"]["changed"]}
+    assert "Post" in changed_def_names
+    assert "local_face_area_m2" in changed_def_names["Post"]["changed_fields"]
+    assert "local_bounds_mm" in changed_def_names["Post"]["changed_fields"]
+
+    # Instance counts per definition
+    ic = diff["instance_counts_by_definition"]
+    assert ic["added"] == {"Beam": {"count": 1, "kind": "component"}}
+    assert ic["removed"] == {"OldBrace": {"count": 1, "kind": "component"}}
+    assert ic["changed"]["Post"]["before"] == 2
+    assert ic["changed"]["Post"]["after"] == 3
+    assert ic["changed"]["Post"]["delta"] == 1
+    assert ic["total_before"] == 3
+    assert ic["total_after"] == 4
+
+    # Materials
+    assert diff["materials"]["added"] == ["Steel"]
+    assert diff["materials"]["removed"] == ["OldTrim"]
+    mat_changes = {c["name"]: c for c in diff["materials"]["changed"]}
+    assert mat_changes["Brick"]["changed_fields"] == ["rgb"]
+    assert mat_changes["Brick"]["before"]["rgb"] == [180, 75, 60]
+    assert mat_changes["Brick"]["after"]["rgb"] == [200, 60, 50]
+    assert mat_changes["Glass"]["changed_fields"] == ["opacity"]
+    assert math.isclose(mat_changes["Glass"]["before"]["opacity"], 0.5, abs_tol=1e-3)
+    assert math.isclose(mat_changes["Glass"]["after"]["opacity"], 0.25, abs_tol=1e-3)
+
+    # Tags
+    assert diff["tags"]["added"] == ["Roof"]
+    assert diff["tags"]["removed"] == ["TempTag"]
+    tag_changes = {c["name"]: c for c in diff["tags"]["changed"]}
+    assert tag_changes["Walls"]["changed_fields"] == ["hidden"]
+    assert tag_changes["Walls"]["before"]["hidden"] is False
+    assert tag_changes["Walls"]["after"]["hidden"] is True
+
+    # Face area by material
+    fam = diff["face_area_by_material"]
+    assert "Steel" in fam["added"]
+    assert math.isclose(fam["added"]["Steel"]["area_m2"], 1984.0 * INCHES2_TO_M2, rel_tol=1e-4)
+    assert "OldTrim" in fam["removed"]
+    assert math.isclose(fam["removed"]["OldTrim"]["area_m2"], 168.0 * INCHES2_TO_M2, rel_tol=1e-4)
+    assert "Brick" in fam["changed"]
+    # Brick: before = 2 * 1312 = 2624 in2, after = 3 * 1632 = 4896 in2
+    assert math.isclose(fam["changed"]["Brick"]["before_m2"], 2624.0 * INCHES2_TO_M2, rel_tol=1e-4)
+    assert math.isclose(fam["changed"]["Brick"]["after_m2"], 4896.0 * INCHES2_TO_M2, rel_tol=1e-4)
+    assert "Glass" not in fam["changed"]  # glass face area stayed 800 in2
+
+    # Face area by tag
+    fat = diff["face_area_by_tag"]
+    assert "Roof" in fat["added"]
+    assert "TempTag" in fat["removed"]
+    assert "Posts" in fat["changed"]
+
+    # Bounds
+    assert diff["bounds_mm"]["changed"] is True
+    # X max grew from 44 in to 120 in (+76 in); Z max grew from 80 in to 100 in (+20 in)
+    assert math.isclose(diff["bounds_mm"]["delta_max_mm"][0], 76.0 * INCHES_TO_MM, abs_tol=0.05)
+    assert math.isclose(diff["bounds_mm"]["delta_max_mm"][2], 20.0 * INCHES_TO_MM, abs_tol=0.05)
+
+    # Validation errors on negative tolerances
+    assert "error" in file_compare(str(rev_a), str(rev_b), tolerance_mm=-1.0)
+    assert "error" in file_compare(str(rev_a), str(rev_b), area_tolerance_m2=-0.1)
+
+
+# ---------------------------------------------------------------------------
+# 11. file_scrub (dry_run, real scrub, never overwrites input, provenance check)
+# ---------------------------------------------------------------------------
+
+
+def test_file_scrub_dry_run_real_scrub_and_overwrite_guard(
+    geo_l_block: pathlib.Path,
+    classic_shed: pathlib.Path,
+    tmp_path: pathlib.Path,
+):
+    original_sha = hashlib.sha256(geo_l_block.read_bytes()).hexdigest()
+
+    # 1. Refuses to overwrite input — BOTH on dry_run=False and dry_run=True
+    err_same = file_scrub(str(geo_l_block), out_path=str(geo_l_block), dry_run=False)
+    assert "error" in err_same and "overwrite" in err_same["error"].lower()
+
+    err_same_dry = file_scrub(str(geo_l_block), out_path=str(geo_l_block), dry_run=True)
+    assert "error" in err_same_dry and "overwrite" in err_same_dry["error"].lower()
+
+    # Missing out_path when dry_run=False is rejected
+    err_no_out = file_scrub(str(geo_l_block), out_path="", dry_run=False)
+    assert "error" in err_no_out and "out_path" in err_no_out["error"]
+
+    # Invalid category returns clear error with valid_categories
+    err_cat = file_scrub(str(geo_l_block), dry_run=True, remove=["not_a_real_category"])
+    assert "error" in err_cat and "valid_categories" in err_cat
+
+    # 2. dry_run=True writes NOTHING on disk and previews removable items
+    dry_dst = tmp_path / "preview_should_not_exist.skp"
+    dry_res = file_scrub(str(geo_l_block), out_path=str(dry_dst), dry_run=True, remove="all")
+    assert "error" not in dry_res
+    assert dry_res["status"] == "dry_run"
+    assert dry_res["dry_run"] is True
+    assert dry_res["output_written"] is False
+    assert dry_res["output_path"] is None
+    assert not dry_dst.exists()
+    assert dry_res["removed_count"] >= 2
+    removed_kinds = {item["kind"] for item in dry_res["removed"]}
+    assert "geolocation" in removed_kinds
+
+    # dry_run=True with empty out_path also succeeds without creating any file
+    dry_default = file_scrub(str(geo_l_block), dry_run=True, remove="all")
+    assert "error" not in dry_default and dry_default["status"] == "dry_run"
+    assert not geo_l_block.with_name(f"{geo_l_block.stem}_scrubbed.skp").exists()
+
+    # 3. dry_run=False writes scrubbed copy, preserves input byte-for-byte, removes GeoReference
+    clean_dst = tmp_path / "nested_out" / "l_block_clean.skp"
+    scrub_res = file_scrub(str(geo_l_block), out_path=str(clean_dst), dry_run=False, remove="all")
+    assert "error" not in scrub_res
+    assert scrub_res["status"] == "scrubbed"
+    assert scrub_res["output_written"] is True
+    assert clean_dst.exists()
+    assert scrub_res["output_size_bytes"] == clean_dst.stat().st_size
+
+    # Input file is completely untouched
+    assert hashlib.sha256(geo_l_block.read_bytes()).hexdigest() == original_sha
+
+    # Provenance confirms geolocation is gone while geometry compares identical!
+    prov_before = file_provenance(str(geo_l_block))
+    prov_after = file_provenance(str(clean_dst))
+    assert any(item["kind"] == "geolocation" for item in prov_before["items"])
+    assert not any(item["kind"] == "geolocation" for item in prov_after["items"])
+    assert file_compare(str(geo_l_block), str(clean_dst))["identical"] is True
+
+    # 4. Classic v17 scrub works cleanly too
+    classic_out = tmp_path / "shed_clean.skp"
+    r_classic = file_scrub(
+        str(classic_shed), out_path=str(classic_out), dry_run=False, remove="all"
+    )
+    assert "error" not in r_classic
+    assert r_classic["format"] == "classic"
+    assert classic_out.exists()
+
+
+# ---------------------------------------------------------------------------
+# 12. compare_saved_file & live-mode verify_saved (mocked bridge)
+# ---------------------------------------------------------------------------
+
+
+def test_compare_saved_file_pass_and_mismatches(vff_building: pathlib.Path):
+    # Passing check covering definitions, materials (dict w/ RGB), tags (dict w/ hidden),
+    # bounds within tolerance (intentionally perturbed by 0.5mm with 1.0mm tol),
+    # counts, face areas, and solid metrics.
+    pass_res = compare_saved_file(
+        str(vff_building),
+        expected={
+            "definitions": {
+                "ColumnPost": 3,
+                "WallAssembly": 1,
+                "BrickPanel": 1,
+                "TempMarker": 1,
+            },
+            "strict_definitions": True,
+            "materials": {
+                "Brick": [180, 75, 60],
+                "Timber": {"rgb": [160, 115, 70], "opacity": 1.0},
+                "Concrete": None,
+            },
+            "strict_materials": True,
+            "tags": {
+                "Walls": False,
+                "Posts": {"hidden": False},
+                "HiddenHelpers": True,
+            },
+            "strict_tags": True,
+            "bounds_mm": {
+                "min": [0.4, -0.3, 0.0],
+                "max": [5334.5, 2743.0, 2438.9],
+                "size": [5334.0, 2743.2, 2438.4],
+            },
+            "counts": {"faces": 26, "edges": 60, "instances": 6, "solids": 4},
+            "face_area_by_material_m2": {"Concrete": round(8700.0 * INCHES2_TO_M2, 6)},
+            "face_area_by_tag_m2": {"Posts": round(5104.0 * INCHES2_TO_M2, 6)},
+            "solid_count": 4,
+            "total_solid_volume_m3": round(51456.0 * INCHES3_TO_M3, 6),
+        },
+        tolerance_mm=1.0,
+    )
+    assert "error" not in pass_res
+    assert pass_res["status"] == "verified"
+    assert pass_res["passed"] is True
+    assert pass_res["checks_failed"] == 0
+    assert pass_res["checks_run"] == pass_res["checks_passed"]
+    assert pass_res["mismatches"] == []
+    assert pass_res["warnings"] == []
+
+    # Mismatch check: wrong definition count, extra strict def, missing material, wrong RGB,
+    # missing tag, bounds error > tolerance_mm, wrong solid count, and unknown key warning.
+    fail_res = compare_saved_file(
+        str(vff_building),
+        expected={
+            "definitions": {"ColumnPost": 5},
+            "strict_definitions": True,
+            "materials": {"Brick": [10, 20, 30], "GhostMaterial": [255, 255, 255]},
+            "tags": ["Walls", "MissingTag"],
+            "bounds_mm": {"max": [5340.0, 2743.2, 2438.4]},  # off by 6.0 mm > 1.0 mm
+            "solid_count": 9,
+            "bogus_key": 123,
+        },
+        tolerance_mm=1.0,
+    )
+    assert "error" not in fail_res
+    assert fail_res["status"] == "mismatch"
+    assert fail_res["passed"] is False
+    assert fail_res["checks_failed"] == len(fail_res["mismatches"])
+    mismatch_targets = {(m["category"], m["target"]) for m in fail_res["mismatches"]}
+    assert ("definitions", "ColumnPost") in mismatch_targets
+    assert ("definitions", "BrickPanel") in mismatch_targets  # strict_definitions caught extra
+    assert ("materials", "Brick") in mismatch_targets
+    assert ("materials", "GhostMaterial") in mismatch_targets
+    assert ("tags", "MissingTag") in mismatch_targets
+    assert ("bounds_mm", "max") in mismatch_targets
+    assert ("solids", "solid_count") in mismatch_targets
+    assert any("bogus_key" in w for w in fail_res["warnings"])
+
+    # Empty expected or non-dict expected returns clear error
+    assert "error" in compare_saved_file(str(vff_building), expected={})
+    assert "error" in compare_saved_file(str(vff_building), expected={"unknown_only": 1})
+
+
+def test_verify_saved_mcp_tool_with_mocked_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """verify_saved saves a temp copy via lifecycle.save_copy (never save_as), reads via OpenSKP, and cleans up."""
+    calls: list[tuple[str, dict[str, Any] | None]] = []
+    saved_temp_paths: list[pathlib.Path] = []
+
+    def _fake_call(method: str, params: dict[str, Any] | None = None, timeout: float | None = None):
+        calls.append((method, params))
+        assert method != "lifecycle.save_as", "verify_saved must NEVER call lifecycle.save_as!"
+        if method == "lifecycle.save_copy":
+            assert params and params.get("path")
+            dest = pathlib.Path(params["path"])
+            saved_temp_paths.append(dest)
+            _build_vff_building(dest)
+            return {"status": "saved", "path": str(dest)}
+        raise AssertionError(f"Unexpected bridge method called by verify_saved: {method!r}")
+
+    monkeypatch.setattr(mcp_server_mod, "_call", _fake_call)
+
+    # 1. Passing verification
+    res_ok = json.loads(
+        mcp_server_mod.verify_saved(
+            expected={
+                "definitions": {"ColumnPost": 3, "WallAssembly": 1},
+                "materials": ["Brick", "Timber", "Concrete"],
+                "tags": ["Walls", "Posts"],
+                "bounds_mm": {"size": [5334.0, 2743.2, 2438.4]},
+            },
+            tolerance_mm=0.5,
+        )
+    )
+    assert "error" not in res_ok
+    assert res_ok["status"] == "verified"
+    assert res_ok["passed"] is True
+    assert res_ok["verified_via"] == "bridge_save_copy_and_openskp"
+    assert res_ok["temp_copy_cleaned"] is True
+    assert "original_model_path" not in res_ok
+    called_methods = [m for m, _ in calls]
+    assert called_methods == ["lifecycle.save_copy"]
+    assert "lifecycle.save_as" not in called_methods
+    # Temp file and temp directory were cleaned up
+    assert len(saved_temp_paths) == 1
+    assert not saved_temp_paths[0].exists()
+    assert not saved_temp_paths[0].parent.exists()
+
+    # 2. Failing verification (wrong count)
+    calls.clear()
+    res_bad = json.loads(
+        mcp_server_mod.verify_saved(
+            expected={"definitions": {"ColumnPost": 10}},
+            tolerance_mm=1.0,
+        )
+    )
+    assert res_bad["status"] == "mismatch"
+    assert res_bad["passed"] is False
+    assert res_bad["mismatches"][0]["target"] == "ColumnPost"
+    assert [m for m, _ in calls] == ["lifecycle.save_copy"]
+
+    # 3. Empty expected fails BEFORE touching the bridge
+    calls.clear()
+    res_empty = json.loads(mcp_server_mod.verify_saved(expected={}))
+    assert "error" in res_empty
+    assert calls == []
+
+    # 4. Older Ruby plugin without lifecycle.save_copy returns clear update error & NEVER falls back to save_as
+    old_plugin_calls: list[str] = []
+
+    def _old_plugin_call(
+        method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ):
+        old_plugin_calls.append(method)
+        assert method != "lifecycle.save_as", "Must never fall back to lifecycle.save_as!"
+        return {"error": f"Method not found: {method}", "code": -32601}
+
+    monkeypatch.setattr(mcp_server_mod, "_call", _old_plugin_call)
+    res_old = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
+    assert "error" in res_old
+    assert "lifecycle.save_copy" in res_old["error"]
+    assert "update" in res_old["error"].lower()
+    assert res_old.get("code") == -32601
+    assert old_plugin_calls == ["lifecycle.save_copy"]
+
+    # 5. Bridge disconnected error propagates cleanly
+    monkeypatch.setattr(
+        mcp_server_mod,
+        "_call",
+        lambda method, params=None, timeout=None: {
+            "error": "Cannot connect to SketchUp: connection refused"
+        },
+    )
+    res_conn = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
+    assert "error" in res_conn and "Cannot connect to SketchUp" in res_conn["error"]
+
+    # 6. Bridge save_failed surfaces cleanly
+    def _save_fail_call(
+        method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ):
+        assert method == "lifecycle.save_copy"
+        return {"status": "save_failed", "path": (params or {}).get("path", "")}
+
+    monkeypatch.setattr(mcp_server_mod, "_call", _save_fail_call)
+    res_sf = json.loads(mcp_server_mod.verify_saved(expected={"tags": ["Layer0"]}))
+    assert "error" in res_sf and res_sf.get("save_result", {}).get("status") == "save_failed"
