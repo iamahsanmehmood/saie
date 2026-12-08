@@ -79,13 +79,18 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/saie", "src/su_mcp_bridge"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "su_mcp_bridge/_bundled_skills"
+
 [tool.hatch.build.targets.sdist]
 include = [
     "src/",
     "ruby_plugin/",
+    "skills/",
     "docs/",
     "examples/",
     "scripts/",
+    "AGENTS.md",
     "saie.toml",
     "README.md",
     "LICENSE",

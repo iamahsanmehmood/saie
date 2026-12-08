@@ -23,7 +23,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **73** MCP tools over stdio (or SSE / streamable HTTP), including 6 offline `.skp` file-mode tools that need no SketchUp running.
+- A **Python MCP server** (`saie-mcp`) — registers **73** MCP tools over stdio (or SSE / streamable HTTP), including 6 offline `.skp` file-mode tools that need no SketchUp running, plus 3 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 65 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 23 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
@@ -47,6 +47,7 @@ It ships:
 | **HQ renders** | Up to 3840×2880 renders across canonical camera presets (`plan`, `iso`, `elev_n/e/s/w`). |
 | **DXF import** | Parse 2D DXF lines and polylines into wall creation specs via `ezdxf`. |
 | **File mode (no SketchUp needed)** | Inspect `.skp` files directly on disk via `openskp`: version/units/counts/bounds, paged hierarchy tree, per-entity faces/edges/attributes, builder quantity takeoff, provenance report, and export to GLB, IFC, DAE, KMZ, DXF, OBJ, and STL. |
+| **Domain skills** | Built-in Markdown skills (`sketchup-modelling`, `reading-drawings`, `construction-basics`) under `skills/` + `AGENTS.md`, served by `saie-mcp` as MCP prompts and `saie://skills/*` MCP resources. |
 | **Project system** | Per-project folders for models, captures, reports, scan snapshots, exports, and assets. |
 | **BIM attribute DB** | Read, list, search, set, and bulk-set SketchUp attribute dictionaries on tracked entities. |
 
@@ -334,6 +335,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | Document | What it covers |
 |---|---|
 | [INSTALL.md](docs/INSTALL.md) | Source install, SketchUp plugin setup, uninstall |
+| [AGENTS.md](AGENTS.md) | Agent guide: when to read `sketchup-modelling`, `reading-drawings`, and `construction-basics` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 73 MCP tools with parameters and defaults |

@@ -59,6 +59,11 @@ mcp = MCPServer(
     instructions=(
         "Control SketchUp 2025 for architectural modeling or inspect and export "
         ".skp files directly on disk using file_* tools with no SketchUp running. "
+        "Before calling tools, read the relevant domain skill via MCP prompts or "
+        "MCP resources (see AGENTS.md at the repo root for when to read each): "
+        "'sketchup-modelling' (saie://skills/sketchup-modelling), "
+        "'reading-drawings' (saie://skills/reading-drawings), and "
+        "'construction-basics' (saie://skills/construction-basics). "
         "Create/modify/delete walls, openings, slabs, roofs, components, "
         "materials, and primitives. Capture views and query model state. "
         "Read/write BIM metadata attributes on any entity. "
@@ -1685,6 +1690,65 @@ def file_provenance(path: str) -> str:
     from su_mcp_bridge.core.file_mode import file_provenance as _file_provenance
 
     return json.dumps(_file_provenance(path), indent=2, ensure_ascii=False)
+
+
+# ===========================================================================
+# DOMAIN SKILLS — MCP PROMPTS & RESOURCES
+# ===========================================================================
+
+
+def _register_skill_prompts_and_resources() -> None:
+    """Expose every Markdown skill under skills/<name>/SKILL.md as an MCP prompt and resource."""
+    from su_mcp_bridge.core.skills import SkillDoc, SkillReference, discover_skills
+
+    def _make_prompt_fn(doc: SkillDoc):
+        def _skill_prompt() -> str:
+            return doc.raw_text
+
+        _skill_prompt.__name__ = f"skill_prompt_{doc.name.replace('-', '_')}"
+        _skill_prompt.__doc__ = doc.description
+        return _skill_prompt
+
+    def _make_resource_fn(text: str, fn_name: str, desc: str):
+        def _skill_resource() -> str:
+            return text
+
+        _skill_resource.__name__ = fn_name
+        _skill_resource.__doc__ = desc
+        return _skill_resource
+
+    for skill in discover_skills():
+        mcp.prompt(name=skill.name, description=skill.description)(_make_prompt_fn(skill))
+        mcp.resource(
+            skill.resource_uri,
+            name=skill.name,
+            description=skill.description,
+            mime_type="text/markdown",
+        )(
+            _make_resource_fn(
+                skill.raw_text,
+                f"skill_resource_{skill.name.replace('-', '_')}",
+                skill.description,
+            )
+        )
+        for ref in skill.references:
+            ref_doc: SkillReference = ref
+            ref_desc = f"Companion reference for the {skill.name} skill ({ref_doc.filename})."
+            mcp.resource(
+                ref_doc.resource_uri,
+                name=f"{skill.name}/{ref_doc.filename}",
+                description=ref_desc,
+                mime_type="text/markdown",
+            )(
+                _make_resource_fn(
+                    ref_doc.raw_text,
+                    f"skill_ref_{skill.name.replace('-', '_')}_{ref_doc.path.stem.replace('-', '_')}",
+                    ref_desc,
+                )
+            )
+
+
+_register_skill_prompts_and_resources()
 
 
 # ===========================================================================

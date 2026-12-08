@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Knowledge Skills (Part 1)
+- **Three domain skills under `skills/<name>/SKILL.md`** (each with YAML front matter and a companion reference file beside it):
+  - `sketchup-modelling`: SketchUp's geometry and container structure, native tool effects, common model faults, choosing between offline `file_*` mode and live bridge tools, and SAIE's step-by-step build-and-verify loop.
+  - `reading-drawings`: Construction drawing set anatomy, scales, grids, levels, dimension chains, tags/symbols/line types, five strict method rules (read whole set first, never invent quantities, prove scale per view, report unknowns with reasons, report contradictions verbatim), and a complete worked example on a single-room building.
+  - `construction-basics`: Build order and load paths, load-bearing vs non-load-bearing walls, opening framing, floors and roofs (rafters, trusses, pitch, hip slope, eaves), typical residential dimensions, and general light gauge steel (LGS) framing vocabulary and panelised workflow.
+- **MCP prompts, MCP resources & `AGENTS.md`**: Added `src/su_mcp_bridge/core/skills.py` to discover skills (from `skills/` in source checkouts or bundled in wheels), exposed every skill as an MCP prompt and as `saie://skills/<name>` (plus companion reference resources) in `mcp_server/server.py`, pointed `mcp.instructions` at them, added `AGENTS.md` at the repo root, and added `tests/unit/test_skills.py`.
+
 ### Added — File Mode (Offline `.skp` via OpenSKP, No SketchUp Needed)
 - **OpenSKP dependency (`openskp>=1.8.0`) & core module (`src/su_mcp_bridge/core/file_mode.py`)**: Reads, inspects, quantifies, exports, and reports provenance on `.skp` files (both VFF 2021+ and classic pre-2021) directly on disk using OpenSKP's public API only, with no SketchUp running and without touching the WebSocket bridge.
 - **Six offline MCP tools (`file_*`, bringing the server total to 73)**:
