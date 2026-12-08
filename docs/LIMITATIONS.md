@@ -1,34 +1,36 @@
-# SketchUp MCP Pipeline Limitations & Issues
+# SAIE Pipeline Limitations & Known Issues
 
-During the development of the programmatic 35x50 house generation pipeline, the following limitations and issues were identified with the SketchUp MCP Bridge:
+This document tracks known limitations and caveats observed in the current Beta release of SAIE on SketchUp 2025.
 
-### 1. Model Clearing Crashes (`ops.clear_model`)
-Sending `ops.clear_model` over the WebSocket connection when the model is very large or complex occasionally causes SketchUp to freeze or the WebSocket connection to drop (`[WinError 10054] An existing connection was forcibly closed`). 
-**Workaround:** Avoid programmatic clearing for heavy scenes, and instead manually restart SketchUp with a clean template using `sb sketchup restart`.
+### 1. SketchUp Version Coverage
+SAIE was developed and tested on **SketchUp 2025**. **SketchUp 2026 has not been tested yet** (and SketchUp 2024 is untested).
 
-### 2. Component Definition Caching
-SketchUp tightly caches `ComponentDefinition` objects based on their name. If a window or door is created programmatically, its dimensions and hole-cutting properties are locked to that name. If the script attempts to create a window with the *same name* but *different dimensions*, SketchUp silently re-uses the old cached geometry.
-**Workaround:** Enforce globally unique component naming (e.g., appending a UUID or strict version prefix like `AI_RECIPE_V3_`) to ensure fresh geometry is baked for every size variation.
+### 2. Model Clearing Crashes (`ops.clear_model`)
+Sending `ops.clear_model` (`clear_model` / `saie clear`) over the WebSocket connection when the model is very large or complex can occasionally cause SketchUp to freeze or drop the connection (`[WinError 10054] An existing connection was forcibly closed`).
+**Workaround:** Avoid programmatic clearing on very heavy scenes; start from a clean model or restart SketchUp manually (on Windows, `saie sketchup restart` is also available).
 
-### 3. ~~Lack of Native "Glue-to-Face" over API~~ ✅ RESOLVED
-Previously, `ops.opening.cut` cut a hole and then a separate `ops.component.place` call tried to place a frame using absolute 3D coordinates — causing systematic misalignment. 
-**Fix (Solution B):** `ops.opening.cut` now accepts an optional `generate_frame` parameter (`"door"` or `"window"`). When set, the Ruby handler builds the frame geometry *inside the wall's own local coordinate system* using the exact same transform as the boolean cutter, mathematically guaranteeing zero misalignment. No more floating doors or clashing windows.
+### 3. Component Definition Caching
+SketchUp caches `ComponentDefinition` objects by name. If a component recipe is created with the *same name* but *different geometry*, SketchUp reuses the cached definition.
+**Mitigation:** Built-in recipes in `ops/component.rb` encode dimensions and a version prefix (`AI_RECIPE_V3_<recipe>_<w>x<h>x<t>`) in the definition name.
 
-### 4. WebSocket Port Discovery
-If multiple SketchUp instances are running or one crashes ungracefully, the bridge will increment its port (e.g., `9876` -> `9877`). Command-line scripts like `sb render` might auto-discover a different port than the building script, causing "Model is empty" errors.
-**Workaround:** Hardcode the connection port explicitly in Python scripts (e.g., `client = SketchUpWSClient(port=9876)`) and manually kill orphaned `SketchUp.exe` processes.
+### 4. ~~Lack of Native "Glue-to-Face" over API~~ (Mitigated in `ops.opening.cut`)
+Previously, cutting a hole via `ops.opening.cut` and placing a separate frame via `ops.component.place` caused coordinate misalignment.
+`ops.opening.cut` and `ops.opening.batch_cut` now accept an optional `generate_frame` parameter (`"door"` or `"window"`), building the frame in the wall's own local coordinate transform. *(Note: the MCP `cut_opening` tool does not expose `generate_frame` yet; pass it via `batch_operations` or raw JSON-RPC if needed.)*
 
-### 5. Boolean Subtract Reliability (Known SketchUp Limitation)
-SketchUp's `group.subtract(other_group)` boolean operation is inherently fragile. It requires both groups to be clean manifold solids. After the first boolean subtract modifies a wall group, subsequent boolean operations on the SAME wall may produce:
+### 5. WebSocket Port Discovery Across Multiple Instances
+If multiple SketchUp instances are open (or a previous instance exited abnormally), `WSTransport` falls back across `9876..9885` and writes the last bound port to `~/.su_mcp_port`. `saie-mcp` defaults to `SKETCHUP_PORT=9876`, which may differ from `~/.su_mcp_port`.
+**Workaround:** Set `SKETCHUP_PORT=<port>` explicitly (or pass `port=<port>` to `SketchUpWSClient`) and close orphaned SketchUp instances.
+
+### 6. Sequential Boolean Subtract Reliability (Known SketchUp Limitation)
+SketchUp's `group.subtract(other_group)` boolean operation requires clean manifold solids. After the first boolean subtract modifies a wall group, subsequent sequential `ops.opening.cut` calls on the **same wall** may produce:
 - Silent failures (no hole is cut)
 - Corrupted geometry (torn faces, non-manifold edges)
-- "Boolean subtract returned nil" errors
+- `"Boolean subtract returned nil"` errors
 
-This is a **SketchUp engine limitation**, not a bridge bug. The SketchUp team acknowledges that the Solid Tools API is unreliable for programmatic workflows.
+**Current Status:** A single opening cut on a wall works reliably; multiple sequential cuts on the same wall degrade progressively. `ops/opening.rb` includes an `ops.opening.batch_cut` RPC handler that combines multiple cutters into a single subtract, though the `cut_opening` MCP tool still cuts one opening at a time.
 
-**Current Status:** Doors and windows that are the first/only cut on a wall work reliably. Multiple sequential cuts on the same wall degrade progressively.
-
-**Future Fix Options:**
-- Use native SketchUp "cutting components" (glue-to-face components with cutting boundaries) instead of boolean subtract
-- Pre-compute all openings for a wall and cut them in a single boolean operation
-- Use direct face-editing (delete faces, redraw edges) instead of boolean subtract entirely
+### 7. Platform-Specific Helpers & Minor CLI Gaps
+- **`saie sketchup start|stop|restart`** (`core/lifecycle.py`) uses Windows `winreg` and is Windows-only.
+- **`source="window"` live capture** (`ops/win_capture.rb`) uses Win32 `user32.dll` / `gdi32.dll` and is Windows-only; on macOS, `Ops::Stream` automatically falls back to `source="view"` (`view.write_image`).
+- **`saie undo`** (`cli/sb.py`) currently sends RPC method `"eval"`, which is not registered in `ruby_plugin/su_mcp_bridge/main.rb`.
+- **`[security].auth_token`** in `saie.toml` is reserved and not enforced yet; both Ruby servers bind `127.0.0.1` only.

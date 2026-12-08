@@ -1,22 +1,20 @@
-# Smithery configuration — https://smithery.ai
-# Smithery auto-detects this file when the GitHub repo is connected.
+# Smithery configuration (prepared for future publishing — not yet listed on Smithery)
 # https://smithery.ai/docs/build/project-config
 
 name: saie
 displayName: "SAIE — SketchUp Automation & Intelligence Engine"
 description: >
-  AI-powered architectural modeling for SketchUp 2025 over the Model Context
-  Protocol. Build walls, cut openings, place components, run clash detection,
-  generate walkthroughs, and inspect any entity — natively from Claude, Cursor,
-  Cline, or Antigravity. 67+ MCP tools. Includes a live HTTP MJPEG stream so
-  humans can watch the AI work in real time.
+  AI-powered architectural modeling for SketchUp 2025 (SketchUp 2026 not yet tested)
+  over the Model Context Protocol. Build walls, cut openings, place components, run
+  clash detection, generate walkthroughs, and inspect entities from any stdio MCP
+  client (Claude Desktop, Claude Code, Cursor, Cline, etc.). Exposes 67 MCP tools
+  and includes a live HTTP MJPEG stream so humans can watch the viewport in real time.
 license: MIT
 author:
   name: Ahsan Mehmood
   url:  https://github.com/iamahsanmehmood
 homepage:   https://github.com/iamahsanmehmood/saie
 repository: https://github.com/iamahsanmehmood/saie
-icon:       https://raw.githubusercontent.com/iamahsanmehmood/saie/main/docs/icon.png
 tags:
   - sketchup
   - architecture
@@ -26,41 +24,45 @@ tags:
   - design
   - automation
 
-# Install steps shown to end users
+# Install steps (from source until a PyPI release is published)
 installation:
-  - title: "1. Install Python package"
-    command: pip install saie
-  - title: "2. Install SketchUp Ruby plugin"
-    command: saie install-plugin
+  - title: "1. Clone and install Python package from source"
+    command: "git clone https://github.com/iamahsanmehmood/saie.git && cd saie && pip install -e ."
+  - title: "2. Install SketchUp Ruby plugin (Windows PowerShell or macOS bash)"
+    command: ".\\scripts\\install_plugin.ps1   # or ./scripts/install_plugin.sh on macOS"
   - title: "3. Launch SketchUp 2025"
-    description: "The bridge auto-starts on ws://localhost:9876"
+    description: "The bridge auto-starts on ws://127.0.0.1:9876"
 
-# Transport — Smithery launches the server as a stdio subprocess
+# Transport — stdio subprocess
 startCommand:
   type: stdio
   command: saie-mcp
   configSchema:
     type: object
     properties:
-      SAIE_BRIDGE_PORT:
+      SKETCHUP_HOST:
+        type: string
+        default: "localhost"
+        description: "WebSocket bridge host"
+      SKETCHUP_PORT:
         type: integer
         default: 9876
-        description: "WebSocket bridge port (override saie.toml)"
-      SAIE_STREAM_PORT:
-        type: integer
-        default: 9877
-        description: "MJPEG live-view port"
-      SAIE_AGENTS_DEFAULT_PROVIDER:
+        description: "WebSocket bridge port"
+      SAIE_CONFIG:
         type: string
-        enum: [anthropic, ollama]
-        default: anthropic
+        description: "Optional explicit path to saie.toml"
+      SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC:
+        type: boolean
+        default: false
+        description: "Opt in to the execute_ruby MCP tool (disabled by default)"
       ANTHROPIC_API_KEY:
         type: string
-        description: "Only needed if you use saie agent with the Anthropic provider"
+        description: "Only needed if you use `saie agent` with the Anthropic provider"
         secret: true
       OLLAMA_HOST:
         type: string
         default: http://localhost:11434
+        description: "Only needed if you use `saie agent --provider ollama`"
 
 requirements:
   python: ">=3.10"

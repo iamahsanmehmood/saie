@@ -13,7 +13,7 @@ keywords = [
     "claude", "model-context-protocol", "automation", "3d", "cad"
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Manufacturing",
     "License :: OSI Approved :: MIT License",
@@ -49,11 +49,11 @@ agent = [
     "anthropic>=0.90.0",
 ]
 ollama = [
-    "ollama>=0.3.0",
+    "openai>=1.0.0",
 ]
 all = [
     "anthropic>=0.90.0",
-    "ollama>=0.3.0",
+    "openai>=1.0.0",
 ]
 
 [project.urls]
@@ -83,6 +83,7 @@ include = [
     "src/",
     "ruby_plugin/",
     "docs/",
+    "examples/",
     "scripts/",
     "saie.toml",
     "README.md",

@@ -1,6 +1,8 @@
 # House Generator Geometry & Placement Issues
 
-This document outlines the critical geometric alignment and boolean operation issues currently present in the `HouseGenerator` pipeline (v1.0.0).
+> **Note (Historical Design Notes):** This document captures earlier investigation notes from developing `HouseGenerator`. Solution B (`generate_frame` inside `ops/opening.rb`) was subsequently implemented in the Ruby plugin for `ops.opening.cut` and `ops.opening.batch_cut`. See [docs/LIMITATIONS.md](LIMITATIONS.md) for the current list of active limitations.
+
+This document outlines the geometric alignment and boolean operation issues originally identified in the `HouseGenerator` pipeline.
 
 ## Core Problem
 The system attempts to build walls, cut boolean openings, and insert 3D components (doors/windows) as three separate mathematical steps. While the walls and holes are aligning correctly, the 3D components (frames and door panels) are failing to align with the holes, resulting in floating objects, wall clashes, and missing geometry.

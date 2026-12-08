@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Install the SAIE SketchUp plugin into the user's Plugins directory.
@@ -125,5 +125,5 @@ Write-Host "✓ SAIE plugin installed." -ForegroundColor Green
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Launch SketchUp $Version."
-Write-Host "  2. Look for 'Extensions → SAIE' in the menu bar."
+Write-Host "  2. Look for 'Extensions → SU MCP Bridge' in the menu bar."
 Write-Host "  3. Verify with: saie ping"

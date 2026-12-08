@@ -1,194 +1,184 @@
 # CLI Reference
 
-Complete reference for the `sb` command-line tool.
+Complete reference for all **22** subcommands provided by `saie` (implemented in `src/su_mcp_bridge/cli/sb.py`; `sb` is kept as a backward-compatible alias).
 
 ## Usage
 
+```text
+saie <command> [options] [arguments]
 ```
-sb <command> [options] [arguments]
-```
+
+Run `saie --help` (or `saie <command> --help`) at any time — no SketchUp instance is required for `--help`.
+
+---
 
 ## System Commands
 
-### `sb ping`
-Test connectivity to the SketchUp bridge.
+### `saie ping`
+Test connectivity to the SketchUp bridge (requires SketchUp running).
 ```bash
-sb ping
-# PONG  plugin_v1.0.0
+saie ping
+# PONG  plugin_v1.0.0 (latency: 12.34ms)
 ```
 
-### `sb status`
-Show bridge status, plugin version, protocol version, and entity counts.
+### `saie status`
+Show bridge status, plugin version, protocol version (`v1.0`), registered method count (65), and scene summary.
 ```bash
-sb status
-# Bridge:     connected
-# Plugin:     v1.0.0
-# Protocol:   v3.0
-# Methods:    40+
-# Entities:   8 AI-tracked
+saie status
 ```
 
-### `sb summary`
-Token-efficient model digest (~200 tokens).
+### `saie summary`
+Print the `query.scene_summary` JSON digest.
 
-### `sb model-info`
-Detailed model metadata: path, units, entity count, definitions, etc.
+### `saie model-info`
+Print `lifecycle.model_info` metadata (`title`, `path`, `units`, `entity_count`, etc.).
 
 ---
 
 ## Introspection Commands
 
-### `sb scan`
-Deep scan the model with full recursive introspection. Returns entity inventory with types, layers, materials, solid status, and geometry.
+### `saie scan`
+Run `query.deep_scan` and print a tabular entity inventory with types, layers, materials, solid status, and geometry counts.
+
+### `saie report`
+Run `query.deep_scan` and generate a model report file.
 ```bash
-sb scan
-# Deep Scan Complete
-#   Entities:    15
-#   Faces:       120
-#   Edges:       180
-#   Solids:      12
-#   Non-Solids:  3
+saie report                       # Markdown report (default)
+saie report --format csv          # CSV inventory
+saie report --format json         # JSON snapshot
+saie report --output ./reports    # Custom output directory
 ```
 
-### `sb report`
-Generate a structured model report.
+### `saie verify <id> [<id> ...]`
+Verify that expected `ai_id`s exist in the model (`query.verify`). Exits with code 0 if clean, 1 otherwise.
 ```bash
-sb report                       # Markdown report (default)
-sb report --format csv          # CSV inventory
-sb report --format json         # JSON snapshot
-sb report --output ./reports    # Custom output directory
+saie verify W1 W2 DOOR_1 SLAB_GF
 ```
 
-### `sb verify`
-Verify that expected entity IDs exist in the model.
+### `saie clash`
+Run AABB clash detection (`query.clash_detect`, tolerance 1.0 mm) across all tracked entities.
+
+---
+
+## Capture & Animation Commands
+
+### `saie capture [preset]`
+Capture a single view from a preset camera angle. (`SketchUpWSClient` automatically transcodes returned `.png` paths to `.webp` when Pillow is installed.)
 ```bash
-sb verify W1 W2 DOOR_1 SLAB_GF
+saie capture iso                  # Isometric view (default)
+saie capture plan                 # Top-down plan
+saie capture elev_n               # North elevation
+saie capture iso -r high          # High resolution
+saie capture plan -d ./output     # Custom directory
 ```
 
-### `sb clash`
-Run AABB clash detection across all tracked entities.
+- **Presets:** `plan`, `iso`, `elev_n`, `elev_e`, `elev_s`, `elev_w`
+- **Resolutions (`-r` / `--resolution`):** `low` (512×384), `med` (1024×768), `high` (1920×1440)
+
+### `saie capture-all`
+Capture all 6 canonical views (`-r low|med|high`, `-d <dir>`).
+
+### `saie render [preset]`
+Capture an ultra-resolution (3840×2880) render.
 ```bash
-sb clash
-# Clash Detection: 0 clashes found (15 entities checked)
-#   Model is clean!
+saie render                       # ISO ultra render (default)
+saie render plan                  # Plan ultra render
+saie render iso -s hidden_line    # Apply SketchUp style
+saie render -d ./output           # Custom directory
+```
+- **Styles (`-s` / `--style`):** `default`, `hidden_line`, `wireframe`, `shaded`, `shaded_tex`, `monochrome`, `xray`
+
+### `saie walkthrough [preset]`
+Generate a multi-frame camera walkthrough (stitches to MP4 if FFmpeg is found).
+```bash
+saie walkthrough orbit                    # 360° aerial orbit (default)
+saie walkthrough flythrough               # Linear path
+saie walkthrough cinematic                # Smooth arc
+saie walkthrough orbit --frames 60 --fps 24 -r high -d ./out
 ```
 
 ---
 
-## Capture Commands
+## Model & Application Lifecycle Commands
 
-### `sb capture`
-Capture a single view from a preset camera angle.
-```bash
-sb capture iso                  # Isometric view
-sb capture plan                 # Top-down plan
-sb capture elev_n               # North elevation
-sb capture iso -r high          # High resolution
-sb capture plan -d ./output     # Custom directory
-```
+### `saie save [path]`
+Save the active model (auto-routes to active project `model/` folder when `path` is omitted).
 
-**Presets**: `plan`, `iso`, `elev_n`, `elev_e`, `elev_s`, `elev_w`
-**Resolutions**: `low` (512×384), `med` (1024×768), `high` (1920×1440)
-
-### `sb capture-all`
-Capture all 6 canonical views in one command.
-
-### `sb render`
-Ultra-high-quality render (3840×2880).
-```bash
-sb render                       # ISO ultra render
-sb render plan                  # Plan ultra render
-sb render -d ./output           # Custom directory
-```
-
-### `sb walkthrough`
-Generate a multi-frame camera animation.
-```bash
-sb walkthrough orbit                    # 360° aerial orbit
-sb walkthrough flythrough               # Linear path
-sb walkthrough cinematic                # Smooth arc
-sb walkthrough orbit --frames 60        # Fewer frames
-sb walkthrough orbit --fps 24           # 24fps output
-sb walkthrough orbit -r high            # 1080p frames
-```
-
----
-
-## Lifecycle Commands
-
-### `sb save`
-Save the active model.
-```bash
-sb save                         # Save to current path
-sb save C:/projects/house.skp   # Save to specific path
-```
-
-### `sb new`
+### `saie new`
 Create a new empty SketchUp model.
 
-### `sb open`
-Open an existing .skp file.
-```bash
-sb open C:/projects/house.skp
-```
+### `saie open <path>`
+Open an existing `.skp` file in SketchUp.
 
-### `sb clear`
-Delete all entities and reset the ai_id cache.
+### `saie clear`
+Delete all entities and reset the `ai_id` cache (`ops.clear_model`). *(See [docs/LIMITATIONS.md](LIMITATIONS.md) for caveats on heavy scenes.)*
 
----
+### `saie sketchup <start|stop|restart> [--file <path>]`
+Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).
 
-## Project Commands
-
-### `sb project create`
-Create a new project with structured folder layout.
-```bash
-sb project create "My House"
-```
-
-### `sb project list`
-List all projects in the default directory.
-
-### `sb project open`
-Open and set a project as active.
-```bash
-sb project open "My House"
-```
-
-### `sb project info`
-Show details about the currently active project.
+### `saie undo`
+Attempts to trigger SketchUp undo. *(Known issue: `cmd_undo` currently sends RPC method `"eval"`, which is not registered in `main.rb` — see [docs/LIMITATIONS.md](LIMITATIONS.md).)*
 
 ---
 
-## Agent Commands
+## Project Commands (no SketchUp needed)
 
-### `sb agent`
-Start the AI agent in interactive mode or single-shot mode.
+Projects are stored under `~/Documents/SU_MCP_Projects/` by default.
+
+### `saie project create <name>`
+Create a new project folder with `project.json`, `model/`, `captures/`, `reports/`, `data/scan_history/`, and `assets/`, and set it active.
+
+### `saie project list`
+List all projects in the default projects directory.
+
+### `saie project open <name>`
+Fuzzy-match an existing project and set it active.
+
+### `saie project info`
+Display the currently active project.
+
+---
+
+## Generator, Agent & MCP Commands
+
+### `saie house [prompt...]`
+Run the template `HouseGenerator` against SketchUp using explicit flags or an Ollama prompt parser (requires `openai` package for prompt parsing):
 ```bash
-# Single-shot with Claude
-sb agent "Build a 6x6m room with 4 walls"
-
-# Interactive mode
-sb agent
-
-# Local Ollama
-sb agent --provider ollama --model gemma4:e4b "Draw a table"
-
-# Specify model
-sb agent -m claude-3-5-sonnet-20241022 "Build a house"
+saie house --bedrooms 2 --bathrooms 1 --roof hip --style modern
+saie house --bedrooms 3 --garage --render
+saie house "3 bedroom modern house with garage" --model gemma4:e2b
 ```
 
-### `sb mcp`
-Start the MCP server (stdio transport) for Claude Desktop/Code integration.
+### `saie agent [prompt...]`
+Start the standalone AI agent in single-shot or interactive REPL mode (requires SketchUp running):
+```bash
+# Single-shot with Claude (requires `pip install -e ".[agent]"` and ANTHROPIC_API_KEY)
+saie agent "Build a 6x6m room with 4 walls"
+
+# Interactive REPL
+saie agent
+
+# Local Ollama (requires `pip install -e ".[ollama]"` and `ollama serve`)
+saie agent --provider ollama --model qwen2.5:7b "Draw a table"
+
+# Explicit Anthropic model (CLI default: claude-sonnet-4-20250514)
+saie agent -m claude-sonnet-4-20250514 "Build a house"
+```
+
+### `saie mcp`
+Start the MCP server on stdio (equivalent to `saie-mcp` with default stdio transport).
 
 ---
 
 ## Environment Variables
 
 | Variable | Default | Description |
-|----------|---------|-------------|
+|---|---|---|
 | `SKETCHUP_HOST` | `localhost` | Bridge host |
-| `SKETCHUP_PORT` | `9876` | Bridge port |
-| `SKETCHUP_EXE` | Auto-detect | SketchUp executable path |
-| `ANTHROPIC_API_KEY` | — | For Claude agent |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama server URL |
-| `SU_MCP_BRIDGE_LOG` | `INFO` | Log level (DEBUG/INFO/WARNING/ERROR) |
+| `SKETCHUP_PORT` | *(reads `~/.su_mcp_port`, else `9876`)* | Bridge port override |
+| `SKETCHUP_EXE` | Auto-detect (Windows) | SketchUp executable path for `saie sketchup start` |
+| `ANTHROPIC_API_KEY` | — | API key for `saie agent` (Anthropic provider) |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama OpenAI-compatible base URL |
+| `SU_MCP_BRIDGE_LOG` | `INFO` | Python log level (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |
+| `SAIE_CONFIG` | — | Explicit path to `saie.toml` |
+| `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC` | `false` | Opt in to raw Ruby execution |

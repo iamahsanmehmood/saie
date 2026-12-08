@@ -104,7 +104,7 @@ Example: 2.5   → R-value of 2.5 m²K/W
 
 ### `cost_per_unit`
 **Type:** number  
-**Purpose:** Unit cost for quantity takeoff and BOM generation. Currency is project-defined (see project.json).
+**Purpose:** Unit cost for quantity takeoff and BOM generation. Currency is user-defined.
 
 ```
 Example: 120.50  → 120.50 [currency] per quantity_basis unit
@@ -211,7 +211,9 @@ Example: 2.0   → 2.0 kPa imposed load (residential floor)
 
 ## Integration with Reports
 
-When `generate_report` runs, it reads the `"bim"` dictionary from every entity and includes a **BIM Data** section in the Markdown output and a dedicated `bim_attributes` column group in the CSV export. Entities with no `"bim"` dictionary are reported as `—` in those columns.
+When `generate_model_report()` or `generate_csv_inventory()` in `su_mcp_bridge.core.report` is called with an explicit `bim_data` dict (or when scan entity dicts contain an embedded `"bim"` dict), it adds a **BIM Data** table and **Quantity Takeoff** section to Markdown reports and appends BIM columns to CSV output. Entities with no BIM entry show `—` (Markdown) or empty string (CSV).
+
+*(Note: the `generate_report` MCP tool currently runs `query.deep_scan` without `bim_data`; pass `bim_data` from Python when generating BIM-enriched reports.)*
 
 ---
 

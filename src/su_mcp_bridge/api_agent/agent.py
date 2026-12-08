@@ -610,9 +610,8 @@ class BuilderAgent:
                                 "content": result_str,
                             }
                         )
-                    elif hasattr(block, "text") and block.text:
-                        if self.verbose:
-                            print(f"  [thinking] {block.text[:100]}")
+                    elif hasattr(block, "text") and block.text and self.verbose:
+                        print(f"  [thinking] {block.text[:100]}")
 
                 self.messages.append({"role": "user", "content": tool_results})
 

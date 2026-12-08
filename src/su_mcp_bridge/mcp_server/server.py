@@ -3,7 +3,7 @@ mcp_server/server.py — MCP Server for the SU MCP Bridge
 =============================================================
 
 Exposes the SketchUp bridge operations as MCP tools that can be consumed
-by Claude Desktop, Claude Code, and Antigravity.
+by Claude Desktop, Claude Code, Cursor, Cline, and other MCP clients.
 
 Usage (stdio, for Claude Desktop / Claude Code):
     python -m su_mcp_bridge.mcp_server.server
@@ -27,14 +27,19 @@ import os
 import sys
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.utilities.types import Image as MCPImage
+try:
+    from mcp.server.mcpserver import Image as MCPImage
+    from mcp.server.mcpserver import MCPServer
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
+    from mcp.server.fastmcp.utilities.types import Image as MCPImage  # type: ignore[no-redef]
 
 # Ensure src/ is importable when run as a script.
 _src = os.path.join(os.path.dirname(__file__), "..", "..")
 if _src not in sys.path:
     sys.path.insert(0, os.path.abspath(_src))
 
+from su_mcp_bridge.core.config import get_config  # noqa: E402
 from su_mcp_bridge.core.logger import get_logger  # noqa: E402
 from su_mcp_bridge.transport.ws_client import (  # noqa: E402
     BridgeConnectionError,
@@ -49,7 +54,7 @@ log = get_logger(__name__)
 # MCP Server instance
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
+mcp = MCPServer(
     "SAIE — SketchUp Automation & Intelligence Engine",
     instructions=(
         "Control SketchUp 2025 for architectural modeling. "
@@ -1164,6 +1169,10 @@ def generate_report(format: str = "md") -> str:
 def execute_ruby(code: str) -> str:
     """Execute raw arbitrary Ruby code directly inside the SketchUp environment.
 
+    Disabled by default (opt-in). To enable it, set
+    `[experimental] enable_raw_ruby_exec = true` in `saie.toml` or set the
+    environment variable `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.
+
     WARNING: Use this only when you need to perform complex operations,
     custom math, or access SketchUp Ruby API methods that are not exposed
     by the standard MCP tools.
@@ -1171,6 +1180,17 @@ def execute_ruby(code: str) -> str:
     Args:
         code: A string containing valid SketchUp Ruby code.
     """
+    if not get_config().experimental.enable_raw_ruby_exec:
+        return json.dumps(
+            {
+                "error": (
+                    "Raw Ruby execution is disabled by default. "
+                    "To enable it, set [experimental] enable_raw_ruby_exec = true "
+                    "in saie.toml or set SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true."
+                )
+            },
+            indent=2,
+        )
     result = _call("ops.execute_ruby", {"code": code})
     return json.dumps(result, indent=2)
 

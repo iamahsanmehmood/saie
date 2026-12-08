@@ -1,14 +1,12 @@
-# SAIE Action Schema (v3.0)
+# SAIE Action Schema (Protocol v1.0)
 
-**Status:** Phase 1 — Core Framework. This document is the canonical contract for every action that flows through the SAIE pipeline. New ops MUST conform; existing ops are documented as-implemented and discrepancies are called out.
-
-The "action format" is the unit of work that flows: `AI / CLI → Python → WebSocket JSON-RPC → Ruby plugin → SketchUp`. Standardizing it is what makes batching, undo, replay, and headless cloud execution tractable.
+**Status:** Reference contract for actions flowing through the SAIE pipeline (`AI / CLI → Python → WebSocket JSON-RPC → Ruby plugin → SketchUp 2025`). Discrepancies between the ideal conventions and current handler implementations are called out explicitly below.
 
 ---
 
 ## 1. Wire format — JSON-RPC 2.0
 
-Every action is a JSON-RPC 2.0 request over the persistent WebSocket (`ws://localhost:9876`).
+Every action is a JSON-RPC 2.0 request over the persistent WebSocket (`ws://127.0.0.1:9876`).
 
 ### 1.1 Request envelope
 
@@ -172,7 +170,7 @@ Methods are grouped by domain. Each entry: `method`, required params, optional p
 | `centerline`   | `[[x,y],[x,y]]` | yes (v2) | —       | mm. v1 alias: `start_x/start_y/end_x/end_y` (inches, deprecated). |
 | `thickness_mm` | number         | no       | 200     | mm. |
 | `height_mm`    | number         | no       | 2700    | mm. |
-| `base_z_mm`    | number         | no       | 0       | mm. |
+| `base_z_mm`    | number         | no       | 0       | Reserved in schema; current `ops/wall.rb` places wall footprints at `z = 0`. |
 | `level`        | string         | no       | `"GF"`  | Layer/Tag name. |
 | `tags`         | string[]       | no       | `[]`    | |
 
@@ -307,15 +305,15 @@ Required: `ai_id`.
 
 | Param        | Type   | Required | Notes |
 |--------------|--------|----------|-------|
-| `kind`       | string | **yes**  | `"box"` \| `"cylinder"` \| `"sphere"` \| `"prism"`. |
-| `dimensions` | object | **yes**  | Shape-dependent: `box {width_mm, depth_mm, height_mm}`, `cylinder {radius_mm, height_mm}`, `sphere {radius_mm}`. |
-| `transform`  | object | no       | `{ position_mm: [x,y,z], rotation_deg: <z-axis>}`. |
+| `kind`       | string | **yes**  | `"box"` \| `"cylinder"` \| `"sphere"` \| `"cone"` \| `"pyramid"` \| `"text"`. |
+| `dimensions` | object | **yes**  | Shape-dependent: `box`/`pyramid` `{width_mm, depth_mm, height_mm}`, `cylinder`/`cone` `{radius_mm, height_mm, segments?}`, `sphere` `{radius_mm, segments?}`, `text` `{height_mm}` (plus top-level `text`). |
+| `transform`  | object | no       | `{ position_mm: [x,y,z], rotation_deg: [rx,ry,rz]}`. |
 
 ### 3.7 Components — `ops.component.*`
 
-| Method | Purpose | Required params |
-|--------|---------|-----------------|
-| `ops.component.place`  | Insert a component instance | `ai_id`, `definition` (path or library name), `transform.position_mm`, `transform.rotation_deg` |
+| Method | Purpose | Params |
+|--------|---------|--------|
+| `ops.component.place`  | Insert a component instance | `ai_id?`, `definition_path` or `recipe` (`"door"` \| `"window"`), `position_mm`, `rotation_deg?`, `scale?`, `width_mm?`, `height_mm?`, `thickness_mm?`, `attached_to?` |
 | `ops.component.delete` | Remove an instance         | `ai_id` |
 
 ### 3.8 Materials & Layers — `ops.material.*`, `ops.layer.*`
@@ -475,7 +473,17 @@ Response includes `"limit_applied": true` when a limit was used.
 
 ### 3.13 Dimensions — `ops.dimension.create`
 
-Creates an annotation dimension between two `ai_id`s or two `[x,y,z]` points (mm). See [ops/dimension.rb](../ruby_plugin/su_mcp_bridge/ops/dimension.rb).
+Creates a linear annotation dimension between `start_pt` and `end_pt` with `offset_vector` (all `[x, y, z]` in **inches**, per [ops/dimension.rb](../ruby_plugin/su_mcp_bridge/ops/dimension.rb)).
+
+### 3.14 Additional Registered Handlers
+
+The Ruby bridge (`main.rb`) also registers:
+- `ops.opening.batch_cut` (combine multiple openings on one wall into a single boolean subtract)
+- `ops.set_material` (legacy single-entity hex color assign)
+- Live view & view control (`view.snapshot`, `view.stream.*`, `view.orbit`, `view.zoom`, `view.zoom_extents`, `view.zoom_selection`, `view.pan`, `view.set_camera`, `view.get_camera`, `view.isolate`, `view.unisolate`, `selection.*`)
+- `ops.execute_ruby` (disabled by default via `[experimental].enable_raw_ruby_exec = false`)
+
+See [docs/API_REFERENCE.md](API_REFERENCE.md) for the complete 65-method table.
 
 ---
 
@@ -523,8 +531,8 @@ When adding a new op, verify:
 
 These are unresolved decisions from Phase 1 that need owner input before Phase 2:
 
-1. ~~**Bounds units in `result`.**~~ **Resolved (v3.0):** `bounds.min` and `bounds.max` in create results are now mm (`v * 25.4`, 3 decimal places). Previously leaked SketchUp-native inches.
-2. ~~**Idempotency keys.**~~ **Resolved (v3.0):** All `create` ops (wall, slab, roof, primitive) now upsert when a named `ai_id` already exists — the existing entity is erased and rebuilt atomically, and `result.status` is `"upserted"` instead of `"created"`. Auto-generated ids (no `ai_id` in params) always create fresh. Materials already upserted; now consistent.
-3. ~~**Batch isolation.**~~ **Resolved (v3.0):** `mode: "atomic" | "best_effort"` is implemented in `ops.batch`. See §3.9.
+1. **Bounds units in `result`.** `ops.wall.create` returns `bounds.min` and `bounds.max` in mm (`v * 25.4`, 3 decimal places). `ops.slab.create`, `ops.roof.create`, and `ops.primitive.create` do not currently include `bounds` in their return dicts.
+2. **Idempotency keys (resolved).** `ops.wall.create`, `ops.slab.create`, `ops.roof.create`, and `ops.primitive.create` upsert when a named `ai_id` already exists (returning `"status": "upserted"`).
+3. **Batch isolation (resolved).** `mode: "atomic" | "best_effort"` is implemented in `ops.batch`. See §3.9.
 4. **Sub-batch nesting.** `ops.batch` as a sub-op is currently an error (`"Unknown method: ops.batch"` since the handler isn't self-referential). Options: silently flatten the nested ops array, or document it as an explicit constraint.
 5. **Versioning.** Add a `protocol_version` field to every request to enable schema evolution without breaking older clients? `hello` already returns the server's version; the open question is whether clients should echo it back on every call.

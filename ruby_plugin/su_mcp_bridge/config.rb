@@ -70,7 +70,7 @@ module SUMCPBridge
         auth_token:     ''
       },
       experimental: {
-        enable_raw_ruby_exec:     true,
+        enable_raw_ruby_exec:     false,
         enable_walkthrough_video: true,
         enable_dxf_import:        true
       }

@@ -1,69 +1,61 @@
 # Project System
 
-SU MCP Bridge includes a per-project folder management system that automatically organizes all project-related files.
+SAIE includes a per-project folder management system (`src/su_mcp_bridge/core/project.py`) for organizing models, captures, reports, scan snapshots, and rendered assets.
 
-## Quick Start
+## Quick Start (no SketchUp required)
 
 ```bash
-# Create a project
-sb project create "My House"
-
-# All subsequent captures, reports, and scans are auto-routed to this project
+# Create a project (also sets it active via ~/.su_mcp_active_project)
+saie project create "My House"
 
 # List all projects
-sb project list
+saie project list
 
-# Switch projects
-sb project open "Other Project"
+# Switch active project
+saie project open "My House"
 
-# Check active project
-sb project info
+# Show active project
+saie project info
 ```
+
+*(Legacy alias `sb project ...` works identically.)*
 
 ## Folder Structure
 
-When you create a project, the following folder structure is automatically created:
+`create_project("My House")` creates:
 
-```
+```text
 ~/Documents/SU_MCP_Projects/
-└── My_House_2026-05-04/
-    ├── project.json              # Metadata (name, timestamps)
+└── My_House_YYYY-MM-DD/
+    ├── project.json              # Metadata (name, created, updated)
     ├── model/                    # SketchUp .skp files
-    ├── captures/                 # Screenshots and view captures
-    │   ├── iso_001.png
-    │   ├── plan_001.png
-    │   └── ...
-    ├── reports/                  # Generated reports
-    │   ├── model_report_20260504_153000.md
-    │   ├── inventory_20260504_153000.csv
-    │   └── clash_report.md
-    ├── data/                     # Raw data
-    │   └── scan_history/         # Timestamped scan snapshots
-    │       ├── scan_20260504_150000.json
-    │       └── scan_20260504_160000.json
-    └── assets/                   # Final outputs
-        ├── walkthrough.mp4       # Walkthrough videos
-        └── render_iso.png        # HQ renders
+    ├── captures/                 # View captures
+    ├── reports/                  # Markdown & CSV reports
+    ├── data/                     # JSON snapshots
+    │   └── scan_history/         # Timestamped scan snapshots (via Python API)
+    └── assets/                   # HQ renders and walkthrough frames/videos
 ```
 
-## project.json
-
-Each project has a metadata file:
+## `project.json`
 
 ```json
 {
   "name": "My House",
-  "created": "2026-05-04T15:30:00",
-  "updated": "2026-05-04T16:45:00"
+  "updated": "2026-12-08T12:00:00.000000",
+  "created": "2026-12-08T12:00:00.000000"
 }
 ```
 
 ## Auto-routing
 
 When a project is active:
-- **Reports** (`sb report`) → `project/reports/`
-- **Scans** (`sb scan` with JSON export) → `project/data/scan_history/`
-- **Captures** → `project/captures/` (via `ProjectContext.save_capture()`)
+
+- **`saie report` / `generate_report`** (when `output_dir` is omitted) → `reports/` for `.md` and `.csv`, `data/` for `.json`
+- **`saie capture` / `saie capture-all` / `capture_view_to_dir` / `capture_canonical`** (when `save_dir` is omitted) → `captures/`
+- **`saie render` / `capture_hq_render` / `saie walkthrough`** (when `save_dir` is omitted) → `assets/`
+- **`saie save` / `save_file`** (when `path` is omitted) → `model/<Project_Name>.skp`
+
+*(Note: `saie scan` prints to stdout and does not write files; use `ProjectContext.save_snapshot()` in Python to save snapshots to `data/scan_history/`.)*
 
 ## Python API
 
@@ -72,28 +64,28 @@ from su_mcp_bridge.core.project import create_project, open_project, get_active_
 
 # Create
 ctx = create_project("My House")
-print(ctx.reports_dir)  # Path to reports folder
+print(ctx.reports_dir)
 
-# Use
-ctx.save_report(content, "model_report.md")
+# Save artifacts
+ctx.save_report("# Report", "model_report.md")
 ctx.save_capture("iso", "/path/to/capture.png")
-ctx.save_snapshot(scan_data, label="initial")
+ctx.save_snapshot({"entities": []}, label="initial")
 
-# Switch
-ctx = open_project("Other House")
-
-# Check
+# Switch & inspect
+ctx = open_project("My House")
 active = get_active_project()
 ```
+
+`core/project.py` also provides the file-locked `Project` class (`Project.create`, `Project.open`) for `BuildingModel` versioning (`building.json`, `history/building_versions/`, `snapshots/`, `logs/memory.md`).
 
 ## MCP Tools
 
 | Tool | Description |
-|------|-------------|
-| `create_project(name, base_dir?)` | Create new project |
-| `list_all_projects(base_dir?)` | List all projects |
-| `set_active_project(name, base_dir?)` | Open and activate project |
+|---|---|
+| `create_project(name, base_dir="")` | Create new project and set it active |
+| `list_all_projects(base_dir="")` | List all projects in `base_dir` |
+| `set_active_project(name, base_dir="")` | Open and activate an existing project |
 
 ## Default Location
 
-Projects are stored in `~/Documents/SU_MCP_Projects/` by default. Override with the `base_dir` parameter on any command.
+Projects are stored in `~/Documents/SU_MCP_Projects/` by default (`_DEFAULT_BASE` in `core/project.py`). Pass `base_dir` on Python/MCP calls to override.

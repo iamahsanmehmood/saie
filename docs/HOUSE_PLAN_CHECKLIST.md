@@ -1,6 +1,6 @@
 # Modern 2-Bedroom House Construction Checklist
 
-This checklist tracks the implementation of all requirements from `house_plan.md` for the next iteration of the `HouseGenerator` pipeline.
+> **Note:** Historical design checklist from the `HouseGenerator` prototype (`src/su_mcp_bridge/core/house_generator.py`).
 
 ## 1. Plot & Structure Basics
 - [x] Implement plot footprint: 35 ft × 50 ft (~ 10.6m x 15.2m)
@@ -59,4 +59,4 @@ This checklist tracks the implementation of all requirements from `house_plan.md
 - [x] High-quality isometric exterior render (`iso`)
 - [x] Front elevation render (`elev_s` / front)
 - [x] Daylight realistic environment (Rendered with hidden_line style)
-- [x] Cinematic walkthrough video generated via `sb render`
+- [x] Cinematic walkthrough video generated via `saie walkthrough` (or `sb walkthrough`)
