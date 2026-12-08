@@ -2043,6 +2043,101 @@ def file_build(
 
 
 # ===========================================================================
+# COMPONENT LIBRARY INDEX & SEARCH (offline via OpenSKP, no SketchUp needed)
+# ===========================================================================
+
+
+@mcp.tool()
+def library_index(
+    folder: str,
+    index_path: str = "",
+    recursive: bool = True,
+    thumbnails: bool = True,
+) -> str:
+    """Index all .skp files under a user-specified folder via OpenSKP without SketchUp.
+
+    Reads every ``.skp`` file under ``folder`` and records name, file path,
+    world bounds in mm, face count, definitions, tags, materials, where the
+    origin sits relative to the bounds, and a small PNG thumbnail if an
+    embedded VFF preview image is present.
+
+    Saves the index as JSON (default ``<folder>/.saie_library_index.json``) with
+    a per-file cache key ``(path, size_bytes, mtime_ns)`` so subsequent runs
+    only re-parse new or changed files. Never indexes any default directory.
+
+    Args:
+        folder: Path to a folder containing ``.skp`` files (required).
+        index_path: Optional custom JSON index file path.
+        recursive: Scan subdirectories recursively (default True).
+        thumbnails: Extract small preview PNGs when present in VFF files (default True).
+    """
+    from su_mcp_bridge.core.library import library_index as _library_index
+
+    result = _library_index(
+        folder,
+        index_path=index_path,
+        recursive=recursive,
+        thumbnails=thumbnails,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def library_search(
+    query: str = "",
+    folder: str = "",
+    index_path: str = "",
+    min_width_mm: float | None = None,
+    max_width_mm: float | None = None,
+    min_depth_mm: float | None = None,
+    max_depth_mm: float | None = None,
+    min_height_mm: float | None = None,
+    max_height_mm: float | None = None,
+    tag: str | None = None,
+    material: str | None = None,
+    limit: int = 50,
+) -> str:
+    """Search an indexed .skp component library without SketchUp.
+
+    Matches all query words (case-insensitive) against component names,
+    file names, definitions, tags, and materials, and supports width (X),
+    depth (Y), and height (Z) size range filters in mm. Run ``library_index``
+    on ``folder`` first; never searches a default directory.
+
+    Args:
+        query: Space-separated keywords to match against names, definitions, tags, materials.
+        folder: Library folder containing ``.saie_library_index.json`` (or pass ``index_path``).
+        index_path: Optional explicit path to a library index JSON file.
+        min_width_mm: Minimum X size in mm.
+        max_width_mm: Maximum X size in mm.
+        min_depth_mm: Minimum Y size in mm.
+        max_depth_mm: Maximum Y size in mm.
+        min_height_mm: Minimum Z size in mm.
+        max_height_mm: Maximum Z size in mm.
+        tag: Optional tag substring filter.
+        material: Optional material substring filter.
+        limit: Maximum matches to return (default 50).
+    """
+    from su_mcp_bridge.core.library import library_search as _library_search
+
+    result = _library_search(
+        query=query,
+        folder=folder,
+        index_path=index_path,
+        min_width_mm=min_width_mm,
+        max_width_mm=max_width_mm,
+        min_depth_mm=min_depth_mm,
+        max_depth_mm=max_depth_mm,
+        min_height_mm=min_height_mm,
+        max_height_mm=max_height_mm,
+        tag=tag,
+        material=material,
+        limit=limit,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+# ===========================================================================
 # DOMAIN SKILLS — MCP PROMPTS & RESOURCES
 # ===========================================================================
 

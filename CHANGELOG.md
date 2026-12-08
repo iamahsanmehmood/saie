@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Offline Component Library Index & Search (`library_index`, `library_search`)
+- **Two new offline MCP tools (`library_index`, `library_search`, bringing server total to 81 tools) and `saie library index|search` CLI commands (24 subcommands)**:
+  - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (no SketchUp needed; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.
+  - Saves a JSON index (`<folder>/.saie_library_index.json` by default) with per-file cache keys `(path, size_bytes, mtime_ns)` so subsequent runs only re-parse new or changed files.
+  - `library_search` matches space-separated keywords across names, file stems, definitions, tags, and materials and supports X/Y/Z bounding-box size range filters (`min_width_mm`/`max_width_mm`, `min_depth_mm`/`max_depth_mm`, `min_height_mm`/`max_height_mm`), plus explicit `tag` and `material` filters.
+- **Skill & test updates**: Added the reuse-first rule (*"Before modelling an object, search the library"*) to `skills/sketchup-modelling/SKILL.md` and `AGENTS.md`, and added `tests/unit/test_library.py` covering OpenSKP metadata extraction, incremental caching (verifying 0 re-parses on unchanged files and single-file re-parse on edit), search + size filters, thumbnail extraction, offline MCP/stdio & CLI execution, and `SketchUpAPI.dll` ctypes verification.
+
 ### Added — Offline Brief Evaluations (`evals/`)
 - **Two offline evaluation briefs with deterministic `file_*` grading checks and explicit static reference plans**:
   - `evals/lgs_wall_panel/`: 4,800 × 90 × 2,700 mm cold-formed steel wall panel brief (`brief.md`), offline grading checks (`checks.py`) reading any `.skp` via `file_info` / `file_tree` / `file_quantities` (overall bounds, zero loose root geometry, 24 closed manifold solids, exact member counts by role across tracks/studs/headers/sills/cripples/noggins, clear door and window opening checks with zero intruding members, zero pairwise member overlaps, surface areas by tag, and total steel volume), and explicit declarative `reference_plan.json`.
