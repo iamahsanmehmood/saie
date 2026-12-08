@@ -1733,31 +1733,37 @@ def file_quantities(
 def file_export(
     path: str,
     format: str,
+    out_path: str = "",
     output_path: str = "",
     output_dir: str = "",
     units: str = "mm",
     textures: bool = False,
     instanced: bool = False,
     binary_stl: bool = True,
+    binary_ply: bool = False,
     latitude: float | None = None,
     longitude: float | None = None,
     heading: float = 0.0,
 ) -> str:
-    """Export a .skp file to GLB, IFC, DAE, KMZ, DXF, OBJ, or STL without SketchUp.
+    """Export a .skp file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF without SketchUp.
 
-    Writes the output file under the active project's exports/ folder by default
-    (or next to the .skp file under exports/ when no project is active), unless
-    output_path or output_dir is specified.
+    Uses OpenSKP's public exporters. Never overwrites the input .skp file and
+    refuses unknown formats with the list of supported formats. Writes under the
+    active project's exports/ folder by default (or next to the .skp file under
+    exports/ when no project is active) unless out_path, output_path, or
+    output_dir is specified.
 
     Args:
         path: Path to the source .skp file.
-        format: Target format: "glb", "ifc", "dae", "kmz", "dxf", "obj", or "stl".
-        output_path: Optional destination file path (relative paths resolve under exports/).
+        format: Target format: "glb", "obj", "stl", "ply", "ifc", "dae", "kmz", "json", or "dxf".
+        out_path: Optional destination file path (relative paths resolve under exports/; must differ from path).
+        output_path: Alias for out_path (kept for backward compatibility).
         output_dir: Optional destination directory (filename uses the .skp stem).
         units: Export coordinate units for GLB/STL: "mm" (default) or "m".
         textures: Embed textures in GLB export (default False).
         instanced: Preserve component instancing in GLB export (default False).
         binary_stl: Write binary STL (True, default) or ASCII STL (False).
+        binary_ply: Write binary PLY (True) or ASCII PLY (False, default).
         latitude: Optional WGS84 latitude in degrees for KMZ placement.
         longitude: Optional WGS84 longitude in degrees for KMZ placement.
         heading: Optional clockwise heading in degrees from true north for KMZ (default 0.0).
@@ -1767,12 +1773,14 @@ def file_export(
     result = _file_export(
         path,
         format=format,
+        out_path=out_path,
         output_path=output_path,
         output_dir=output_dir,
         units=units,
         textures=textures,
         instanced=instanced,
         binary_stl=binary_stl,
+        binary_ply=binary_ply,
         latitude=latitude,
         longitude=longitude,
         heading=heading,

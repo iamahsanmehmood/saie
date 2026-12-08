@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Changed — File Export Coverage & Safety (`file_export`)
+- **All 9 OpenSKP 1.8.0 exporters exposed (`glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, `dxf`)**: Added `ply` (ASCII and `--binary-ply` / `binary_ply=True`) and `json` (`openskp.export.json_export`) to `core/file_mode.py`, the `file_export` MCP tool (server total remains 76 tools), and `saie file export`.
+- **Overwrite protection & `out_path` support**: `file_export` now accepts `out_path` (alongside backward-compatible `output_path`), strictly refuses to overwrite the input `.skp` file, and returns `supported_formats` when an unknown format is requested.
+- **Full format read-back tests**: Upgraded `tests/unit/test_file_mode.py` so every one of the 9 export formats is written from OpenSKP-generated models and parsed back structurally in CI (glTF 2.0 JSON+BIN chunks for GLB, vertex/face/MTL parsing for OBJ, binary & ASCII triangle unpacking for STL, header + vertex/face counts for ASCII & binary PLY, ISO-10303-21 IFC4 entity checks for IFC, `xml.etree.ElementTree` XML validation for DAE and KMZ KML+DAE, `json.loads` schema checks for JSON, and `ezdxf.readfile()` + `audit()` for DXF).
+
 ### Added — Knowledge Skills (Part 2)
 - **Two additional domain skills under `skills/<name>/SKILL.md`** (bringing total built-in skills to **5 MCP prompts** and **10 MCP resources**, bundled in wheels and listed in `AGENTS.md` and `mcp.instructions`):
   - `lgs-framing` ([reference-sections-and-checks.md](skills/lgs-framing/reference-sections-and-checks.md)): General cold-formed / light gauge steel framing knowledge—member names and roles, open-section face-count invariant (`2p + 4`), mil vs metric BMT thickness naming, panelised hierarchy, the inward-facing envelope rule and stud-in-track seating, conventional header-and-jack vs trussed opening assemblies, screwed mechanical connections and fabrication features, roof trusses (common, truncated hip girder, jack), hip-rafter slope table, ground-up staged build sequence, and relational checks before finishing.

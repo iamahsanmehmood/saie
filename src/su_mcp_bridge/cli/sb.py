@@ -452,14 +452,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_qty.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_exp = file_sub.add_parser(
-        "export", help="Export .skp to GLB, IFC, DAE, KMZ, DXF, OBJ, or STL"
+        "export", help="Export .skp to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF"
     )
     p_f_exp.add_argument("path", help="Path to source .skp file")
     p_f_exp.add_argument(
         "--format",
         "-f",
         required=True,
-        choices=["glb", "ifc", "dae", "kmz", "dxf", "obj", "stl"],
+        choices=["glb", "obj", "stl", "ply", "ifc", "dae", "kmz", "json", "dxf"],
         help="Target export format",
     )
     p_f_exp.add_argument("--output", "-o", default="", help="Destination output file path")
@@ -487,6 +487,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Write ASCII STL instead of binary STL",
+    )
+    p_f_exp.add_argument(
+        "--binary-ply",
+        action="store_true",
+        default=False,
+        help="Write binary PLY instead of ASCII PLY",
     )
     p_f_exp.add_argument("--latitude", type=float, default=None, help="KMZ latitude (degrees)")
     p_f_exp.add_argument("--longitude", type=float, default=None, help="KMZ longitude (degrees)")
@@ -1045,12 +1051,13 @@ def cmd_file(args):
         result = file_export(
             args.path,
             format=args.format,
-            output_path=args.output,
+            out_path=args.output,
             output_dir=args.output_dir,
             units=args.units,
             textures=args.textures,
             instanced=args.instanced,
             binary_stl=not args.ascii_stl,
+            binary_ply=args.binary_ply,
             latitude=args.latitude,
             longitude=args.longitude,
             heading=args.heading,

@@ -24,9 +24,11 @@ import socket
 import struct
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any
 
+import ezdxf
 import openskp
 import pytest
 
@@ -36,6 +38,7 @@ from su_mcp_bridge.core.file_mode import (
     INCHES3_TO_M3,
     INCHES_TO_M,
     INCHES_TO_MM,
+    SUPPORTED_EXPORT_FORMATS,
     compare_saved_file,
     file_compare,
     file_export,
@@ -520,95 +523,247 @@ def test_file_quantities_non_convex_solid(geo_l_block: pathlib.Path):
 
 
 # ---------------------------------------------------------------------------
-# 5. file_export (all 7 formats + project folder routing)
+# 5. file_export (all 9 OpenSKP 1.8.0 formats with structural read-back)
 # ---------------------------------------------------------------------------
 
 
-def test_file_export_all_seven_formats(
+def _parse_glb_chunks(glb_bytes: bytes) -> tuple[dict[str, Any], bytes]:
+    """Parse a binary glTF 2.0 (.glb) container into (json_dict, bin_bytes)."""
+    assert len(glb_bytes) >= 12
+    magic, version, total_len = struct.unpack_from("<4sII", glb_bytes, 0)
+    assert magic == b"glTF"
+    assert version == 2
+    assert total_len == len(glb_bytes)
+
+    offset = 12
+    json_chunk: dict[str, Any] | None = None
+    bin_chunk = b""
+    while offset < total_len:
+        chunk_len, chunk_type = struct.unpack_from("<II", glb_bytes, offset)
+        offset += 8
+        payload = glb_bytes[offset : offset + chunk_len]
+        offset += chunk_len
+        if chunk_type == 0x4E4F534A:  # JSON
+            json_chunk = json.loads(payload.decode("utf-8").rstrip(" \x00"))
+        elif chunk_type == 0x004E4942:  # BIN
+            bin_chunk = payload
+    assert json_chunk is not None, "GLB missing JSON chunk"
+    return json_chunk, bin_chunk
+
+
+def test_file_export_all_nine_formats_with_readback(
     vff_building: pathlib.Path,
     geo_l_block: pathlib.Path,
     isolated_project: project_mod.ProjectContext,
+    tmp_path: pathlib.Path,
 ):
     exports_root = (isolated_project.root / "exports").resolve()
+    assert SUPPORTED_EXPORT_FORMATS == (
+        "glb",
+        "obj",
+        "stl",
+        "ply",
+        "ifc",
+        "dae",
+        "kmz",
+        "json",
+        "dxf",
+    )
 
-    # GLB (default routed into active project exports/ folder)
+    # 1. GLB (standard + instanced) — parse glTF 2.0 JSON & BIN chunks
     r_glb = file_export(str(vff_building), format="glb")
     assert "error" not in r_glb
     glb_path = pathlib.Path(r_glb["output_path"])
     assert glb_path.parent == exports_root
-    assert glb_path.read_bytes()[:4] == b"glTF"
-    assert r_glb["size_bytes"] > 0
+    gltf_json, gltf_bin = _parse_glb_chunks(glb_path.read_bytes())
+    assert gltf_json["asset"]["version"] == "2.0"
+    assert len(gltf_json["meshes"]) > 0
+    assert len(gltf_json["nodes"]) > 0
+    assert len(gltf_json["accessors"]) > 0
+    assert len(gltf_bin) >= gltf_json["buffers"][0]["byteLength"]
 
-    # GLB instanced mode
     r_iglb = file_export(
         str(vff_building),
         format="glb",
-        output_path="building_instanced.glb",
+        out_path="building_instanced.glb",
         instanced=True,
         units="mm",
     )
     assert "error" not in r_iglb
     assert pathlib.Path(r_iglb["output_path"]).parent == exports_root
-    assert pathlib.Path(r_iglb["output_path"]).read_bytes()[:4] == b"glTF"
+    igltf_json, _igltf_bin = _parse_glb_chunks(pathlib.Path(r_iglb["output_path"]).read_bytes())
+    assert igltf_json["asset"]["version"] == "2.0"
+    assert len(igltf_json["meshes"]) > 0
 
-    # IFC4
+    # 2. STL (binary & ASCII) — unpack every binary triangle & cross-check ASCII triangle count
+    # 4 closed boxes (4 * 12 = 48) + single-sided root slab w/ hole (8) = 56 triangles
+    r_stl_bin = file_export(str(vff_building), format="stl", binary_stl=True)
+    assert "error" not in r_stl_bin
+    stl_bytes = pathlib.Path(r_stl_bin["output_path"]).read_bytes()
+    stl_tri_count = struct.unpack("<I", stl_bytes[80:84])[0]
+    assert stl_tri_count == 56
+    assert len(stl_bytes) == 84 + 50 * stl_tri_count
+    for t_idx in range(stl_tri_count):
+        floats = struct.unpack_from("<12f", stl_bytes, 84 + 50 * t_idx)
+        assert all(math.isfinite(x) for x in floats)
+
+    r_stl_asc = file_export(
+        str(vff_building), format="stl", out_path="building_ascii.stl", binary_stl=False
+    )
+    assert "error" not in r_stl_asc
+    stl_asc_lines = pathlib.Path(r_stl_asc["output_path"]).read_text(encoding="utf-8").splitlines()
+    assert stl_asc_lines[0].startswith("solid ")
+    assert stl_asc_lines[-1].startswith("endsolid")
+    asc_facets = sum(1 for ln in stl_asc_lines if ln.strip().startswith("facet normal "))
+    assert asc_facets == stl_tri_count
+
+    # 3. OBJ + companion MTL — verify vertex count, face count (64: 48 box + 16 2-sided slab), and MTL
+    scene_tri_count = 64
+    r_obj = file_export(str(vff_building), format="obj")
+    assert "error" not in r_obj
+    obj_lines = pathlib.Path(r_obj["output_path"]).read_text(encoding="utf-8").splitlines()
+    obj_verts = [ln for ln in obj_lines if ln.startswith("v ")]
+    obj_faces = [ln for ln in obj_lines if ln.startswith("f ")]
+    obj_usemtls = {ln.split(None, 1)[1].strip() for ln in obj_lines if ln.startswith("usemtl ")}
+    assert len(obj_verts) > 0
+    assert len(obj_faces) == scene_tri_count
+    mtl_files = [p for p in r_obj["sidecar_files"] if p.endswith(".mtl")]
+    assert len(mtl_files) == 1
+    mtl_lines = pathlib.Path(mtl_files[0]).read_text(encoding="utf-8").splitlines()
+    mtl_names = {ln.split(None, 1)[1].strip() for ln in mtl_lines if ln.startswith("newmtl ")}
+    assert obj_usemtls.issubset(mtl_names)
+
+    # 4. PLY (ASCII & binary) — parse headers & verify vertex/face body counts
+    ply_ascii_path = tmp_path / "out_ascii.ply"
+    r_ply_a = file_export(
+        str(vff_building), format="ply", out_path=str(ply_ascii_path), binary_ply=False
+    )
+    assert "error" not in r_ply_a
+    ply_lines = ply_ascii_path.read_text(encoding="utf-8").splitlines()
+    assert ply_lines[0] == "ply"
+    assert "format ascii 1.0" in ply_lines
+    end_hdr = ply_lines.index("end_header")
+    v_count = next(
+        int(ln.split()[2]) for ln in ply_lines[:end_hdr] if ln.startswith("element vertex ")
+    )
+    f_count = next(
+        int(ln.split()[2]) for ln in ply_lines[:end_hdr] if ln.startswith("element face ")
+    )
+    assert v_count > 0
+    assert f_count == scene_tri_count
+    assert len(ply_lines) - (end_hdr + 1) == v_count + f_count
+
+    ply_bin_path = tmp_path / "out_bin.ply"
+    r_ply_b = file_export(
+        str(vff_building), format="ply", out_path=str(ply_bin_path), binary_ply=True
+    )
+    assert "error" not in r_ply_b
+    ply_raw = ply_bin_path.read_bytes()
+    hdr_end = ply_raw.index(b"end_header\n") + len(b"end_header\n")
+    ply_bin_hdr = ply_raw[:hdr_end].decode("ascii")
+    assert "format binary_little_endian 1.0" in ply_bin_hdr
+    assert f"element vertex {v_count}" in ply_bin_hdr
+    assert f"element face {f_count}" in ply_bin_hdr
+    assert len(ply_raw) > hdr_end
+
+    # 5. IFC4 — parse STEP envelope & verify key IFC4 entities
     r_ifc = file_export(str(vff_building), format="ifc")
     assert "error" not in r_ifc
     ifc_text = pathlib.Path(r_ifc["output_path"]).read_text(encoding="utf-8")
-    assert "ISO-10303-21;" in ifc_text
+    assert ifc_text.lstrip().startswith("ISO-10303-21;")
     assert "FILE_SCHEMA(('IFC4'))" in ifc_text
+    assert "IFCPROJECT(" in ifc_text
+    assert "IFCBUILDING(" in ifc_text
+    assert ("IFCTRIANGULATEDFACESET(" in ifc_text) or ("IFCFACETEDBREP(" in ifc_text)
+    assert ifc_text.rstrip().endswith("END-ISO-10303-21;")
 
-    # COLLADA DAE
+    # 6. COLLADA DAE — parse XML tree and verify geometries & visual scene nodes
     r_dae = file_export(str(vff_building), format="dae")
     assert "error" not in r_dae
-    dae_text = pathlib.Path(r_dae["output_path"]).read_text(encoding="utf-8")
-    assert "<COLLADA" in dae_text and "</COLLADA>" in dae_text
+    dae_root = ET.fromstring(pathlib.Path(r_dae["output_path"]).read_text(encoding="utf-8"))
+    assert dae_root.tag.endswith("COLLADA")
+    geoms = [el for el in dae_root.iter() if el.tag.endswith("geometry")]
+    tris_els = [el for el in dae_root.iter() if el.tag.endswith("triangles")]
+    nodes = [el for el in dae_root.iter() if el.tag.endswith("node")]
+    assert len(geoms) > 0
+    assert sum(int(el.attrib.get("count", "0")) for el in tris_els) == scene_tri_count
+    assert len(nodes) > 0
 
-    # KMZ with explicit coordinates (non-geolocated model)
+    # 7. KMZ (explicit lat/lon + model's GeoReference) — parse KML and embedded DAE as XML
     r_kmz_err = file_export(str(vff_building), format="kmz")
     assert "error" in r_kmz_err
     r_kmz = file_export(str(vff_building), format="kmz", latitude=48.8584, longitude=2.2945)
     assert "error" not in r_kmz
     with zipfile.ZipFile(r_kmz["output_path"], "r") as zf:
         names = set(zf.namelist())
-        assert "doc.kml" in names
-        assert "models/model.dae" in names
+        assert "doc.kml" in names and "models/model.dae" in names
+        kml_root = ET.fromstring(zf.read("doc.kml").decode("utf-8"))
+        lat_vals = [
+            float(el.text) for el in kml_root.iter() if el.tag.endswith("latitude") and el.text
+        ]
+        lon_vals = [
+            float(el.text) for el in kml_root.iter() if el.tag.endswith("longitude") and el.text
+        ]
+        assert any(math.isclose(v, 48.8584, abs_tol=1e-4) for v in lat_vals)
+        assert any(math.isclose(v, 2.2945, abs_tol=1e-4) for v in lon_vals)
+        kmz_dae_root = ET.fromstring(zf.read("models/model.dae").decode("utf-8"))
+        assert kmz_dae_root.tag.endswith("COLLADA")
 
-    # KMZ using model's own GeoReference dictionary (no explicit lat/lon)
     r_kmz_geo = file_export(str(geo_l_block), format="kmz")
     assert "error" not in r_kmz_geo
     with zipfile.ZipFile(r_kmz_geo["output_path"], "r") as zf:
-        assert "doc.kml" in zf.namelist()
+        kml_geo = ET.fromstring(zf.read("doc.kml").decode("utf-8"))
+        assert kml_geo.tag.endswith("kml")
 
-    # DXF
+    # 8. JSON — parse exported JSON and verify model metadata & scene hierarchy
+    json_out = tmp_path / "building.json"
+    r_json = file_export(str(vff_building), format="json", out_path=str(json_out))
+    assert "error" not in r_json
+    jdata = json.loads(json_out.read_text(encoding="utf-8"))
+    assert jdata["sketchup_version"].strip("{}") == "25.0.571"
+    assert len(jdata["materials"]) == 3
+    assert len(jdata["layers"]) == 4
+    assert jdata["total_definitions"] == 4
+    assert jdata["total_meshes"] > 0
+    assert "scene_hierarchy" in jdata
+
+    # 9. DXF — read back with ezdxf and verify zero audit errors
     r_dxf = file_export(str(vff_building), format="dxf")
     assert "error" not in r_dxf
-    dxf_text = pathlib.Path(r_dxf["output_path"]).read_text(encoding="utf-8")
-    assert "SECTION" in dxf_text and "ENTITIES" in dxf_text and "EOF" in dxf_text
+    dxf_doc = ezdxf.readfile(r_dxf["output_path"])
+    msp_entities = list(dxf_doc.modelspace())
+    assert len(msp_entities) > 0
+    assert dxf_doc.audit().errors == []
 
-    # OBJ + companion MTL
-    r_obj = file_export(str(vff_building), format="obj")
-    assert "error" not in r_obj
-    obj_text = pathlib.Path(r_obj["output_path"]).read_text(encoding="utf-8")
-    assert "v " in obj_text and "f " in obj_text
-    assert any(p.endswith(".mtl") for p in r_obj["sidecar_files"])
 
-    # STL (binary and ASCII)
-    r_stl_bin = file_export(str(vff_building), format="stl", binary_stl=True)
-    assert "error" not in r_stl_bin
-    stl_bytes = pathlib.Path(r_stl_bin["output_path"]).read_bytes()
-    tri_count = struct.unpack("<I", stl_bytes[80:84])[0]
-    assert tri_count > 0
-    assert len(stl_bytes) == 84 + 50 * tri_count
+def test_file_export_overwrite_guard_and_unknown_format(
+    vff_building: pathlib.Path,
+    tmp_path: pathlib.Path,
+):
+    original_sha = hashlib.sha256(vff_building.read_bytes()).hexdigest()
 
-    r_stl_asc = file_export(
-        str(vff_building), format="stl", output_path="building_ascii.stl", binary_stl=False
+    # Refuses to overwrite the input file via either out_path or output_path
+    r_ow1 = file_export(str(vff_building), format="obj", out_path=str(vff_building))
+    assert "error" in r_ow1 and "overwrite" in r_ow1["error"].lower()
+
+    r_ow2 = file_export(str(vff_building), format="glb", output_path=str(vff_building))
+    assert "error" in r_ow2 and "overwrite" in r_ow2["error"].lower()
+    assert hashlib.sha256(vff_building.read_bytes()).hexdigest() == original_sha
+
+    # Refuses unknown format and lists every supported format
+    r_unk = file_export(str(vff_building), format="fbx")
+    assert "error" in r_unk
+    assert r_unk["supported_formats"] == list(SUPPORTED_EXPORT_FORMATS)
+    for fmt in SUPPORTED_EXPORT_FORMATS:
+        assert fmt in r_unk["error"]
+
+    # Conflicting out_path + output_path or half-supplied KMZ coords rejected
+    assert "error" in file_export(
+        str(vff_building),
+        format="obj",
+        out_path=str(tmp_path / "a.obj"),
+        output_path=str(tmp_path / "b.obj"),
     )
-    assert "error" not in r_stl_asc
-    assert pathlib.Path(r_stl_asc["output_path"]).read_text(encoding="utf-8").startswith("solid ")
-
-    # Validation errors
-    assert "error" in file_export(str(vff_building), format="fbx")
     assert "error" in file_export(str(vff_building), format="kmz", latitude=10.0)
 
 
@@ -895,23 +1050,37 @@ def test_cli_file_subcommands(vff_building: pathlib.Path, tmp_path: pathlib.Path
     assert r.returncode == 0, r.stderr
     assert "HiddenHelpers" not in json.loads(r.stdout)["face_area_by_tag"]
 
-    # export
+    # export (ifc, ply, json, plus overwrite guard)
     out_dir = tmp_path / "cli_exports"
-    r = _run_cli(
+    for fmt in ("ifc", "ply", "json"):
+        r = _run_cli(
+            "file",
+            "export",
+            str(vff_building),
+            "--format",
+            fmt,
+            "--output-dir",
+            str(out_dir),
+            "--json",
+            dead_port=port,
+        )
+        assert r.returncode == 0, r.stderr
+        exp = json.loads(r.stdout)
+        assert exp["status"] == "exported"
+        assert pathlib.Path(exp["output_path"]).exists()
+
+    r_exp_ow = _run_cli(
         "file",
         "export",
         str(vff_building),
         "--format",
-        "ifc",
-        "--output-dir",
-        str(out_dir),
-        "--json",
+        "obj",
+        "--output",
+        str(vff_building),
         dead_port=port,
     )
-    assert r.returncode == 0, r.stderr
-    exp = json.loads(r.stdout)
-    assert exp["status"] == "exported"
-    assert pathlib.Path(exp["output_path"]).exists()
+    assert r_exp_ow.returncode != 0
+    assert "overwrite" in r_exp_ow.stderr.lower()
 
     # provenance
     r = _run_cli("file", "provenance", str(vff_building), "--json", dead_port=port)
