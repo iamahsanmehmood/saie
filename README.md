@@ -368,6 +368,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 88 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
+| [OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder (library → native tools → generate) and optional external generator boundaries (Sculta, `manifold3d`, `build123d`) |
 | [evals/README.md](evals/README.md) | Offline Stage 3 brief evaluations (`lgs_wall_panel`, `single_room_house`), `file_*` grading checks, and explicit reference plans |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
 | [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 26 `saie` / `sb` subcommands |
