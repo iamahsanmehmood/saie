@@ -2140,9 +2140,14 @@ def library_index(
     origin sits relative to the bounds, and a small PNG thumbnail if an
     embedded VFF preview image is present.
 
-    Saves the index as JSON (default ``<folder>/.saie_library_index.json``) with
-    a per-file cache key ``(path, size_bytes, mtime_ns)`` so subsequent runs
-    only re-parse new or changed files. Never indexes any default directory.
+    Unless ``index_path`` is given, both the JSON index
+    (``<folder>/.saie_library_index.json``) and the thumbnail folder
+    (``<folder>/.saie_library_thumbs/``) are written inside ``folder`` (when
+    ``index_path`` is given, ``.saie_library_thumbs/`` is written next to
+    ``index_path``). Thumbnail paths are stored relative to the index file's
+    directory so moving the library folder keeps references valid. A per-file
+    cache key ``(path, size_bytes, mtime_ns)`` ensures subsequent runs only
+    re-parse new or changed files. Never indexes any default directory.
 
     Args:
         folder: Path to a folder containing ``.skp`` files (required).

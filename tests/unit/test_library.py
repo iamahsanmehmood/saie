@@ -23,6 +23,7 @@ import json
 import math
 import os
 import pathlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -546,4 +547,91 @@ def test_thumbnail_extraction_handles_real_vff_preview_and_skips_placeholder(
     assert thumb["source"] == "meta/preview_thumbnail.png"
     assert thumb["width"] == 128
     assert thumb["height"] == 100
-    assert pathlib.Path(thumb["path"]).is_file()
+    assert not pathlib.Path(thumb["path"]).is_absolute()
+    assert thumb["path"].startswith(".saie_library_thumbs/")
+    assert (tmp_path / thumb["path"]).is_file()
+
+
+def _embed_preview_thumbnail(skp_path: pathlib.Path, size: tuple[int, int] = (200, 160)) -> None:
+    """Replace VFF's 1x1 preview placeholder with a real PNG while preserving the VFF header."""
+    raw = skp_path.read_bytes()
+    pk_off = raw.find(b"PK\x03\x04")
+    assert pk_off >= 0, "Expected VFF ZIP archive inside .skp"
+    vff_preamble = raw[:pk_off]
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, (90, 140, 190)).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    zip_out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(raw[pk_off:]), "r") as zin,
+        zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+    ):
+        replaced = False
+        for info in zin.infolist():
+            if info.filename.lower() == "meta/preview_thumbnail.png":
+                zout.writestr(info, png_bytes)
+                replaced = True
+            else:
+                zout.writestr(info, zin.read(info.filename))
+        if not replaced:
+            zout.writestr("meta/preview_thumbnail.png", png_bytes)
+    skp_path.write_bytes(vff_preamble + zip_out.getvalue())
+
+
+def test_moved_library_folder_keeps_relative_thumbnail_paths_and_cache_valid(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Moving an indexed library folder preserves thumbnail paths, search results, and cache hits."""
+    orig_dir = _build_sample_library(tmp_path / "orig_lib")
+    _embed_preview_thumbnail(orig_dir / "Oak_Dining_Chair.skp")
+
+    res1 = library_index(str(orig_dir))
+    assert "error" not in res1
+    idx_path = orig_dir / INDEX_FILENAME
+    raw_idx = json.loads(idx_path.read_text(encoding="utf-8"))
+    chair_raw = next(e for e in raw_idx["entries"] if e["rel_path"] == "Oak_Dining_Chair.skp")
+    assert chair_raw["thumbnail"] is not None
+    rel_thumb = chair_raw["thumbnail"]["path"]
+    assert not pathlib.Path(rel_thumb).is_absolute()
+    assert rel_thumb.startswith(".saie_library_thumbs/")
+    assert (orig_dir / rel_thumb).is_file()
+
+    # Move the entire library folder (including .saie_library_index.json and .saie_library_thumbs/)
+    moved_dir = tmp_path / "relocated_lib"
+    shutil.move(str(orig_dir), str(moved_dir))
+    assert not orig_dir.exists()
+
+    # 1. Search immediately after moving (without re-indexing): thumbnail & file_path stay valid
+    srch = library_search(query="chair", folder=str(moved_dir))
+    assert "error" not in srch
+    assert len(srch["matches"]) == 1
+    match = srch["matches"][0]
+    assert match["thumbnail"]["path"] == rel_thumb
+    assert not pathlib.Path(match["thumbnail"]["path"]).is_absolute()
+    assert (moved_dir / match["thumbnail"]["path"]).is_file()
+    assert pathlib.Path(match["file_path"]).resolve() == (moved_dir / "Oak_Dining_Chair.skp").resolve()
+    assert pathlib.Path(match["file_path"]).is_file()
+
+    # 2. Re-indexing the moved folder gets a full cache hit (0 re-parses) and updates file_path
+    parsed_calls: list[str] = []
+    orig_index_single = library_mod._index_single_file
+
+    def _spy(skp_path: pathlib.Path, rel_path: str, *args: Any, **kwargs: Any):
+        parsed_calls.append(rel_path)
+        return orig_index_single(skp_path, rel_path, *args, **kwargs)
+
+    monkeypatch.setattr(library_mod, "_index_single_file", _spy)
+
+    res2 = library_index(str(moved_dir))
+    assert "error" not in res2
+    assert parsed_calls == []
+    assert res2["indexed_count"] == 0
+    assert res2["cached_count"] == 5
+    chair_after = next(e for e in res2["entries"] if e["rel_path"] == "Oak_Dining_Chair.skp")
+    assert chair_after["thumbnail"]["path"] == rel_thumb
+    assert (moved_dir / chair_after["thumbnail"]["path"]).is_file()
+    assert pathlib.Path(chair_after["file_path"]).resolve() == (
+        moved_dir / "Oak_Dining_Chair.skp"
+    ).resolve()

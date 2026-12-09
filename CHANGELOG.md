@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Changed — Portable Relative Thumbnail Paths in `library_index`
+- Stored extracted thumbnail paths in `.saie_library_index.json` relative to the index file's directory (e.g. `.saie_library_thumbs/<hash>.png`) instead of absolute paths, resolved relative thumbnail paths during cache validation, and resolved moved `file_path` entries cleanly in `library_search` and cached `library_index` runs so relocating a library folder preserves thumbnails and cache hits.
+- Documented in `docs/MCP_TOOLS.md` and the `library_index` docstring that both the index JSON and `.saie_library_thumbs/` folder are written inside `folder` unless `index_path` is given.
+- Added a moved-folder test in `tests/unit/test_library.py` verifying thumbnail path portability, search results, and zero-reparse cache hits after moving an indexed library folder.
+
 ### Added — Offline PDF & DXF Drawing Reader (`drawing_read`)
 - **New `src/su_mcp_bridge/core/drawing_read.py` module, MCP tool `drawing_read(path)` (92 MCP tools total / 22 offline), and CLI `saie drawing read <path>` (27 subcommands)**:
   - **PDF support (via `pypdf>=4.0.0`, pure-Python BSD-3-Clause):** extracts per-page text, dimension strings (metric, imperial, pairs, spacing, levels, pitch), scale notes, title-block fields (sheet number, title, project, scale, revision, date), sheet index entries, paper size, and vector line segments in mm from PDF path operators (`q`/`Q`/`cm`/`m`/`l`/`re`/`h`), flagging raster-only PDFs with `is_likely_scanned: true`.

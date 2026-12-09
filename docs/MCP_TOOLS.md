@@ -404,12 +404,12 @@ Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or W
 Offline component library tools backed by `openskp` (`core/library.py`). Never index or search a default directory — callers always supply `folder` (or `index_path`).
 
 ### `library_index(folder, index_path="", recursive=True, thumbnails=True)`
-Scan every `.skp` file under `folder` and save a JSON index (default `<folder>/.saie_library_index.json`) containing per-file metadata: `name`, `file_path`, `bounds_mm`, `origin_relative_to_bounds` (`bottom_center`, `bottom_min_corner`, etc.), `face_count`, `edge_count`, `instance_count`, `definitions`, `tags`, `materials`, and a resized PNG `thumbnail` (`<= 128 px`) if a non-placeholder VFF preview image exists. Each entry stores a `cache_key` (`path`, `size_bytes`, `mtime_ns`) so subsequent calls only re-parse new or changed files.
+Scan every `.skp` file under `folder` and save a JSON index containing per-file metadata: `name`, `file_path`, `bounds_mm`, `origin_relative_to_bounds` (`bottom_center`, `bottom_min_corner`, etc.), `face_count`, `edge_count`, `instance_count`, `definitions`, `tags`, `materials`, and a resized PNG `thumbnail` (`<= 128 px`) if a non-placeholder VFF preview image exists. Unless `index_path` is given, both the index file (`<folder>/.saie_library_index.json`) and the thumbnail folder (`<folder>/.saie_library_thumbs/`) are written inside `folder`; when `index_path` is given, `.saie_library_thumbs/` is written beside `index_path`. Thumbnail paths in the index are stored **relative to the index file's directory** so moving the library folder keeps thumbnail paths valid. Each entry stores a `cache_key` (`path`, `size_bytes`, `mtime_ns`) so subsequent calls only re-parse new or changed files.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `folder` | str | *(required)* | Explicit library folder containing `.skp` files |
-| `index_path` | str | `""` | Optional custom JSON index file path |
+| `index_path` | str | `""` | Optional custom JSON index file path (default: `<folder>/.saie_library_index.json`; thumbnails written to `<index_dir>/.saie_library_thumbs/`) |
 | `recursive` | bool | `True` | Scan subdirectories recursively |
 | `thumbnails` | bool | `True` | Extract small PNG thumbnails when present in VFF `.skp` files |
 

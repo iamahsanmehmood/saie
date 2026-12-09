@@ -121,19 +121,32 @@ _THUMBNAIL_PRIORITY: tuple[str, ...] = (
 )
 
 
+def _resolve_thumbnail_path(thumb_path: str, index_dir: pathlib.Path) -> pathlib.Path:
+    """Resolve a stored thumbnail path (relative to *index_dir* or legacy absolute)."""
+    p = pathlib.Path(thumb_path)
+    if p.is_absolute():
+        return p
+    return (index_dir / p).resolve()
+
+
 def _extract_thumbnail(
     skp_path: pathlib.Path,
     thumb_dir: pathlib.Path,
     rel_path: str,
     max_px: int = THUMBNAIL_MAX_PX,
+    *,
+    index_dir: pathlib.Path | None = None,
 ) -> dict[str, Any] | None:
     """Extract and resize an embedded VFF preview image if a non-placeholder image exists.
 
     Checks SketchUp VFF preview entries (``meta/preview_thumbnail.png``,
     ``meta/model_thumbnail.png``) and skips 1x1 dummy placeholders.
+    Stores ``path`` relative to *index_dir* (defaults to ``thumb_dir.parent``) in POSIX
+    form so moving a library folder does not leave stale absolute thumbnail paths.
     """
     if not zipfile.is_zipfile(skp_path):
         return None
+    base_dir = (index_dir if index_dir is not None else thumb_dir.parent).resolve()
     try:
         with zipfile.ZipFile(skp_path, "r") as zf:
             by_lower = {m.lower(): m for m in zf.namelist()}
@@ -165,11 +178,15 @@ def _extract_thumbnail(
                     img.thumbnail((max_px, max_px), Image.Resampling.LANCZOS)
                     thumb_dir.mkdir(parents=True, exist_ok=True)
                     digest = hashlib.sha256(rel_path.encode("utf-8")).hexdigest()[:16]
-                    out_file = thumb_dir / f"{digest}.png"
+                    out_file = (thumb_dir / f"{digest}.png").resolve()
                     img.save(out_file, format="PNG")
                     w, h = img.size
+                    try:
+                        stored_path = out_file.relative_to(base_dir).as_posix()
+                    except ValueError:
+                        stored_path = str(out_file)
                     return {
-                        "path": str(out_file),
+                        "path": stored_path,
                         "width": int(w),
                         "height": int(h),
                         "format": "png",
@@ -186,6 +203,7 @@ def _index_single_file(
     cache_key: dict[str, Any],
     *,
     thumb_dir: pathlib.Path,
+    index_dir: pathlib.Path,
     thumbnails: bool,
 ) -> dict[str, Any]:
     """Parse one `.skp` via OpenSKP's public API and return its library index record."""
@@ -214,7 +232,11 @@ def _index_single_file(
     info = file_mode._compute_info_from_model(resolved, model, include_provenance=True)
     def_names = sorted({d.name for d in model.definitions.values() if d.name})
     bounds_mm = info.get("bounds_mm")
-    thumb = _extract_thumbnail(resolved, thumb_dir, rel_path) if thumbnails else None
+    thumb = (
+        _extract_thumbnail(resolved, thumb_dir, rel_path, index_dir=index_dir)
+        if thumbnails
+        else None
+    )
 
     display_name = (info.get("model_name") or "").strip() or skp_path.stem
     return {
@@ -306,9 +328,13 @@ def library_index(
     """Index every `.skp` file under a user-specified *folder* via OpenSKP (offline).
 
     Never indexes a default folder — *folder* must be an explicit existing directory.
-    Saves the JSON index (default ``<folder>/.saie_library_index.json``) with per-file
-    cache keys ``(path, size_bytes, mtime_ns)`` so subsequent calls only re-parse
-    new or changed files.
+    Unless *index_path* is given, both the JSON index
+    (``<folder>/.saie_library_index.json``) and the thumbnail folder
+    (``<folder>/.saie_library_thumbs/``) are written inside *folder* (when *index_path*
+    is given, ``.saie_library_thumbs/`` is written next to *index_path*). Thumbnail paths
+    are stored relative to the index file's directory so moving the library folder keeps
+    paths valid. Per-file cache keys ``(path, size_bytes, mtime_ns)`` ensure subsequent
+    calls only re-parse new or changed files.
     """
     folder_str = (folder or "").strip()
     if not folder_str:
@@ -369,25 +395,41 @@ def library_index(
         ckey = _make_cache_key(rel_path, st)
         prev = cached_by_rel.get(rel_path)
         cache_hit = False
+        normalized_prev: dict[str, Any] | None = None
         if prev is not None and prev.get("cache_key") == ckey:
             prev_thumb = prev.get("thumbnail")
             thumb_ok = True
+            updated_thumb = prev_thumb
             if thumbnails and isinstance(prev_thumb, dict) and prev_thumb.get("path"):
-                thumb_ok = pathlib.Path(prev_thumb["path"]).is_file()
+                raw_tpath = str(prev_thumb["path"])
+                resolved_thumb = _resolve_thumbnail_path(raw_tpath, idx_file.parent)
+                thumb_ok = resolved_thumb.is_file()
+                if thumb_ok and pathlib.Path(raw_tpath).is_absolute():
+                    try:
+                        rel_t = resolved_thumb.resolve().relative_to(idx_file.parent.resolve())
+                        updated_thumb = dict(prev_thumb)
+                        updated_thumb["path"] = rel_t.as_posix()
+                    except ValueError:
+                        pass
             if thumb_ok:
                 cache_hit = True
+                normalized_prev = dict(prev)
+                normalized_prev["file_path"] = str(abs_path)
+                if updated_thumb is not prev_thumb:
+                    normalized_prev["thumbnail"] = updated_thumb
 
-        if cache_hit and prev is not None:
+        if cache_hit and normalized_prev is not None:
             cached_count += 1
-            if prev.get("error"):
+            if normalized_prev.get("error"):
                 error_count += 1
-            entries.append(prev)
+            entries.append(normalized_prev)
         else:
             entry = _index_single_file(
                 abs_path,
                 rel_path,
                 ckey,
                 thumb_dir=thumb_dir,
+                index_dir=idx_file.parent,
                 thumbnails=thumbnails,
             )
             indexed_count += 1
@@ -582,10 +624,34 @@ def library_search(
         scored.append((-score, str(entry.get("rel_path", "")), entry))
 
     scored.sort(key=lambda item: (item[0], item[1]))
-    matches = [item[2] for item in scored[:limit]]
+    resolved_folder = (
+        pathlib.Path(folder_str).expanduser().resolve() if folder_str else idx_file.parent
+    )
+    matches: list[dict[str, Any]] = []
+    for _score, _rel, raw_entry in scored[:limit]:
+        entry_copy = dict(raw_entry)
+        rel_p = entry_copy.get("rel_path")
+        stored_fp = entry_copy.get("file_path")
+        if isinstance(rel_p, str) and rel_p:
+            candidate_fp = (resolved_folder / rel_p).resolve()
+            if candidate_fp.is_file() and (
+                not stored_fp or not pathlib.Path(str(stored_fp)).is_file() or bool(folder_str)
+            ):
+                entry_copy["file_path"] = str(candidate_fp)
+        matches.append(entry_copy)
+
+    effective_folder = (
+        str(resolved_folder)
+        if folder_str
+        else (
+            str(idx_file.parent)
+            if not data.get("folder") or not pathlib.Path(str(data["folder"])).is_dir()
+            else str(data["folder"])
+        )
+    )
 
     return {
-        "folder": data.get("folder", folder_str),
+        "folder": effective_folder,
         "index_path": str(idx_file),
         "query": query,
         "total_indexed": valid_entries,
