@@ -726,6 +726,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output .skp container format (default: vff)",
     )
     p_a_fetch.add_argument(
+        "--max-mb",
+        type=float,
+        default=500.0,
+        help="Maximum cumulative download / uncompressed ZIP size in MB (default: 500)",
+    )
+    p_a_fetch.add_argument(
         "--overwrite",
         action="store_true",
         default=False,
@@ -1502,6 +1508,7 @@ def cmd_asset(args):
             convert_to_skp=not args.no_skp,
             soften_angle_deg=args.soften_angle_deg,
             skp_format=args.skp_format,
+            max_mb=args.max_mb,
             overwrite=args.overwrite,
         )
         _emit_file_result(result, as_json)

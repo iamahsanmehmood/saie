@@ -432,7 +432,7 @@ Search an existing library index by space-separated keywords (matching all words
 
 ## CC0 Public Assets (no SketchUp needed) (2)
 
-CC0-only public asset search and download tools (`core/asset_fetch.py`) backed by the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, *"Powered by Poly Haven"*) and **ambientCG** (`https://ambientcg.com/api/v2/full_json`). Never scrapes HTML, strictly refuses 3D Warehouse and any non-CC0 asset, and never downloads into a default directory.
+CC0-only public asset search and download tools (`core/asset_fetch.py`) backed by the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, *"Powered by Poly Haven"*) and **ambientCG** API v3 (`https://ambientcg.com/api/v3/assets`). Never scrapes HTML, strictly refuses 3D Warehouse and any non-CC0 asset, caps JSON API metadata responses at 50 MB, streams downloads in chunks under a configurable `max_mb` cap (default 500 MB), and never downloads into a default directory.
 
 ### `asset_search(query="", source="all", asset_type="all", limit=20)`
 Search CC0 3D models, PBR materials, and HDRIs across Poly Haven and ambientCG. Filters out any entry declaring a non-CC0 licence and returns normalized metadata (`source`, `asset_id`, `name`, `asset_type`, `author`, `licence`, `licence_url`, `source_url`, `categories`, `tags`, `dimensions_mm` when available, `thumbnail_url`).
@@ -444,8 +444,8 @@ Search CC0 3D models, PBR materials, and HDRIs across Poly Haven and ambientCG. 
 | `asset_type` | str | `"all"` | `"all"`, `"model"`, `"material"`, or `"hdri"` |
 | `limit` | int | `20` | Maximum results (`1..100`) |
 
-### `asset_fetch(asset_id, source, folder, resolution="1k", file_format="auto", convert_to_skp=True, soften_angle_deg=20.0, skp_format="vff", overwrite=False)`
-Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset_id>/`, verify MD5 checksums when provided, write `manifest.json` next to the downloaded files (and update `<folder>/manifest.json`), and—when `convert_to_skp=True`—write `<asset_id>.skp` (via `file_import_mesh` for `.gltf`/`.glb`/`.obj` models, or a 1000 × 1000 mm swatch component with sampled diffuse RGB for PBR materials) storing `source_url`, `author`, `licence` (`CC0 1.0`), and `licence_url` in the component's `saie_asset` attribute dictionary. Refuses non-CC0 licences, 3D Warehouse, empty `folder`, path traversal / zip-slip, and overwriting unless `overwrite=True`.
+### `asset_fetch(asset_id, source, folder, resolution="1k", file_format="auto", convert_to_skp=True, soften_angle_deg=20.0, skp_format="vff", max_mb=500.0, overwrite=False)`
+Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset_id>/`, streaming files in chunks to temporary files and enforcing `max_mb` (default `500.0` MB) against HTTP `Content-Length`, running streamed byte totals, and total uncompressed ZIP size before extracting anything. Any size-limit, licence, checksum, or extraction error deletes all temporary files and leaves nothing behind. Writes `manifest.json` next to the downloaded files (and updates `<folder>/manifest.json`), and—when `convert_to_skp=True`—writes `<asset_id>.skp` (via `file_import_mesh` for `.gltf`/`.glb`/`.obj` models, or a 1000 × 1000 mm swatch component with sampled diffuse RGB for PBR materials) storing `source_url`, `author`, `licence` (`CC0 1.0`), and `licence_url` in the component's `saie_asset` attribute dictionary.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
@@ -457,4 +457,5 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 | `convert_to_skp` | bool | `True` | Automatically write `<asset_id>.skp` with `saie_asset` provenance attributes |
 | `soften_angle_deg` | float | `20.0` | Dihedral edge softening angle (degrees) passed to `file_import_mesh` |
 | `skp_format` | str | `"vff"` | Output `.skp` format: `"vff"` (SketchUp 2021+) or `"classic"` |
+| `max_mb` | float | `500.0` | Maximum cumulative download / uncompressed ZIP size in MB (checked before and during streaming) |
 | `overwrite` | bool | `False` | Allow replacing an existing downloaded asset (refused by default) |

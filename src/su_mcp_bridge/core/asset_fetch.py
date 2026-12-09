@@ -2,12 +2,16 @@
 
 Supports ONLY verified CC0 public REST APIs:
   - **Poly Haven** (``https://api.polyhaven.com``) — CC0 1.0 models, PBR textures, HDRIs.
-  - **ambientCG** (``https://ambientcg.com/api/v2/full_json``) — CC0 1.0 materials, decals, terrains, HDRIs.
+  - **ambientCG** (``https://ambientcg.com/api/v3/assets``) — CC0 1.0 materials, 3D models,
+    terrains, decals, HDRIs (API v3; v2 no longer receives updates).
 
 Strict policy:
   - Uses official public JSON APIs only (never scrapes HTML pages).
   - Refuses 3D Warehouse (prohibited by its terms) and any non-allowlisted source.
   - Refuses any asset whose metadata declares a non-CC0 licence before writing files.
+  - Streams file downloads in chunks with a configurable ``max_mb`` cap (default 500 MB)
+    checked against ``Content-Length``, running streamed bytes, and total uncompressed ZIP size.
+  - Caps JSON API metadata responses at 50 MB.
   - Never uses a default download folder — callers must supply ``folder`` explicitly.
   - Records ``source_url``, ``author``, and ``licence`` both inside the generated ``.skp``
     component's ``saie_asset`` attribute dictionary and in ``manifest.json`` next to the files.
@@ -17,9 +21,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
+import shutil
 import tempfile
 import urllib.error
 import urllib.parse
@@ -44,7 +50,11 @@ ALLOWED_SOURCES: tuple[str, ...] = ("polyhaven", "ambientcg")
 SUPPORTED_ASSET_TYPES: tuple[str, ...] = ("all", "model", "material", "hdri")
 
 POLYHAVEN_API_BASE = "https://api.polyhaven.com"
-AMBIENTCG_API_V2 = "https://ambientcg.com/api/v2/full_json"
+AMBIENTCG_API_V3 = "https://ambientcg.com/api/v3/assets"
+
+DEFAULT_MAX_MB: float = 500.0
+MAX_JSON_API_BYTES: int = 50 * 1024 * 1024  # 50 MB safety cap for JSON API responses
+DOWNLOAD_CHUNK_BYTES: int = 64 * 1024  # 64 KiB streaming chunks
 
 # Allowlisted HTTPS host suffixes per source (including official CDNs)
 _ALLOWED_HOST_SUFFIXES: dict[str, tuple[str, ...]] = {
@@ -67,6 +77,10 @@ _CC0_VALID_RE = re.compile(
 )
 
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+class DownloadSizeLimitError(ValueError):
+    """Raised when a download or ZIP archive exceeds ``max_mb`` or the JSON response cap."""
 
 
 # ---------------------------------------------------------------------------
@@ -150,6 +164,10 @@ def _validate_asset_id(asset_id: str) -> tuple[str | None, str | None]:
     return aid, None
 
 
+def _fmt_mb(num_bytes: int | float) -> str:
+    return f"{num_bytes / (1024.0 * 1024.0):.2f} MB"
+
+
 class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Ensure HTTP redirects stay on HTTPS and within the source's allowlisted hosts."""
 
@@ -174,8 +192,8 @@ class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
-def _http_get_bytes(url: str, *, source: str, timeout: float = 30.0) -> bytes:
-    """Fetch raw bytes over HTTPS from an allowlisted host with SAIE User-Agent."""
+def _http_open(url: str, *, source: str, timeout: float = 30.0) -> Any:
+    """Open an HTTPS response from an allowlisted host with SAIE User-Agent."""
     if not _is_allowed_url(url, source):
         raise ValueError(f"Refusing disallowed URL {url!r} for source {source!r}.")
     opener = urllib.request.build_opener(_AllowlistedRedirectHandler(source))
@@ -186,22 +204,55 @@ def _http_get_bytes(url: str, *, source: str, timeout: float = 30.0) -> bytes:
             "Accept": "application/json, */*",
         },
     )
-    with opener.open(req, timeout=timeout) as resp:
-        final_url = resp.geturl()
-        if final_url and not _is_allowed_url(final_url, source):
-            raise ValueError(
-                f"Refusing response from disallowed URL {final_url!r} for source {source!r}."
+    resp = opener.open(req, timeout=timeout)
+    final_url = resp.geturl() if hasattr(resp, "geturl") else url
+    if final_url and not _is_allowed_url(final_url, source):
+        resp.close()
+        raise ValueError(
+            f"Refusing response from disallowed URL {final_url!r} for source {source!r}."
+        )
+    return resp
+
+
+def _parse_content_length(headers: Any) -> int | None:
+    if headers is None:
+        return None
+    raw = headers.get("Content-Length") if hasattr(headers, "get") else None
+    if raw is None:
+        return None
+    try:
+        val = int(str(raw).strip())
+        return val if val >= 0 else None
+    except ValueError:
+        return None
+
+
+def _http_get_json(
+    url: str,
+    *,
+    source: str,
+    timeout: float = 20.0,
+    max_bytes: int = MAX_JSON_API_BYTES,
+) -> Any:
+    """Fetch a JSON API response with a strict size cap (default 50 MB)."""
+    with _http_open(url, source=source, timeout=timeout) as resp:
+        cl = _parse_content_length(getattr(resp, "headers", None))
+        if cl is not None and cl > max_bytes:
+            raise DownloadSizeLimitError(
+                f"JSON API response from {url} declares Content-Length {_fmt_mb(cl)} "
+                f"({cl} bytes), exceeding the {_fmt_mb(max_bytes)} API response limit."
             )
-        return resp.read()
-
-
-def _http_get_json(url: str, *, source: str, timeout: float = 20.0) -> Any:
-    raw = _http_get_bytes(url, source=source, timeout=timeout)
+        raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise DownloadSizeLimitError(
+                f"JSON API response from {url} exceeded the {_fmt_mb(max_bytes)} "
+                f"({max_bytes} bytes) API response limit."
+            )
     return json.loads(raw.decode("utf-8"))
 
 
 # ---------------------------------------------------------------------------
-# Safe filesystem helpers
+# Safe filesystem & streaming download helpers
 # ---------------------------------------------------------------------------
 
 
@@ -236,6 +287,162 @@ def _write_bytes_atomic(target: pathlib.Path, data: bytes) -> None:
 def _write_json_atomic(target: pathlib.Path, payload: dict[str, Any]) -> None:
     raw = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     _write_bytes_atomic(target, raw)
+
+
+class _DownloadBudget:
+    """Tracks cumulative downloaded bytes against ``max_mb`` across multi-file assets."""
+
+    def __init__(self, max_mb: float) -> None:
+        self.max_mb = float(max_mb)
+        self.max_bytes = int(round(self.max_mb * 1024.0 * 1024.0))
+        self.downloaded_bytes = 0
+
+
+def _stream_download_file(
+    url: str,
+    target: pathlib.Path,
+    *,
+    source: str,
+    budget: _DownloadBudget,
+    expected_md5: str | None,
+    timeout: float,
+) -> int:
+    """Stream *url* in chunks directly to a temporary file, enforcing *budget* and optional MD5.
+
+    Checks ``Content-Length`` before creating any file and enforces the running byte total
+    while streaming. On limit overflow, error, or MD5 mismatch, deletes the temporary file
+    immediately so no partial files are left behind.
+    """
+    with _http_open(url, source=source, timeout=timeout) as resp:
+        cl = _parse_content_length(getattr(resp, "headers", None))
+        if cl is not None and (budget.downloaded_bytes + cl) > budget.max_bytes:
+            total_decl = budget.downloaded_bytes + cl
+            raise DownloadSizeLimitError(
+                f"Download refused: {url} declares Content-Length {_fmt_mb(cl)} "
+                f"(cumulative {_fmt_mb(total_decl)}), exceeding max_mb={budget.max_mb:g} "
+                f"({_fmt_mb(budget.max_bytes)}). Raise max_mb or choose a lower resolution."
+            )
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".saie_dl_", dir=str(target.parent))
+        tmp_path = pathlib.Path(tmp_name)
+        hasher = hashlib.md5() if expected_md5 else None
+        file_bytes = 0
+
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                while True:
+                    chunk = resp.read(DOWNLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    file_bytes += len(chunk)
+                    if (budget.downloaded_bytes + file_bytes) > budget.max_bytes:
+                        total_seen = budget.downloaded_bytes + file_bytes
+                        raise DownloadSizeLimitError(
+                            f"Download aborted: {url} reached {_fmt_mb(total_seen)} while "
+                            f"streaming, exceeding max_mb={budget.max_mb:g} "
+                            f"({_fmt_mb(budget.max_bytes)}). Raise max_mb or choose a lower resolution."
+                        )
+                    fh.write(chunk)
+                    if hasher is not None:
+                        hasher.update(chunk)
+
+            if hasher is not None and expected_md5:
+                actual = hasher.hexdigest().lower()
+                if actual != expected_md5.strip().lower():
+                    raise ValueError(
+                        f"MD5 checksum mismatch for {url}: expected {expected_md5}, got {actual}."
+                    )
+
+            os.replace(str(tmp_path), str(target))
+            budget.downloaded_bytes += file_bytes
+            return file_bytes
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
+
+class _BoundedReader:
+    """File-like stream wrapper that enforces an upper byte cap during ``shutil.copyfileobj``."""
+
+    def __init__(self, inner: Any, remaining_limit: int, *, max_mb: float, label: str) -> None:
+        self._inner = inner
+        self._remaining_limit = remaining_limit
+        self._max_mb = max_mb
+        self._label = label
+        self.bytes_read = 0
+
+    def read(self, size: int = -1) -> bytes:
+        to_read = DOWNLOAD_CHUNK_BYTES if size is None or size < 0 else size
+        data = self._inner.read(to_read)
+        if not data:
+            return data
+        self.bytes_read += len(data)
+        if self.bytes_read > self._remaining_limit:
+            raise DownloadSizeLimitError(
+                f"ZIP extraction aborted: {self._label} exceeded max_mb={self._max_mb:g} "
+                f"while decompressing. Raise max_mb or choose a lower resolution."
+            )
+        return data
+
+
+def _extract_zip_safely(
+    zip_path: pathlib.Path,
+    dest_dir: pathlib.Path,
+    *,
+    budget: _DownloadBudget,
+) -> list[pathlib.Path]:
+    """Safely extract *zip_path* into *dest_dir* with zip-slip and zip-bomb guards.
+
+    Checks every member path AND the sum of declared ``file_size`` across all entries against
+    ``budget.max_bytes`` before extracting anything, then streams each member via
+    ``shutil.copyfileobj`` through a bounded reader instead of ``zf.read()`` into memory.
+    """
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        members: list[tuple[zipfile.ZipInfo, pathlib.Path]] = []
+        total_uncompressed = 0
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            target = _safe_rel_target(dest_dir, info.filename)
+            total_uncompressed += max(0, int(info.file_size))
+            members.append((info, target))
+
+        if total_uncompressed > budget.max_bytes:
+            raise DownloadSizeLimitError(
+                f"ZIP archive {zip_path.name!r} declares {_fmt_mb(total_uncompressed)} "
+                f"({total_uncompressed} bytes) total uncompressed size, exceeding "
+                f"max_mb={budget.max_mb:g} ({_fmt_mb(budget.max_bytes)}). "
+                "Raise max_mb or choose a lower resolution."
+            )
+
+        extracted: list[pathlib.Path] = []
+        extracted_total = 0
+        for info, target in members:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=".saie_uz_", dir=str(target.parent))
+            tmp_path = pathlib.Path(tmp_name)
+            try:
+                remaining = budget.max_bytes - extracted_total
+                with (
+                    zf.open(info, "r") as zsrc,
+                    os.fdopen(fd, "wb") as out_fh,
+                ):
+                    bounded = _BoundedReader(
+                        zsrc,
+                        remaining,
+                        max_mb=budget.max_mb,
+                        label=f"{zip_path.name}:{info.filename}",
+                    )
+                    shutil.copyfileobj(bounded, out_fh, length=DOWNLOAD_CHUNK_BYTES)
+                    extracted_total += bounded.bytes_read
+                os.replace(str(tmp_path), str(target))
+                extracted.append(target)
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+
+    return extracted
 
 
 # ---------------------------------------------------------------------------
@@ -350,19 +557,20 @@ def _search_polyhaven(
 
 
 # ---------------------------------------------------------------------------
-# ambientCG helpers
+# ambientCG API v3 helpers (https://ambientcg.com/api/v3/assets)
 # ---------------------------------------------------------------------------
 
-_ACG_DATATYPE_TO_KIND: dict[str, str] = {
-    "3DModel": "model",
-    "Terrain": "model",
-    "Material": "material",
-    "Decal": "material",
-    "Atlas": "material",
-    "PlainTexture": "material",
-    "Brush": "material",
-    "Substance": "material",
-    "HDRI": "hdri",
+_ACG_V3_TYPE_TO_KIND: dict[str, str] = {
+    "3d-model": "model",
+    "terrain": "model",
+    "material": "material",
+    "decal": "material",
+    "atlas": "material",
+    "plain-image": "material",
+    "brush": "material",
+    "substance": "material",
+    "hdri": "hdri",
+    "hdri-element": "hdri",
 }
 
 
@@ -374,6 +582,18 @@ def _acg_author_string(meta: dict[str, Any]) -> str:
     return "ambientCG (Lennart Demes)"
 
 
+def _acg_filename_from_url(dl_url: str, asset_id: str, ext: str) -> str:
+    parsed = urllib.parse.urlparse(dl_url)
+    q = urllib.parse.parse_qs(parsed.query)
+    if q.get("file") and q["file"][0].strip():
+        return pathlib.PurePosixPath(q["file"][0].strip()).name
+    path_name = pathlib.PurePosixPath(parsed.path).name
+    if path_name and "." in path_name:
+        return path_name
+    suffix = f".{ext.lstrip('.')}" if ext else ".bin"
+    return f"{asset_id}{suffix}"
+
+
 def _search_ambientcg(
     query: str,
     *,
@@ -382,32 +602,31 @@ def _search_ambientcg(
     timeout: float,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     params: dict[str, str] = {
-        "include": "tagData,previewData,downloadData",
+        "include": "type,title,url,tags,downloads",
         "limit": str(max(1, min(limit * 2, 100))),
-        "sort": "Popular",
+        "sort": "popular",
     }
     if query.strip():
         params["q"] = query.strip()
     if asset_type == "material":
-        params["type"] = "Material"
+        params["type"] = "material"
     elif asset_type == "hdri":
-        params["type"] = "HDRI"
+        params["type"] = "hdri"
     elif asset_type == "model":
-        # ambientCG API v2 accepts Terrain (OBJ) and 3DModel; client-side filter enforces kind
-        params["type"] = "Terrain"
+        params["type"] = "3d-model,terrain"
 
-    url = f"{AMBIENTCG_API_V2}?{urllib.parse.urlencode(params)}"
+    url = f"{AMBIENTCG_API_V3}?{urllib.parse.urlencode(params)}"
     payload = _http_get_json(url, source="ambientcg", timeout=timeout)
     if not isinstance(payload, dict):
-        raise ValueError("Unexpected ambientCG API response shape (expected JSON object)")
+        raise ValueError("Unexpected ambientCG API v3 response shape (expected JSON object)")
 
     warnings: list[str] = []
     results: list[dict[str, Any]] = []
 
-    for meta in payload.get("foundAssets") or []:
+    for meta in payload.get("assets") or []:
         if not isinstance(meta, dict):
             continue
-        aid = str(meta.get("assetId") or "").strip()
+        aid = str(meta.get("id") or "").strip()
         if not aid:
             continue
         ok_lic, _lic_msg = _check_metadata_licence(meta, "ambientcg")
@@ -415,35 +634,29 @@ def _search_ambientcg(
             warnings.append(f"Skipped ambientCG asset {aid!r} with non-CC0 licence.")
             continue
 
-        raw_dt = str(meta.get("dataType") or "")
-        kind = _ACG_DATATYPE_TO_KIND.get(raw_dt, "other")
+        raw_type = str(meta.get("type") or "").strip().lower()
+        kind = _ACG_V3_TYPE_TO_KIND.get(raw_type, "other")
         if asset_type != "all" and kind != asset_type:
             continue
-
-        preview_img = meta.get("previewImage")
-        thumb_url = None
-        if isinstance(preview_img, dict) and preview_img:
-            thumb_url = (
-                preview_img.get("256-PNG")
-                or preview_img.get("128-PNG")
-                or next(iter(preview_img.values()))
-            )
 
         results.append(
             {
                 "source": "ambientcg",
                 "asset_id": aid,
-                "name": str(meta.get("displayName") or aid),
+                "name": str(meta.get("title") or aid),
                 "asset_type": kind,
-                "raw_data_type": raw_dt,
+                "raw_data_type": raw_type,
                 "author": _acg_author_string(meta),
                 "licence": CC0_LICENCE,
                 "licence_url": CC0_LICENCE_URL,
-                "source_url": str(meta.get("shortLink") or f"https://ambientcg.com/a/{aid}"),
-                "api_url": f"{AMBIENTCG_API_V2}?id={urllib.parse.quote(aid)}&include=downloadData,tagData",
-                "categories": [str(meta["displayCategory"])] if meta.get("displayCategory") else [],
+                "source_url": str(meta.get("url") or f"https://ambientcg.com/a/{aid}"),
+                "api_url": (
+                    f"{AMBIENTCG_API_V3}?id={urllib.parse.quote(aid)}"
+                    "&include=type,title,url,tags,downloads"
+                ),
+                "categories": [raw_type] if raw_type else [],
                 "tags": [str(t) for t in (meta.get("tags") or [])],
-                "thumbnail_url": thumb_url,
+                "thumbnail_url": None,
             }
         )
         if len(results) >= limit:
@@ -558,31 +771,13 @@ def _pick_resolution_key(available: dict[str, Any], preferred: str) -> str | Non
     return next(iter(available))
 
 
-def _download_with_md5(
-    url: str,
-    target: pathlib.Path,
-    *,
-    source: str,
-    expected_md5: str | None,
-    timeout: float,
-) -> int:
-    data = _http_get_bytes(url, source=source, timeout=timeout)
-    if expected_md5:
-        actual = hashlib.md5(data).hexdigest().lower()
-        if actual != expected_md5.strip().lower():
-            raise ValueError(
-                f"MD5 checksum mismatch for {url}: expected {expected_md5}, got {actual}."
-            )
-    _write_bytes_atomic(target, data)
-    return len(data)
-
-
 def _fetch_polyhaven_asset(
     asset_id: str,
-    asset_dir: pathlib.Path,
+    stage_dir: pathlib.Path,
     *,
     resolution: str,
     file_format: str,
+    budget: _DownloadBudget,
     timeout: float,
 ) -> dict[str, Any]:
     info_url = f"{POLYHAVEN_API_BASE}/info/{urllib.parse.quote(asset_id)}"
@@ -607,8 +802,8 @@ def _fetch_polyhaven_asset(
 
     downloaded: list[dict[str, Any]] = []
     primary_url = ""
-    mesh_file: pathlib.Path | None = None
-    diffuse_file: pathlib.Path | None = None
+    mesh_rel: str | None = None
+    diffuse_rel: str | None = None
 
     if kind == "model":
         gltf_block = files_data.get("gltf")
@@ -623,24 +818,26 @@ def _fetch_polyhaven_asset(
         main_url = str(entry["url"])
         primary_url = main_url
         main_name = pathlib.PurePosixPath(urllib.parse.urlparse(main_url).path).name
-        main_target = _safe_rel_target(asset_dir, main_name)
-        nbytes = _download_with_md5(
+        main_target = _safe_rel_target(stage_dir, main_name)
+        nbytes = _stream_download_file(
             main_url,
             main_target,
             source="polyhaven",
+            budget=budget,
             expected_md5=entry.get("md5"),
             timeout=timeout,
         )
+        rel_main = main_target.relative_to(stage_dir.resolve()).as_posix()
         downloaded.append(
             {
-                "rel_path": main_target.relative_to(asset_dir.resolve()).as_posix(),
+                "rel_path": rel_main,
                 "url": main_url,
                 "size_bytes": nbytes,
                 "md5": entry.get("md5"),
             }
         )
         if main_target.suffix.lower() in (".gltf", ".glb", ".obj"):
-            mesh_file = main_target
+            mesh_rel = rel_main
 
         includes = entry.get("include") or {}
         if isinstance(includes, dict):
@@ -648,17 +845,18 @@ def _fetch_polyhaven_asset(
                 if not isinstance(inc_spec, dict) or not inc_spec.get("url"):
                     continue
                 inc_url = str(inc_spec["url"])
-                inc_target = _safe_rel_target(asset_dir, str(rel_key))
-                inc_bytes = _download_with_md5(
+                inc_target = _safe_rel_target(stage_dir, str(rel_key))
+                inc_bytes = _stream_download_file(
                     inc_url,
                     inc_target,
                     source="polyhaven",
+                    budget=budget,
                     expected_md5=inc_spec.get("md5"),
                     timeout=timeout,
                 )
                 downloaded.append(
                     {
-                        "rel_path": inc_target.relative_to(asset_dir.resolve()).as_posix(),
+                        "rel_path": inc_target.relative_to(stage_dir.resolve()).as_posix(),
                         "url": inc_url,
                         "size_bytes": inc_bytes,
                         "md5": inc_spec.get("md5"),
@@ -681,29 +879,30 @@ def _fetch_polyhaven_asset(
             if not primary_url:
                 primary_url = f_url
             fname = pathlib.PurePosixPath(urllib.parse.urlparse(f_url).path).name
-            ftarget = _safe_rel_target(asset_dir, fname)
-            nbytes = _download_with_md5(
+            ftarget = _safe_rel_target(stage_dir, fname)
+            nbytes = _stream_download_file(
                 f_url,
                 ftarget,
                 source="polyhaven",
+                budget=budget,
                 expected_md5=spec.get("md5"),
                 timeout=timeout,
             )
+            rel_f = ftarget.relative_to(stage_dir.resolve()).as_posix()
             downloaded.append(
                 {
-                    "rel_path": ftarget.relative_to(asset_dir.resolve()).as_posix(),
+                    "rel_path": rel_f,
                     "map": map_key,
                     "url": f_url,
                     "size_bytes": nbytes,
                     "md5": spec.get("md5"),
                 }
             )
-            if map_key == "Diffuse" and diffuse_file is None:
-                diffuse_file = ftarget
+            if map_key == "Diffuse" and diffuse_rel is None:
+                diffuse_rel = rel_f
         if not downloaded:
             raise ValueError(f"Poly Haven texture {asset_id!r} had no downloadable image maps.")
     else:
-        # HDRI or other
         hdri_block = files_data.get("hdri")
         if not isinstance(hdri_block, dict) or not hdri_block:
             raise ValueError(f"Poly Haven asset {asset_id!r} had no downloadable files.")
@@ -717,17 +916,18 @@ def _fetch_polyhaven_asset(
         f_url = str(spec["url"])
         primary_url = f_url
         fname = pathlib.PurePosixPath(urllib.parse.urlparse(f_url).path).name
-        ftarget = _safe_rel_target(asset_dir, fname)
-        nbytes = _download_with_md5(
+        ftarget = _safe_rel_target(stage_dir, fname)
+        nbytes = _stream_download_file(
             f_url,
             ftarget,
             source="polyhaven",
+            budget=budget,
             expected_md5=spec.get("md5"),
             timeout=timeout,
         )
         downloaded.append(
             {
-                "rel_path": ftarget.relative_to(asset_dir.resolve()).as_posix(),
+                "rel_path": ftarget.relative_to(stage_dir.resolve()).as_posix(),
                 "url": f_url,
                 "size_bytes": nbytes,
                 "md5": spec.get("md5"),
@@ -743,32 +943,19 @@ def _fetch_polyhaven_asset(
         "api_url": info_url,
         "primary_download_url": primary_url,
         "downloaded": downloaded,
-        "mesh_file": mesh_file,
-        "diffuse_file": diffuse_file,
+        "mesh_rel": mesh_rel,
+        "diffuse_rel": diffuse_rel,
     }
 
 
-def _select_acg_download(
-    download_folders: dict[str, Any],
+def _select_acg_v3_download(
+    downloads: list[Any],
     *,
     resolution: str,
     file_format: str,
     kind: str,
 ) -> dict[str, Any] | None:
-    candidates: list[dict[str, Any]] = []
-    for folder_obj in download_folders.values():
-        if not isinstance(folder_obj, dict):
-            continue
-        cats = folder_obj.get("downloadFiletypeCategories") or {}
-        if not isinstance(cats, dict):
-            continue
-        for cat_obj in cats.values():
-            if not isinstance(cat_obj, dict):
-                continue
-            for dl in cat_obj.get("downloads") or []:
-                if isinstance(dl, dict) and (dl.get("downloadLink") or dl.get("fullDownloadPath")):
-                    candidates.append(dl)
-
+    candidates = [d for d in downloads if isinstance(d, dict) and d.get("url")]
     if not candidates:
         return None
 
@@ -776,9 +963,8 @@ def _select_acg_download(
     fmt_l = file_format.strip().lower()
 
     def _score(dl: dict[str, Any]) -> tuple[int, int]:
-        attr = str(dl.get("attribute") or "").upper()
-        ftype = str(dl.get("filetype") or "").lower()
-        fname = str(dl.get("fileName") or "").lower()
+        attr = str(dl.get("attributes") or "").upper()
+        ext = str(dl.get("extension") or "").lower().lstrip(".")
         s = 0
         if res_u and res_u in attr:
             s += 20
@@ -788,23 +974,23 @@ def _select_acg_download(
             s += 5
 
         if fmt_l != "auto":
-            if fmt_l in (ftype, attr.lower()) or fname.endswith(f".{fmt_l}"):
+            if fmt_l in (ext, attr.lower()) or fmt_l.upper() in attr:
                 s += 15
         else:
             if kind == "model":
-                if ftype in ("glb", "gltf", "obj") or fname.endswith((".glb", ".gltf", ".obj")):
+                if ext in ("glb", "gltf", "obj"):
                     s += 15
-                elif ftype == "zip":
+                elif ext == "zip":
                     s += 8
             elif kind == "material":
-                if ftype == "zip" and "JPG" in attr:
+                if ext == "zip" and "JPG" in attr:
                     s += 15
-                elif ftype == "zip":
+                elif ext == "zip":
                     s += 10
             elif kind == "hdri":
-                if "HDR" in attr or ftype == "hdr":
+                if "HDR" in attr or ext == "hdr":
                     s += 15
-                elif "EXR" in attr or ftype == "exr":
+                elif "EXR" in attr or ext == "exr":
                     s += 10
 
         size = int(dl.get("size") or 0)
@@ -814,35 +1000,27 @@ def _select_acg_download(
     return candidates[0]
 
 
-def _extract_zip_safely(zip_path: pathlib.Path, dest_dir: pathlib.Path) -> list[pathlib.Path]:
-    extracted: list[pathlib.Path] = []
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            target = _safe_rel_target(dest_dir, info.filename)
-            _write_bytes_atomic(target, zf.read(info))
-            extracted.append(target)
-    return extracted
-
-
 def _fetch_ambientcg_asset(
     asset_id: str,
-    asset_dir: pathlib.Path,
+    stage_dir: pathlib.Path,
     *,
     resolution: str,
     file_format: str,
+    budget: _DownloadBudget,
     timeout: float,
 ) -> dict[str, Any]:
-    api_url = f"{AMBIENTCG_API_V2}?id={urllib.parse.quote(asset_id)}&include=downloadData,tagData"
+    api_url = (
+        f"{AMBIENTCG_API_V3}?id={urllib.parse.quote(asset_id)}"
+        "&include=type,title,url,tags,downloads"
+    )
     payload = _http_get_json(api_url, source="ambientcg", timeout=timeout)
     if not isinstance(payload, dict):
-        raise ValueError("Unexpected ambientCG API response shape.")
+        raise ValueError("Unexpected ambientCG API v3 response shape.")
 
-    found = payload.get("foundAssets") or []
+    found = payload.get("assets") or []
     asset_meta = None
     for item in found:
-        if isinstance(item, dict) and str(item.get("assetId") or "").lower() == asset_id.lower():
+        if isinstance(item, dict) and str(item.get("id") or "").lower() == asset_id.lower():
             asset_meta = item
             break
     if asset_meta is None:
@@ -852,14 +1030,15 @@ def _fetch_ambientcg_asset(
     if not ok_lic:
         raise PermissionError(lic_msg)
 
-    raw_dt = str(asset_meta.get("dataType") or "")
-    kind = _ACG_DATATYPE_TO_KIND.get(raw_dt, "other")
+    raw_type = str(asset_meta.get("type") or "").strip().lower()
+    kind = _ACG_V3_TYPE_TO_KIND.get(raw_type, "other")
     author = _acg_author_string(asset_meta)
-    display_name = str(asset_meta.get("displayName") or asset_id)
-    source_url = str(asset_meta.get("shortLink") or f"https://ambientcg.com/a/{asset_id}")
+    canonical_id = str(asset_meta.get("id") or asset_id)
+    display_name = str(asset_meta.get("title") or canonical_id)
+    source_url = str(asset_meta.get("url") or f"https://ambientcg.com/a/{canonical_id}")
 
-    dl_spec = _select_acg_download(
-        asset_meta.get("downloadFolders") or {},
+    dl_spec = _select_acg_v3_download(
+        asset_meta.get("downloads") or [],
         resolution=resolution,
         file_format=file_format,
         kind=kind,
@@ -867,47 +1046,51 @@ def _fetch_ambientcg_asset(
     if dl_spec is None:
         raise ValueError(f"ambientCG asset {asset_id!r} has no downloadable files.")
 
-    dl_url = str(dl_spec.get("downloadLink") or dl_spec.get("fullDownloadPath"))
-    fname = str(dl_spec.get("fileName") or "").strip()
-    if not fname:
-        fname = pathlib.PurePosixPath(urllib.parse.urlparse(dl_url).path).name or f"{asset_id}.bin"
-    target = _safe_rel_target(asset_dir, fname)
-    nbytes = _download_with_md5(
-        dl_url, target, source="ambientcg", expected_md5=None, timeout=timeout
+    dl_url = str(dl_spec["url"])
+    ext = str(dl_spec.get("extension") or "")
+    fname = _acg_filename_from_url(dl_url, canonical_id, ext)
+    target = _safe_rel_target(stage_dir, fname)
+    nbytes = _stream_download_file(
+        dl_url,
+        target,
+        source="ambientcg",
+        budget=budget,
+        expected_md5=None,
+        timeout=timeout,
     )
 
     downloaded: list[dict[str, Any]] = [
         {
-            "rel_path": target.relative_to(asset_dir.resolve()).as_posix(),
+            "rel_path": target.relative_to(stage_dir.resolve()).as_posix(),
             "url": dl_url,
             "size_bytes": nbytes,
-            "attribute": dl_spec.get("attribute"),
+            "attributes": dl_spec.get("attributes"),
         }
     ]
-    mesh_file: pathlib.Path | None = None
-    diffuse_file: pathlib.Path | None = None
+    mesh_rel: str | None = None
+    diffuse_rel: str | None = None
 
     if target.suffix.lower() == ".zip":
-        extracted = _extract_zip_safely(target, asset_dir)
+        extracted = _extract_zip_safely(target, stage_dir, budget=budget)
         for ex in extracted:
-            rel = ex.relative_to(asset_dir.resolve()).as_posix()
+            rel = ex.relative_to(stage_dir.resolve()).as_posix()
             downloaded.append(
                 {"rel_path": rel, "extracted_from": fname, "size_bytes": ex.stat().st_size}
             )
             low = ex.name.lower()
-            if ex.suffix.lower() in (".glb", ".gltf", ".obj") and mesh_file is None:
-                mesh_file = ex
+            if ex.suffix.lower() in (".glb", ".gltf", ".obj") and mesh_rel is None:
+                mesh_rel = rel
             if (
-                diffuse_file is None
+                diffuse_rel is None
                 and ex.suffix.lower() in (".jpg", ".jpeg", ".png")
                 and any(tok in low for tok in ("color", "albedo", "diff", "basecolor"))
             ):
-                diffuse_file = ex
+                diffuse_rel = rel
     elif target.suffix.lower() in (".glb", ".gltf", ".obj"):
-        mesh_file = target
+        mesh_rel = target.relative_to(stage_dir.resolve()).as_posix()
 
     return {
-        "asset_id": str(asset_meta.get("assetId") or asset_id),
+        "asset_id": canonical_id,
         "name": display_name,
         "asset_type": kind,
         "author": author,
@@ -915,8 +1098,8 @@ def _fetch_ambientcg_asset(
         "api_url": api_url,
         "primary_download_url": dl_url,
         "downloaded": downloaded,
-        "mesh_file": mesh_file,
-        "diffuse_file": diffuse_file,
+        "mesh_rel": mesh_rel,
+        "diffuse_rel": diffuse_rel,
     }
 
 
@@ -1011,10 +1194,15 @@ def asset_fetch(
     convert_to_skp: bool = True,
     soften_angle_deg: float = 20.0,
     skp_format: str = "vff",
+    max_mb: float = DEFAULT_MAX_MB,
     overwrite: bool = False,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
     """Download a CC0 asset from Poly Haven or ambientCG into a user-given folder.
+
+    Streams files to temporary files in chunks and enforces ``max_mb`` (default 500 MB)
+    against ``Content-Length``, running downloaded bytes, and declared/actual uncompressed
+    ZIP size. Any failure cleans up all temporary files so nothing is left behind.
 
     Refuses 3D Warehouse, non-allowlisted sources, non-CC0 licences, empty destination
     folders, and overwriting existing downloads unless ``overwrite=True``.
@@ -1044,6 +1232,14 @@ def asset_fetch(
     if skp_format not in ("vff", "classic"):
         return {"error": f"skp_format must be 'vff' or 'classic', got {skp_format!r}."}
 
+    if (
+        isinstance(max_mb, bool)
+        or not isinstance(max_mb, (int, float))
+        or not math.isfinite(max_mb)
+        or float(max_mb) <= 0.0
+    ):
+        return {"error": f"max_mb must be a finite positive number, got {max_mb!r}."}
+
     try:
         root_dir = pathlib.Path(folder_str).expanduser().resolve()
     except OSError as exc:
@@ -1066,28 +1262,48 @@ def asset_fetch(
             "manifest_path": str(asset_manifest_path),
         }
 
-    # Fetch from verified CC0 public API
+    # Download & extract into an isolated temporary staging directory so any size-limit,
+    # licence, MD5, zip-bomb, or network error leaves ZERO files behind in root_dir.
+    root_existed = root_dir.exists()
+    root_dir.mkdir(parents=True, exist_ok=True)
+    stage_dir = pathlib.Path(tempfile.mkdtemp(prefix=f".saie_stage_{aid}_", dir=str(root_dir)))
+    budget = _DownloadBudget(float(max_mb))
+    committed = False
+
     try:
         if src == "polyhaven":
             fetched = _fetch_polyhaven_asset(
                 aid,
-                asset_dir,
+                stage_dir,
                 resolution=resolution,
                 file_format=file_format,
+                budget=budget,
                 timeout=timeout,
             )
         else:
             fetched = _fetch_ambientcg_asset(
                 aid,
-                asset_dir,
+                stage_dir,
                 resolution=resolution,
                 file_format=file_format,
+                budget=budget,
                 timeout=timeout,
             )
-    except PermissionError as exc:
+
+        # Commit staged downloads into asset_dir atomically
+        if asset_dir.exists():
+            shutil.rmtree(asset_dir)
+        os.replace(str(stage_dir), str(asset_dir))
+        committed = True
+    except (PermissionError, DownloadSizeLimitError) as exc:
         return {"error": str(exc), "asset_id": aid, "source": src}
     except Exception as exc:
         return {"error": f"Failed to fetch {src}:{aid}: {exc}", "asset_id": aid, "source": src}
+    finally:
+        if not committed:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            if not root_existed and root_dir.exists() and not any(root_dir.iterdir()):
+                root_dir.rmdir()
 
     fetched_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     canonical_id = fetched["asset_id"]
@@ -1108,16 +1324,19 @@ def asset_fetch(
     skp_path: pathlib.Path | None = None
     skp_info: dict[str, Any] | None = None
 
+    mesh_file = (asset_dir / fetched["mesh_rel"]) if fetched.get("mesh_rel") else None
+    diffuse_file = (asset_dir / fetched["diffuse_rel"]) if fetched.get("diffuse_rel") else None
+
     if convert_to_skp:
         target_skp = asset_dir / f"{canonical_id}.skp"
-        if fetched["mesh_file"] is not None:
+        if mesh_file is not None and mesh_file.is_file():
             imp = file_import_mesh(
-                str(fetched["mesh_file"]),
+                str(mesh_file),
                 str(target_skp),
                 component_name=canonical_id,
                 soften_angle_deg=soften_angle_deg,
                 format=skp_format,
-                overwrite=overwrite,
+                overwrite=True,
                 attributes={"saie_asset": saie_attrs},
             )
             if "error" in imp:
@@ -1127,14 +1346,12 @@ def asset_fetch(
                 skp_info = imp
                 warnings.extend(imp.get("warnings") or [])
         elif fetched["asset_type"] == "material":
-            if fetched["diffuse_file"] is not None:
-                saie_attrs["diffuse_map"] = (
-                    fetched["diffuse_file"].relative_to(asset_dir.resolve()).as_posix()
-                )
+            if diffuse_file is not None and diffuse_file.is_file():
+                saie_attrs["diffuse_map"] = fetched["diffuse_rel"]
             skp_info = _write_material_swatch_skp(
                 target_skp,
                 component_name=canonical_id,
-                diffuse_path=fetched["diffuse_file"],
+                diffuse_path=diffuse_file,
                 saie_attrs=saie_attrs,
                 skp_format=skp_format,
             )
@@ -1201,6 +1418,8 @@ def asset_fetch(
         "author": fetched["author"],
         "licence": CC0_LICENCE,
         "licence_url": CC0_LICENCE_URL,
+        "max_mb": float(max_mb),
+        "downloaded_bytes": budget.downloaded_bytes,
         "asset_dir": str(asset_dir),
         "manifest_path": str(asset_manifest_path),
         "folder_manifest_path": str(root_manifest_path),

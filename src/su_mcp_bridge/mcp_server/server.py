@@ -2245,22 +2245,25 @@ def asset_fetch(
     convert_to_skp: bool = True,
     soften_angle_deg: float = 20.0,
     skp_format: str = "vff",
+    max_mb: float = 500.0,
     overwrite: bool = False,
 ) -> str:
     """Download a CC0 asset from Poly Haven or ambientCG into a user-specified folder.
 
     Verifies the source allowlist (Poly Haven or ambientCG only; refuses 3D Warehouse
-    and any non-CC0 asset), downloads the asset files into ``<folder>/<asset_id>/``,
-    writes ``manifest.json`` (both per-asset and folder-level) with ``source_url``,
-    ``author``, and ``licence`` (``CC0 1.0``), and when ``convert_to_skp=True`` writes
-    a ``.skp`` component (via ``file_import_mesh`` for 3D meshes or a 1000×1000 mm
-    swatch component for PBR materials) with ``source_url``, ``author``, and ``licence``
-    stored in the component's ``saie_asset`` attribute dictionary.
+    and any non-CC0 asset), streams files to temporary files in chunks enforcing
+    ``max_mb`` (default 500 MB) against ``Content-Length``, running streamed bytes, and
+    total uncompressed ZIP size, writes ``manifest.json`` (both per-asset and
+    folder-level) with ``source_url``, ``author``, and ``licence`` (``CC0 1.0``), and
+    when ``convert_to_skp=True`` writes a ``.skp`` component (via ``file_import_mesh``
+    for 3D meshes or a 1000×1000 mm swatch component for PBR materials) with
+    ``source_url``, ``author``, and ``licence`` stored in the component's
+    ``saie_asset`` attribute dictionary.
 
     Never uses a default folder and refuses to overwrite unless ``overwrite=True``.
 
     Args:
-        asset_id: Exact asset ID from ``asset_search`` (e.g. ``"ArmChair_01"``, ``"Wood099"``).
+        asset_id: Exact asset ID from ``asset_search`` (e.g. ``"ArmChair_01"``, ``"Bricks113A"``).
         source: ``"polyhaven"`` or ``"ambientcg"`` (required).
         folder: User-given destination folder path (required).
         resolution: Target texture/mesh resolution — e.g. ``"1k"`` (default), ``"2k"``, ``"4k"``.
@@ -2268,6 +2271,7 @@ def asset_fetch(
         convert_to_skp: Convert downloaded mesh (or material swatch) to ``.skp`` (default True).
         soften_angle_deg: Edge softening angle in degrees passed to ``file_import_mesh`` (default 20.0).
         skp_format: Output ``.skp`` container format — ``"vff"`` (default) or ``"classic"``.
+        max_mb: Maximum cumulative download / uncompressed ZIP size in MB (default 500.0).
         overwrite: Allow replacing an existing downloaded asset (default False).
     """
     from su_mcp_bridge.core.asset_fetch import asset_fetch as _asset_fetch
@@ -2281,6 +2285,7 @@ def asset_fetch(
         convert_to_skp=convert_to_skp,
         soften_angle_deg=soften_angle_deg,
         skp_format=skp_format,
+        max_mb=max_mb,
         overwrite=overwrite,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)

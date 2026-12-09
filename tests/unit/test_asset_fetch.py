@@ -1,17 +1,20 @@
 """tests/unit/test_asset_fetch.py — Mocked-HTTP unit tests for CC0 asset search & fetch.
 
 Covers:
-  - Poly Haven & ambientCG public API search (`asset_search`) with mocked HTTP (no network).
-  - Poly Haven 3D model `.gltf` + `.bin` fetch (`asset_fetch`): MD5 check, automatic
-    `file_import_mesh` conversion to `.skp`, `saie_asset` attributes (`source_url`, `author`,
-    `licence="CC0 1.0"`) on component definition & instance, and `manifest.json` next to files.
-  - ambientCG PBR material `.zip` fetch: safe extraction, Pillow mean RGB swatch `.skp` with
-    `saie_asset` provenance attributes on material/definition/instance, and `manifest.json`.
-  - ambientCG 3D OBJ `.zip` fetch: safe extraction + mesh import to `.skp`.
-  - Strict CC0 enforcement: non-CC0 licences (`CC-BY-4.0`, `CC-BY-NC-4.0`, `All Rights Reserved`,
-    `GPL-3.0`) filtered from search and refused before any file write on fetch.
-  - Strict refusal of 3D Warehouse and any non-allowlisted source, empty folder, path traversal,
-    zip-slip, disallowed URLs, MD5 mismatch, and overwrite without `overwrite=True`.
+  - Poly Haven & ambientCG API v3 public REST search (`asset_search`) with mocked HTTP.
+  - Poly Haven 3D model `.gltf` + `.bin` fetch (`asset_fetch`): chunked streaming download,
+    MD5 check, automatic `file_import_mesh` conversion to `.skp`, `saie_asset` attributes
+    (`source_url`, `author`, `licence="CC0 1.0"`) on definition & instance, and `manifest.json`.
+  - ambientCG API v3 PBR material `.zip` fetch: safe streaming extraction (`shutil.copyfileobj`),
+    Pillow/NumPy mean RGB swatch `.skp` with `saie_asset` attributes, and `manifest.json`.
+  - ambientCG API v3 3D OBJ `.zip` fetch: safe extraction + mesh import to `.skp`.
+  - Download & ZIP size caps (`max_mb`, default 500 MB) and 50 MB JSON API cap:
+      * Response over `max_mb` by `Content-Length` -> refused without reading body, 0 files left.
+      * Response over `max_mb` with NO `Content-Length` -> aborted mid-stream, 0 files left.
+      * ZIP whose declared total `file_size` exceeds `max_mb` -> refused before extracting, 0 files left.
+      * JSON API response exceeding cap -> refused cleanly.
+  - Strict CC0 enforcement & refusal of 3D Warehouse, non-allowlisted sources, empty folder,
+    path traversal, zip-slip, disallowed URLs, MD5 mismatch, and overwrite without `overwrite=True`.
   - Offline MCP tool calls (direct & stdio) and `saie asset search|fetch` CLI.
   - Optional SketchUp 2025 `SketchUpAPI.dll` ctypes open verification on generated `.skp` files.
 """
@@ -39,6 +42,7 @@ from su_mcp_bridge.core import asset_fetch as af_mod
 from su_mcp_bridge.core.asset_fetch import (
     CC0_LICENCE,
     CC0_LICENCE_URL,
+    DownloadSizeLimitError,
     asset_fetch,
     asset_search,
     verify_cc0_licence,
@@ -49,10 +53,47 @@ from su_mcp_bridge.mcp_server import server as mcp_server_mod
 SKETCHUP_API_DLL = pathlib.Path(r"C:\Program Files\SketchUp\SketchUp 2025\SketchUp\SketchUpAPI.dll")
 
 
+class _MockHTTPResponse:
+    """Streaming HTTP response stub matching urllib's context-manager interface."""
+
+    def __init__(
+        self,
+        data: bytes,
+        url: str,
+        *,
+        content_length: int | None = None,
+        omit_content_length: bool = False,
+    ) -> None:
+        self._buf = io.BytesIO(data)
+        self._url = url
+        self.headers: dict[str, str] = {}
+        if not omit_content_length:
+            cl = len(data) if content_length is None else content_length
+            self.headers["Content-Length"] = str(cl)
+        self.read_calls = 0
+        self.closed = False
+
+    def read(self, n: int = -1) -> bytes:
+        self.read_calls += 1
+        return self._buf.read(n)
+
+    def geturl(self) -> str:
+        return self._url
+
+    def close(self) -> None:
+        self.closed = True
+        self._buf.close()
+
+    def __enter__(self) -> _MockHTTPResponse:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+
 def _make_cube_gltf_and_bin() -> tuple[bytes, bytes]:
     """Build a valid uncompressed glTF 2.0 JSON + external .bin payload for a 0.5 x 0.5 x 0.8 m box."""
     dx, dy, dz = 0.5, 0.5, 0.8
-    # Z-up vertices converted to glTF Y-up (x, z, -y)
     verts_z = [
         (0, 0, 0),
         (dx, 0, 0),
@@ -155,25 +196,37 @@ def _make_obj_zip() -> bytes:
 
 def _install_mock_http(
     monkeypatch: pytest.MonkeyPatch,
-    routes: dict[str, bytes],
-) -> list[str]:
-    """Replace `_http_get_bytes` with a deterministic in-memory router and return requested URLs."""
-    calls: list[str] = []
+    routes: dict[str, bytes | dict[str, Any]],
+) -> list[_MockHTTPResponse]:
+    """Replace `_http_open` with a deterministic streaming stub enforcing the real URL allowlist."""
+    opened: list[_MockHTTPResponse] = []
 
-    def _fake_get_bytes(url: str, *, source: str, timeout: float = 30.0) -> bytes:
-        # Still run the real allowlist URL guard so tests verify host/HTTPS enforcement!
+    def _fake_open(url: str, *, source: str, timeout: float = 30.0) -> _MockHTTPResponse:
         if not af_mod._is_allowed_url(url, source):
             raise ValueError(f"Refusing disallowed URL {url!r} for source {source!r}.")
-        calls.append(url)
-        if url in routes:
-            return routes[url]
-        for prefix, payload in routes.items():
-            if prefix.endswith("*") and url.startswith(prefix[:-1]):
-                return payload
-        raise KeyError(f"Unmocked HTTP URL: {url}")
+        spec: bytes | dict[str, Any] | None = routes.get(url)
+        if spec is None:
+            for prefix, val in routes.items():
+                if prefix.endswith("*") and url.startswith(prefix[:-1]):
+                    spec = val
+                    break
+        if spec is None:
+            raise KeyError(f"Unmocked HTTP URL: {url}")
 
-    monkeypatch.setattr(af_mod, "_http_get_bytes", _fake_get_bytes)
-    return calls
+        if isinstance(spec, bytes):
+            resp = _MockHTTPResponse(spec, url)
+        else:
+            resp = _MockHTTPResponse(
+                spec["data"],
+                url,
+                content_length=spec.get("content_length"),
+                omit_content_length=bool(spec.get("omit_content_length", False)),
+            )
+        opened.append(resp)
+        return resp
+
+    monkeypatch.setattr(af_mod, "_http_open", _fake_open)
+    return opened
 
 
 def _unused_local_port() -> int:
@@ -210,6 +263,11 @@ def test_licence_validator_and_refusal_of_warehouse_and_non_cc0(tmp_path: pathli
     r_nofolder = asset_fetch("TestChair_01", source="polyhaven", folder="")
     assert "error" in r_nofolder and "folder" in r_nofolder["error"].lower()
 
+    # Invalid max_mb values refused before network
+    for bad_max in (0, -10, float("nan"), float("inf"), True):
+        r_bm = asset_fetch("TestChair_01", source="polyhaven", folder=str(tmp_path), max_mb=bad_max)
+        assert "error" in r_bm and "max_mb" in r_bm["error"]
+
     # Path traversal in asset_id refused
     r_trav = asset_fetch("../escape", source="polyhaven", folder=str(tmp_path))
     assert "error" in r_trav
@@ -217,7 +275,7 @@ def test_licence_validator_and_refusal_of_warehouse_and_non_cc0(tmp_path: pathli
     # Disallowed URLs refused by host/scheme allowlist
     assert af_mod._is_allowed_url("https://api.polyhaven.com/assets", "polyhaven") is True
     assert af_mod._is_allowed_url("https://dl.polyhaven.org/file/x.gltf", "polyhaven") is True
-    assert af_mod._is_allowed_url("https://ambientcg.com/api/v2/full_json", "ambientcg") is True
+    assert af_mod._is_allowed_url("https://ambientcg.com/api/v3/assets", "ambientcg") is True
     assert (
         af_mod._is_allowed_url("https://acg-download.struffelproductions.com/a.zip", "ambientcg")
         is True
@@ -228,11 +286,11 @@ def test_licence_validator_and_refusal_of_warehouse_and_non_cc0(tmp_path: pathli
 
 
 # ---------------------------------------------------------------------------
-# 2. asset_search: Poly Haven + ambientCG mocked HTTP + non-CC0 filtering
+# 2. asset_search: Poly Haven + ambientCG API v3 mocked HTTP + non-CC0 filtering
 # ---------------------------------------------------------------------------
 
 
-def test_asset_search_polyhaven_and_ambientcg_filters_non_cc0(monkeypatch: pytest.MonkeyPatch):
+def test_asset_search_polyhaven_and_ambientcg_v3_filters_non_cc0(monkeypatch: pytest.MonkeyPatch):
     ph_assets = {
         "TestChair_01": {
             "name": "Test Chair 01",
@@ -253,32 +311,32 @@ def test_asset_search_polyhaven_and_ambientcg_filters_non_cc0(monkeypatch: pytes
             "license": "CC-BY-4.0",
         },
     }
-    acg_resp = {
-        "foundAssets": [
+    acg_v3_resp = {
+        "totalResults": 2,
+        "assets": [
             {
-                "assetId": "OakWood001",
-                "displayName": "Oak Wood 001",
-                "dataType": "Material",
-                "displayCategory": "Wood",
+                "id": "OakWood001",
+                "type": "material",
+                "title": "Oak Wood 001",
+                "url": "https://ambientcg.com/a/OakWood001",
                 "tags": ["wood", "oak", "planks"],
-                "shortLink": "https://ambientcg.com/a/OakWood001",
-                "previewImage": {"256-PNG": "https://ambientcg.com/preview/OakWood001.png"},
+                "downloads": [],
             },
             {
-                "assetId": "ProprietaryWood",
-                "displayName": "Proprietary Wood",
-                "dataType": "Material",
+                "id": "ProprietaryWood",
+                "type": "material",
+                "title": "Proprietary Wood",
                 "tags": ["wood"],
                 "license": "All Rights Reserved",
             },
-        ]
+        ],
     }
 
     _install_mock_http(
         monkeypatch,
         {
             "https://api.polyhaven.com/assets*": json.dumps(ph_assets).encode("utf-8"),
-            "https://ambientcg.com/api/v2/full_json*": json.dumps(acg_resp).encode("utf-8"),
+            "https://ambientcg.com/api/v3/assets*": json.dumps(acg_v3_resp).encode("utf-8"),
         },
     )
 
@@ -290,7 +348,6 @@ def test_asset_search_polyhaven_and_ambientcg_filters_non_cc0(monkeypatch: pytes
     assert ids == {("polyhaven", "TestChair_01"), ("ambientcg", "OakWood001")}
     assert all(r["licence"] == CC0_LICENCE for r in res["results"])
     assert any("Powered by Poly Haven" in a for a in res["attributions"])
-    # Non-CC0 entries were filtered out with warnings
     assert len(res["warnings"]) >= 1
 
     # Model-only search on Poly Haven returns TestChair_01 with dimensions_mm & author
@@ -304,11 +361,11 @@ def test_asset_search_polyhaven_and_ambientcg_filters_non_cc0(monkeypatch: pytes
 
 
 # ---------------------------------------------------------------------------
-# 3. asset_fetch: Poly Haven model + ambientCG material & OBJ + provenance
+# 3. asset_fetch: Poly Haven model + ambientCG v3 material & OBJ + provenance
 # ---------------------------------------------------------------------------
 
 
-def test_asset_fetch_polyhaven_model_and_ambientcg_material(
+def test_asset_fetch_polyhaven_model_and_ambientcg_v3_material(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ):
     gltf_bytes, bin_bytes = _make_cube_gltf_and_bin()
@@ -348,65 +405,51 @@ def test_asset_fetch_polyhaven_model_and_ambientcg_material(
         ).encode("utf-8"),
         "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/TestChair_01/TestChair_01_1k.gltf": gltf_bytes,
         "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/TestChair_01/TestChair_01.bin": bin_bytes,
-        # ambientCG Material
-        "https://ambientcg.com/api/v2/full_json?id=OakWood001&include=downloadData,tagData": json.dumps(
+        # ambientCG API v3 Material
+        "https://ambientcg.com/api/v3/assets?id=OakWood001&include=type,title,url,tags,downloads": json.dumps(
             {
-                "foundAssets": [
+                "totalResults": 1,
+                "assets": [
                     {
-                        "assetId": "OakWood001",
-                        "displayName": "Oak Wood 001",
-                        "dataType": "Material",
-                        "shortLink": "https://ambientcg.com/a/OakWood001",
-                        "downloadFolders": {
-                            "default": {
-                                "downloadFiletypeCategories": {
-                                    "zip": {
-                                        "downloads": [
-                                            {
-                                                "downloadLink": "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip",
-                                                "fileName": "OakWood001_1K-PNG.zip",
-                                                "filetype": "zip",
-                                                "attribute": "1K-PNG",
-                                                "size": len(mat_zip),
-                                            }
-                                        ]
-                                    }
-                                }
+                        "id": "OakWood001",
+                        "type": "material",
+                        "title": "Oak Wood 001",
+                        "url": "https://ambientcg.com/a/OakWood001",
+                        "tags": ["wood", "oak"],
+                        "downloads": [
+                            {
+                                "attributes": "1K-PNG",
+                                "extension": "zip",
+                                "url": "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip",
+                                "size": len(mat_zip),
                             }
-                        },
+                        ],
                     }
-                ]
+                ],
             }
         ).encode("utf-8"),
         "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip": mat_zip,
-        # ambientCG Terrain / OBJ
-        "https://ambientcg.com/api/v2/full_json?id=RockMesh01&include=downloadData,tagData": json.dumps(
+        # ambientCG API v3 3DModel OBJ zip
+        "https://ambientcg.com/api/v3/assets?id=RockMesh01&include=type,title,url,tags,downloads": json.dumps(
             {
-                "foundAssets": [
+                "totalResults": 1,
+                "assets": [
                     {
-                        "assetId": "RockMesh01",
-                        "displayName": "Rock Mesh 01",
-                        "dataType": "3DModel",
-                        "shortLink": "https://ambientcg.com/a/RockMesh01",
-                        "downloadFolders": {
-                            "default": {
-                                "downloadFiletypeCategories": {
-                                    "zip": {
-                                        "downloads": [
-                                            {
-                                                "downloadLink": "https://ambientcg.com/get?file=RockMesh01_1K.zip",
-                                                "fileName": "RockMesh01_1K.zip",
-                                                "filetype": "zip",
-                                                "attribute": "1K",
-                                                "size": len(obj_zip),
-                                            }
-                                        ]
-                                    }
-                                }
+                        "id": "RockMesh01",
+                        "type": "3d-model",
+                        "title": "Rock Mesh 01",
+                        "url": "https://ambientcg.com/a/RockMesh01",
+                        "tags": ["rock"],
+                        "downloads": [
+                            {
+                                "attributes": "1K",
+                                "extension": "zip",
+                                "url": "https://ambientcg.com/get?file=RockMesh01_1K.zip",
+                                "size": len(obj_zip),
                             }
-                        },
+                        ],
                     }
-                ]
+                ],
             }
         ).encode("utf-8"),
         "https://ambientcg.com/get?file=RockMesh01_1K.zip": obj_zip,
@@ -422,6 +465,7 @@ def test_asset_fetch_polyhaven_model_and_ambientcg_material(
     assert r_ph["licence"] == CC0_LICENCE
     assert r_ph["author"] == "Jane Doe"
     assert r_ph["source_url"] == "https://polyhaven.com/a/TestChair_01"
+    assert r_ph["downloaded_bytes"] == len(gltf_bytes) + len(bin_bytes)
 
     skp_ph = pathlib.Path(r_ph["skp_path"])
     assert skp_ph.is_file()
@@ -448,7 +492,7 @@ def test_asset_fetch_polyhaven_model_and_ambientcg_material(
     r_dup = asset_fetch("TestChair_01", "polyhaven", str(dest))
     assert "error" in r_dup and "overwrite" in r_dup["error"].lower()
 
-    # 2. Fetch ambientCG material -> swatch .skp with sampled diffuse RGB + attributes + manifest
+    # 2. Fetch ambientCG v3 material -> swatch .skp with sampled diffuse RGB + attributes + manifest
     r_acg = asset_fetch("OakWood001", "ambientcg", str(dest))
     assert "error" not in r_acg, r_acg
     skp_acg = pathlib.Path(r_acg["skp_path"])
@@ -462,7 +506,7 @@ def test_asset_fetch_polyhaven_model_and_ambientcg_material(
     assert acg_def_attrs["licence"] == CC0_LICENCE
     assert acg_def_attrs["diffuse_map"] == "OakWood001_1K-PNG_Color.png"
 
-    # 3. Fetch ambientCG OBJ zip -> mesh imported to .skp with 6 faces
+    # 3. Fetch ambientCG v3 OBJ zip -> mesh imported to .skp with 6 faces
     r_obj = asset_fetch("RockMesh01", "ambientcg", str(dest))
     assert "error" not in r_obj, r_obj
     insp_obj = file_inspect(r_obj["skp_path"], target="RockMesh01")
@@ -479,14 +523,140 @@ def test_asset_fetch_polyhaven_model_and_ambientcg_material(
 
 
 # ---------------------------------------------------------------------------
-# 4. Refusal on non-CC0 fetch, bad MD5, and zip-slip / traversal
+# 4. Size caps (`max_mb`, Content-Length, streaming without Content-Length,
+#    ZIP uncompressed total zip-bomb guard, and JSON response cap)
+# ---------------------------------------------------------------------------
+
+
+def test_download_size_limits_leave_no_files_behind(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    # Case A: Response over max_mb by Content-Length -> aborted before reading body, 0 files left
+    dest_a = tmp_path / "case_content_length"
+    opened_a = _install_mock_http(
+        monkeypatch,
+        {
+            "https://api.polyhaven.com/info/BigAsset": json.dumps(
+                {"name": "Big Asset", "type": 0}
+            ).encode("utf-8"),
+            "https://api.polyhaven.com/files/BigAsset": json.dumps(
+                {
+                    "hdri": {
+                        "8k": {"hdr": {"url": "https://dl.polyhaven.org/file/ph/BigAsset_8k.hdr"}}
+                    }
+                }
+            ).encode("utf-8"),
+            "https://dl.polyhaven.org/file/ph/BigAsset_8k.hdr": {
+                "data": b"X" * 1024,
+                "content_length": 5 * 1024 * 1024,  # 5.00 MB declared > max_mb=1.0
+            },
+        },
+    )
+    res_a = asset_fetch("BigAsset", "polyhaven", str(dest_a), resolution="8k", max_mb=1.0)
+    assert "error" in res_a
+    assert "max_mb" in res_a["error"]
+    assert "5.00 MB" in res_a["error"]
+    assert not dest_a.exists() or list(dest_a.rglob("*")) == []
+    # Body was never read because Content-Length check rejected it immediately
+    assert opened_a[-1].read_calls == 0
+
+    # Case B: Response over max_mb with NO Content-Length -> stopped mid-stream, 0 files left
+    dest_b = tmp_path / "case_no_content_length"
+    stream_payload = b"A" * (1536 * 1024)  # 1.50 MB streamed in 64 KiB chunks > max_mb=1.0
+    _install_mock_http(
+        monkeypatch,
+        {
+            "https://api.polyhaven.com/info/StreamAsset": json.dumps(
+                {"name": "Stream Asset", "type": 0}
+            ).encode("utf-8"),
+            "https://api.polyhaven.com/files/StreamAsset": json.dumps(
+                {
+                    "hdri": {
+                        "4k": {
+                            "hdr": {"url": "https://dl.polyhaven.org/file/ph/StreamAsset_4k.hdr"}
+                        }
+                    }
+                }
+            ).encode("utf-8"),
+            "https://dl.polyhaven.org/file/ph/StreamAsset_4k.hdr": {
+                "data": stream_payload,
+                "omit_content_length": True,
+            },
+        },
+    )
+    res_b = asset_fetch("StreamAsset", "polyhaven", str(dest_b), resolution="4k", max_mb=1.0)
+    assert "error" in res_b
+    assert "max_mb" in res_b["error"]
+    assert "MB" in res_b["error"]
+    assert not dest_b.exists() or list(dest_b.rglob("*")) == []
+
+    # Case C: ZIP archive whose declared total uncompressed file_size exceeds max_mb (zip-bomb guard)
+    dest_c = tmp_path / "case_zip_bomb"
+    bomb_buf = io.BytesIO()
+    with zipfile.ZipFile(bomb_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        # Two highly compressible 1 MiB zeroed entries -> ~3 KB compressed, 2.00 MB uncompressed
+        zf.writestr("layer_a.bin", b"\x00" * (1024 * 1024))
+        zf.writestr("layer_b.bin", b"\x00" * (1024 * 1024))
+    bomb_zip_bytes = bomb_buf.getvalue()
+    assert len(bomb_zip_bytes) < 50 * 1024  # compressed download itself fits easily under 1 MB
+
+    _install_mock_http(
+        monkeypatch,
+        {
+            "https://ambientcg.com/api/v3/assets?id=ZipBomb01&include=type,title,url,tags,downloads": json.dumps(
+                {
+                    "totalResults": 1,
+                    "assets": [
+                        {
+                            "id": "ZipBomb01",
+                            "type": "material",
+                            "title": "Zip Bomb 01",
+                            "url": "https://ambientcg.com/a/ZipBomb01",
+                            "downloads": [
+                                {
+                                    "attributes": "1K-JPG",
+                                    "extension": "zip",
+                                    "url": "https://ambientcg.com/get?file=ZipBomb01_1K-JPG.zip",
+                                    "size": len(bomb_zip_bytes),
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ).encode("utf-8"),
+            "https://ambientcg.com/get?file=ZipBomb01_1K-JPG.zip": bomb_zip_bytes,
+        },
+    )
+    res_c = asset_fetch("ZipBomb01", "ambientcg", str(dest_c), max_mb=1.0)
+    assert "error" in res_c
+    assert "max_mb" in res_c["error"]
+    assert "2.00 MB" in res_c["error"]
+    assert not dest_c.exists() or list(dest_c.rglob("*")) == []
+
+    # Case D: JSON API response cap enforced
+    _install_mock_http(
+        monkeypatch,
+        {
+            "https://api.polyhaven.com/assets": {
+                "data": b"{}",
+                "content_length": af_mod.MAX_JSON_API_BYTES + 1024,
+            }
+        },
+    )
+    with pytest.raises(DownloadSizeLimitError):
+        af_mod._http_get_json("https://api.polyhaven.com/assets", source="polyhaven")
+
+
+# ---------------------------------------------------------------------------
+# 5. Refusal on non-CC0 fetch, bad MD5, and zip-slip / traversal
 # ---------------------------------------------------------------------------
 
 
 def test_asset_fetch_refuses_non_cc0_bad_md5_and_zip_slip(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ):
-    # 1. Non-CC0 asset refused before creating asset directory
+    # 1. Non-CC0 asset refused before leaving any files or directories
+    dest_nc = tmp_path / "nc"
     _install_mock_http(
         monkeypatch,
         {
@@ -495,11 +665,12 @@ def test_asset_fetch_refuses_non_cc0_bad_md5_and_zip_slip(
             ).encode("utf-8"),
         },
     )
-    r_nc = asset_fetch("NonFree_01", "polyhaven", str(tmp_path))
+    r_nc = asset_fetch("NonFree_01", "polyhaven", str(dest_nc))
     assert "error" in r_nc and "cc0" in r_nc["error"].lower()
-    assert not (tmp_path / "NonFree_01").exists()
+    assert not dest_nc.exists()
 
-    # 2. Bad MD5 refused
+    # 2. Bad MD5 refused with zero leftover files
+    dest_md5 = tmp_path / "md5"
     _install_mock_http(
         monkeypatch,
         {
@@ -521,52 +692,48 @@ def test_asset_fetch_refuses_non_cc0_bad_md5_and_zip_slip(
             "https://dl.polyhaven.org/file/x/BadHash_01.gltf": b"{}",
         },
     )
-    r_md5 = asset_fetch("BadHash_01", "polyhaven", str(tmp_path))
+    r_md5 = asset_fetch("BadHash_01", "polyhaven", str(dest_md5))
     assert "error" in r_md5 and "md5" in r_md5["error"].lower()
+    assert not dest_md5.exists()
 
-    # 3. Zip-slip entry inside ambientCG archive refused
+    # 3. Zip-slip entry inside ambientCG v3 archive refused with zero leftover files
+    dest_slip = tmp_path / "slip"
     evil_zip = io.BytesIO()
     with zipfile.ZipFile(evil_zip, "w") as zf:
         zf.writestr("../../pwned.txt", b"evil")
     _install_mock_http(
         monkeypatch,
         {
-            "https://ambientcg.com/api/v2/full_json?id=EvilZip01&include=downloadData,tagData": json.dumps(
+            "https://ambientcg.com/api/v3/assets?id=EvilZip01&include=type,title,url,tags,downloads": json.dumps(
                 {
-                    "foundAssets": [
+                    "totalResults": 1,
+                    "assets": [
                         {
-                            "assetId": "EvilZip01",
-                            "dataType": "Material",
-                            "downloadFolders": {
-                                "default": {
-                                    "downloadFiletypeCategories": {
-                                        "zip": {
-                                            "downloads": [
-                                                {
-                                                    "downloadLink": "https://ambientcg.com/get?file=EvilZip01.zip",
-                                                    "fileName": "EvilZip01.zip",
-                                                    "filetype": "zip",
-                                                    "attribute": "1K-JPG",
-                                                }
-                                            ]
-                                        }
-                                    }
+                            "id": "EvilZip01",
+                            "type": "material",
+                            "title": "Evil Zip",
+                            "downloads": [
+                                {
+                                    "attributes": "1K-JPG",
+                                    "extension": "zip",
+                                    "url": "https://ambientcg.com/get?file=EvilZip01.zip",
                                 }
-                            },
+                            ],
                         }
-                    ]
+                    ],
                 }
             ).encode("utf-8"),
             "https://ambientcg.com/get?file=EvilZip01.zip": evil_zip.getvalue(),
         },
     )
-    r_slip = asset_fetch("EvilZip01", "ambientcg", str(tmp_path))
+    r_slip = asset_fetch("EvilZip01", "ambientcg", str(dest_slip))
     assert "error" in r_slip and "unsafe" in r_slip["error"].lower()
     assert not (tmp_path.parent / "pwned.txt").exists()
+    assert not dest_slip.exists()
 
 
 # ---------------------------------------------------------------------------
-# 5. Offline MCP (direct & stdio) and CLI `saie asset`
+# 6. Offline MCP (direct & stdio) and CLI `saie asset`
 # ---------------------------------------------------------------------------
 
 
@@ -579,7 +746,6 @@ def test_asset_mcp_tools_never_touch_bridge_and_cli_refuses_warehouse(
     monkeypatch.setattr(mcp_server_mod, "_get_client", _forbid)
     monkeypatch.setattr(mcp_server_mod, "_call", _forbid)
 
-    # Mocked MCP direct search
     _install_mock_http(
         monkeypatch,
         {
@@ -644,7 +810,6 @@ def test_asset_mcp_stdio_registers_tools_and_enforces_cc0(tmp_path: pathlib.Path
             names = {t.name for t in (await session.list_tools()).tools}
             assert "asset_search" in names and "asset_fetch" in names
 
-            # Refusal over stdio needs zero network
             res = await session.call_tool(
                 "asset_fetch",
                 {"asset_id": "abc", "source": "3dwarehouse", "folder": str(tmp_path)},
@@ -656,7 +821,7 @@ def test_asset_mcp_stdio_registers_tools_and_enforces_cc0(tmp_path: pathlib.Path
 
 
 # ---------------------------------------------------------------------------
-# 6. SketchUp 2025 SketchUpAPI.dll ctypes check on fetched .skp outputs
+# 7. SketchUp 2025 SketchUpAPI.dll ctypes check on fetched .skp outputs
 # ---------------------------------------------------------------------------
 
 
@@ -694,32 +859,24 @@ def test_fetched_asset_skps_open_in_sketchup_c_api_if_installed(
             ).encode("utf-8"),
             "https://dl.polyhaven.org/file/ph/TestChair_01_1k.gltf": gltf_bytes,
             "https://dl.polyhaven.org/file/ph/TestChair_01.bin": bin_bytes,
-            "https://ambientcg.com/api/v2/full_json?id=OakWood001&include=downloadData,tagData": json.dumps(
+            "https://ambientcg.com/api/v3/assets?id=OakWood001&include=type,title,url,tags,downloads": json.dumps(
                 {
-                    "foundAssets": [
+                    "totalResults": 1,
+                    "assets": [
                         {
-                            "assetId": "OakWood001",
-                            "displayName": "Oak Wood 001",
-                            "dataType": "Material",
-                            "shortLink": "https://ambientcg.com/a/OakWood001",
-                            "downloadFolders": {
-                                "default": {
-                                    "downloadFiletypeCategories": {
-                                        "zip": {
-                                            "downloads": [
-                                                {
-                                                    "downloadLink": "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip",
-                                                    "fileName": "OakWood001_1K-PNG.zip",
-                                                    "filetype": "zip",
-                                                    "attribute": "1K-PNG",
-                                                }
-                                            ]
-                                        }
-                                    }
+                            "id": "OakWood001",
+                            "type": "material",
+                            "title": "Oak Wood 001",
+                            "url": "https://ambientcg.com/a/OakWood001",
+                            "downloads": [
+                                {
+                                    "attributes": "1K-PNG",
+                                    "extension": "zip",
+                                    "url": "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip",
                                 }
-                            },
+                            ],
                         }
-                    ]
+                    ],
                 }
             ).encode("utf-8"),
             "https://ambientcg.com/get?file=OakWood001_1K-PNG.zip": mat_zip,
