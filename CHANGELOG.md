@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — CC0 Public Asset Search & Fetch (`asset_search`, `asset_fetch`) + glTF Import Hardening
+- **Two new offline/non-bridge MCP tools (`asset_search`, `asset_fetch`, bringing server total to 84 tools) and `saie asset search|fetch` CLI commands (25 subcommands)**:
+  - `core/asset_fetch.py` queries only the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, sending required SAIE `User-Agent` and *"Powered by Poly Haven"* attribution) and **ambientCG** (`https://ambientcg.com/api/v2/full_json`) — zero HTML scraping.
+  - Strictly enforces CC0 1.0 licensing: refuses 3D Warehouse (forbidden by its terms), refuses any non-allowlisted source, filters/refuses any non-CC0 licence value before writing files, enforces HTTPS-only allowlisted hosts including redirect targets, verifies MD5 checksums on Poly Haven downloads, blocks path traversal / zip-slip, requires an explicit destination `folder`, and refuses to overwrite unless `overwrite=True`.
+  - Records `source_url`, `author`, and `licence` (`CC0 1.0`) both in per-asset & folder-level `manifest.json` files next to the downloads AND in the `saie_asset` attribute dictionary of generated `.skp` components (converting downloaded `.gltf`/`.glb`/`.obj` models via `file_import_mesh`, and creating 1000 × 1000 mm mean-RGB swatch components for PBR materials).
+- **glTF 2.0 `.gltf` support & explicit unsupported-feature refusal in `file_import_mesh` (`core/mesh_import.py`)**:
+  - Added `.gltf` (JSON + external `.bin` / data-URI buffers) support alongside `.glb` and `.obj` so Poly Haven glTF 3D models convert directly to `.skp`.
+  - Explicitly refuses Draco compression (`KHR_draco_mesh_compression`), meshopt compression (`EXT_meshopt_compression`), skinned/rigged meshes (`skins`), and morph targets (`targets`) with clear errors instead of importing corrupted geometry; warns clearly when materials reference `baseColorTexture` (image textures are not embedded onto SketchUp faces).
+  - Tightened merged-face planarity verification to match OpenSKP's strict writer tolerance (`~1e-6` in) so slightly warped float32 artist quads cleanly fall back to triangles with softened interior diagonals.
+- **Mocked-HTTP unit tests & SketchUp C API verification (`tests/unit/test_asset_fetch.py`, `tests/unit/test_mesh_import.py`)**: Verified Poly Haven & ambientCG mocked search/fetch flows, non-CC0 & 3D Warehouse refusals, MD5/zip-slip/URL guards, glTF extension/feature refusals, offline MCP/stdio & CLI execution, SketchUp 2025 `SketchUpAPI.dll` ctypes verification on both mocked and live manual fetched `.skp` files.
+
 ### Added — Offline GLB & OBJ Mesh Importer (`file_import_mesh`)
 - **New offline MCP tool (`file_import_mesh`, bringing server total to 82 tools) and `saie file import-mesh` CLI command**:
   - Self-contained Python/NumPy glTF 2.0 binary (`.glb`) and Wavefront OBJ (`.obj` + `.mtl`) reader in `src/su_mcp_bridge/core/mesh_import.py` (zero extra third-party dependencies).

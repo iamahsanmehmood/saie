@@ -13,6 +13,7 @@ Never overwrites an existing output file unless ``overwrite=True``.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import math
@@ -20,6 +21,7 @@ import os
 import pathlib
 import struct
 import tempfile
+import urllib.parse
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
@@ -29,7 +31,7 @@ import openskp
 
 from su_mcp_bridge.core.file_mode import INCHES_TO_MM
 
-SUPPORTED_MESH_EXTENSIONS: tuple[str, ...] = (".glb", ".obj")
+SUPPORTED_MESH_EXTENSIONS: tuple[str, ...] = (".glb", ".gltf", ".obj")
 
 _UNIT_TO_MM: dict[str, float] = {
     "mm": 1.0,
@@ -43,12 +45,14 @@ _UNIT_TO_MM: dict[str, float] = {
 # glTF 2.0 mandates 1 unit = 1 meter; OBJ has no unit header so meters is assumed.
 _DEFAULT_ASSUMED_UNITS: dict[str, str] = {
     ".glb": "m",
+    ".gltf": "m",
     ".obj": "m",
 }
 
 # Default up-axis when `up_axis="auto"`: glTF 2.0 mandates Y-up; OBJ defaults to Z-up.
 _DEFAULT_UP_AXIS: dict[str, str] = {
     ".glb": "y",
+    ".gltf": "y",
     ".obj": "z",
 }
 
@@ -137,9 +141,67 @@ def _node_local_matrix(node: dict[str, Any]) -> np.ndarray:
     return mat
 
 
+_UNSUPPORTED_GLTF_EXTENSIONS: dict[str, str] = {
+    "KHR_draco_mesh_compression": "Draco mesh compression",
+    "EXT_meshopt_compression": "meshopt buffer compression",
+}
+
+
+def _validate_gltf_features(gltf: dict[str, Any]) -> None:
+    """Refuse unsupported glTF features (Draco, meshopt, skins, morph targets) with clear errors."""
+    for ext_name in gltf.get("extensionsRequired") or []:
+        if ext_name in _UNSUPPORTED_GLTF_EXTENSIONS:
+            label = _UNSUPPORTED_GLTF_EXTENSIONS[ext_name]
+            raise ValueError(
+                f"Unsupported glTF extension {ext_name!r} ({label}). "
+                "Decompress to standard uncompressed glTF/GLB before importing."
+            )
+
+    for bv in gltf.get("bufferViews") or []:
+        if isinstance(bv, dict):
+            bv_exts = bv.get("extensions") or {}
+            for ext_name, label in _UNSUPPORTED_GLTF_EXTENSIONS.items():
+                if ext_name in bv_exts:
+                    raise ValueError(
+                        f"Unsupported glTF extension {ext_name!r} ({label}) on bufferView. "
+                        "Decompress to standard uncompressed glTF/GLB before importing."
+                    )
+
+    if gltf.get("skins"):
+        raise ValueError(
+            "Unsupported glTF feature: skinned/rigged meshes ('skins'). "
+            "Bake geometry to a static mesh before importing."
+        )
+    for node in gltf.get("nodes") or []:
+        if isinstance(node, dict) and node.get("skin") is not None:
+            raise ValueError(
+                "Unsupported glTF feature: skinned/rigged node ('skin'). "
+                "Bake geometry to a static mesh before importing."
+            )
+
+    for mesh in gltf.get("meshes") or []:
+        if not isinstance(mesh, dict):
+            continue
+        for prim in mesh.get("primitives") or []:
+            if not isinstance(prim, dict):
+                continue
+            p_exts = prim.get("extensions") or {}
+            for ext_name, label in _UNSUPPORTED_GLTF_EXTENSIONS.items():
+                if ext_name in p_exts:
+                    raise ValueError(
+                        f"Unsupported glTF extension {ext_name!r} ({label}) on primitive. "
+                        "Decompress to standard uncompressed glTF/GLB before importing."
+                    )
+            if prim.get("targets"):
+                raise ValueError(
+                    "Unsupported glTF feature: morph targets ('targets'). "
+                    "Apply/bake morph targets to a static mesh before importing."
+                )
+
+
 def _read_gltf_accessor(
     gltf: dict[str, Any],
-    bin_chunk: bytes,
+    buffers: list[bytes],
     accessor_idx: int,
 ) -> np.ndarray:
     accessors = gltf.get("accessors", [])
@@ -151,6 +213,10 @@ def _read_gltf_accessor(
     if bv_idx is None or not (0 <= bv_idx < len(buffer_views)):
         raise ValueError(f"glTF accessor {accessor_idx} has missing or invalid bufferView")
     bv = buffer_views[bv_idx]
+    buf_idx = int(bv.get("buffer", 0))
+    if not (0 <= buf_idx < len(buffers)):
+        raise ValueError(f"glTF bufferView {bv_idx} references out-of-range buffer {buf_idx}")
+    bin_chunk = buffers[buf_idx]
 
     comp_type = int(acc["componentType"])
     if comp_type not in _GLTF_COMP_DTYPE:
@@ -170,7 +236,7 @@ def _read_gltf_accessor(
         raise ValueError(f"Invalid glTF byteStride {stride} < element size {elem_bytes}")
     end_offset = base_offset + (count - 1) * stride + elem_bytes if count > 0 else base_offset
     if end_offset > len(bin_chunk):
-        raise ValueError("glTF accessor extends past BIN chunk length")
+        raise ValueError("glTF accessor extends past buffer length")
 
     if count == 0:
         return np.zeros((0, num_comp), dtype=dtype) if num_comp > 1 else np.zeros((0,), dtype=dtype)
@@ -187,39 +253,11 @@ def _read_gltf_accessor(
     return out[:, 0] if num_comp == 1 else out
 
 
-def _read_glb(path: pathlib.Path) -> _RawMesh:
-    """Parse a glTF 2.0 binary (``.glb``) file into a world-space triangle soup."""
-    raw = path.read_bytes()
-    if len(raw) < 12:
-        raise ValueError("File is too short to be a valid GLB container")
-    magic, version, total_len = struct.unpack_from("<4sII", raw, 0)
-    if magic != _GLB_MAGIC:
-        raise ValueError(f"Invalid GLB magic header: {magic!r}")
-    if version != 2:
-        raise ValueError(f"Unsupported GLB version: {version} (expected 2)")
-    if total_len > len(raw):
-        raise ValueError(f"Truncated GLB file: header declares {total_len} bytes, got {len(raw)}")
+def _parse_gltf_document(gltf: dict[str, Any], buffers: list[bytes]) -> _RawMesh:
+    """Parse a decoded glTF 2.0 JSON dict + binary buffer list into a world-space triangle soup."""
+    _validate_gltf_features(gltf)
 
-    offset = 12
-    json_bytes: bytes | None = None
-    bin_bytes = b""
-    while offset + 8 <= total_len:
-        chunk_len, chunk_type = struct.unpack_from("<II", raw, offset)
-        offset += 8
-        if offset + chunk_len > total_len:
-            raise ValueError("Truncated GLB chunk")
-        chunk_data = raw[offset : offset + chunk_len]
-        offset += chunk_len
-        if chunk_type == _GLB_CHUNK_JSON and json_bytes is None:
-            json_bytes = chunk_data
-        elif chunk_type == _GLB_CHUNK_BIN and not bin_bytes:
-            bin_bytes = chunk_data
-
-    if json_bytes is None:
-        raise ValueError("GLB file is missing its JSON chunk")
-    gltf = json.loads(json_bytes.decode("utf-8"))
-    if not isinstance(gltf, dict):
-        raise ValueError("GLB JSON chunk must be an object")
+    warnings: list[str] = []
 
     # Parse materials
     materials: dict[str, _MeshMaterial] = {}
@@ -234,6 +272,11 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
             suffix += 1
             name = f"{raw_name}_{suffix}"
         pbr = m.get("pbrMetallicRoughness") or {}
+        if isinstance(pbr, dict) and pbr.get("baseColorTexture") is not None:
+            warnings.append(
+                f"Material {name!r} uses a baseColorTexture; image textures are not "
+                "embedded by file_import_mesh (only material name and baseColorFactor colour are kept)."
+            )
         bcf = pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0])
         if not isinstance(bcf, list) or len(bcf) < 3:
             bcf = [1.0, 1.0, 1.0, 1.0]
@@ -249,7 +292,6 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
     tri_materials: list[str | None] = []
-    warnings: list[str] = []
 
     meshes = gltf.get("meshes", [])
     nodes = gltf.get("nodes", [])
@@ -269,7 +311,7 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
             attrs = prim.get("attributes", {})
             if "POSITION" not in attrs:
                 continue
-            pos = _read_gltf_accessor(gltf, bin_bytes, int(attrs["POSITION"])).astype(np.float64)
+            pos = _read_gltf_accessor(gltf, buffers, int(attrs["POSITION"])).astype(np.float64)
             if pos.ndim != 2 or pos.shape[1] != 3 or len(pos) == 0:
                 continue
 
@@ -283,9 +325,7 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
                 vertices.append((float(row[0]), float(row[1]), float(row[2])))
 
             if "indices" in prim and prim["indices"] is not None:
-                idx_arr = _read_gltf_accessor(gltf, bin_bytes, int(prim["indices"])).astype(
-                    np.int64
-                )
+                idx_arr = _read_gltf_accessor(gltf, buffers, int(prim["indices"])).astype(np.int64)
             else:
                 idx_arr = np.arange(len(pos), dtype=np.int64)
 
@@ -331,7 +371,6 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
             if i not in child_set:
                 _walk_node(i, np.eye(4, dtype=np.float64), set())
     else:
-        # Standalone meshes with no scene/node graph
         for m_idx in range(len(meshes)):
             _emit_mesh(m_idx, np.eye(4, dtype=np.float64))
 
@@ -342,6 +381,79 @@ def _read_glb(path: pathlib.Path) -> _RawMesh:
         materials=materials,
         warnings=warnings,
     )
+
+
+def _read_glb(path: pathlib.Path) -> _RawMesh:
+    """Parse a glTF 2.0 binary (``.glb``) file into a world-space triangle soup."""
+    raw = path.read_bytes()
+    if len(raw) < 12:
+        raise ValueError("File is too short to be a valid GLB container")
+    magic, version, total_len = struct.unpack_from("<4sII", raw, 0)
+    if magic != _GLB_MAGIC:
+        raise ValueError(f"Invalid GLB magic header: {magic!r}")
+    if version != 2:
+        raise ValueError(f"Unsupported GLB version: {version} (expected 2)")
+    if total_len > len(raw):
+        raise ValueError(f"Truncated GLB file: header declares {total_len} bytes, got {len(raw)}")
+
+    offset = 12
+    json_bytes: bytes | None = None
+    bin_bytes = b""
+    while offset + 8 <= total_len:
+        chunk_len, chunk_type = struct.unpack_from("<II", raw, offset)
+        offset += 8
+        if offset + chunk_len > total_len:
+            raise ValueError("Truncated GLB chunk")
+        chunk_data = raw[offset : offset + chunk_len]
+        offset += chunk_len
+        if chunk_type == _GLB_CHUNK_JSON and json_bytes is None:
+            json_bytes = chunk_data
+        elif chunk_type == _GLB_CHUNK_BIN and not bin_bytes:
+            bin_bytes = chunk_data
+
+    if json_bytes is None:
+        raise ValueError("GLB file is missing its JSON chunk")
+    gltf = json.loads(json_bytes.decode("utf-8"))
+    if not isinstance(gltf, dict):
+        raise ValueError("GLB JSON chunk must be an object")
+
+    return _parse_gltf_document(gltf, [bin_bytes])
+
+
+def _read_gltf(path: pathlib.Path) -> _RawMesh:
+    """Parse a glTF 2.0 JSON (``.gltf``) file and its companion ``.bin`` / data-URI buffers."""
+    gltf = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(gltf, dict):
+        raise ValueError("glTF JSON root must be an object")
+
+    base_dir = path.parent.resolve()
+    buffers: list[bytes] = []
+    for idx, buf in enumerate(gltf.get("buffers") or []):
+        if not isinstance(buf, dict):
+            raise ValueError(f"Invalid glTF buffer entry at index {idx}")
+        uri = buf.get("uri")
+        if not isinstance(uri, str) or not uri:
+            raise ValueError(f"glTF buffer {idx} is missing a 'uri'")
+        if uri.startswith("data:"):
+            comma = uri.find(",")
+            if comma < 0:
+                raise ValueError(f"Malformed data URI in glTF buffer {idx}")
+            meta = uri[:comma]
+            payload = uri[comma + 1 :]
+            if ";base64" in meta:
+                buffers.append(base64.b64decode(payload))
+            else:
+                buffers.append(urllib.parse.unquote_to_bytes(payload))
+        else:
+            rel = urllib.parse.unquote(uri)
+            cand = (base_dir / rel).resolve()
+            if not cand.is_relative_to(base_dir):
+                raise ValueError(f"Refusing glTF buffer URI outside source folder: {uri!r}")
+            if not cand.is_file():
+                raise ValueError(f"glTF buffer file not found: {cand}")
+            buffers.append(cand.read_bytes())
+
+    return _parse_gltf_document(gltf, buffers)
 
 
 # ---------------------------------------------------------------------------
@@ -766,6 +878,52 @@ def _merge_coplanar_triangles(
                 )
             continue
 
+        # Verify strict planarity compatible with OpenSKP's writer (~1e-6 inch tolerance);
+        # slightly warped artist/float32 quads fall back cleanly to triangles whose interior
+        # diagonals are then softened+smoothed by _find_soft_edges.
+        all_vids = list(pos_loops[0][0])
+        for h in neg_loops:
+            all_vids.extend(h)
+        if len(all_vids) > 3:
+            pts_m = [verts[vid] for vid in all_vids]
+            inv_n = 1.0 / len(pts_m)
+            cx = sum(p[0] for p in pts_m) * inv_n
+            cy = sum(p[1] for p in pts_m) * inv_n
+            cz = sum(p[2] for p in pts_m) * inv_n
+            # Compute Newell normal of the outer loop (matches OpenSKP's fitted plane)
+            ol = pos_loops[0][0]
+            nnx = nny = nnz = 0.0
+            k_ol = len(ol)
+            for idx_i in range(k_ol):
+                pa = verts[ol[idx_i]]
+                pb = verts[ol[(idx_i + 1) % k_ol]]
+                nnx += (pa[1] - pb[1]) * (pa[2] + pb[2])
+                nny += (pa[2] - pb[2]) * (pa[0] + pb[0])
+                nnz += (pa[0] - pb[0]) * (pa[1] + pb[1])
+            nlen = math.sqrt(nnx * nnx + nny * nny + nnz * nnz)
+            if nlen <= 1e-12:
+                strict_planar = False
+            else:
+                ux, uy, uz = nnx / nlen, nny / nlen, nnz / nlen
+                # 5e-7 inches = 1.27e-5 mm (strictly inside OpenSKP's ~1e-6 inch check)
+                max_dev_mm = 5.0e-7 * INCHES_TO_MM
+                strict_planar = all(
+                    abs((p[0] - cx) * ux + (p[1] - cy) * uy + (p[2] - cz) * uz) <= max_dev_mm
+                    for p in pts_m
+                )
+            if not strict_planar:
+                for ti in comp:
+                    a, b, c = tris[ti]
+                    raw_faces.append(
+                        _MergedFace(
+                            outer=[a, b, c],
+                            holes=[],
+                            normal=tri_normals[ti],
+                            material=tri_mats[ti],
+                        )
+                    )
+                continue
+
         raw_faces.append(
             _MergedFace(
                 outer=pos_loops[0][0],
@@ -951,7 +1109,12 @@ def file_import_mesh(
 
     # 1. Read mesh
     try:
-        raw_mesh = _read_glb(src) if ext == ".glb" else _read_obj(src)
+        if ext == ".glb":
+            raw_mesh = _read_glb(src)
+        elif ext == ".gltf":
+            raw_mesh = _read_gltf(src)
+        else:
+            raw_mesh = _read_obj(src)
     except Exception as exc:
         return {"error": f"Failed to read {ext} mesh {src}: {exc}", "source_path": str(src)}
 
