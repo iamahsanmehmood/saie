@@ -184,6 +184,9 @@ Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file vi
 ### `saie file build <plan.json> <out_path> [--overwrite] [--json]`
 Validate a declarative JSON geometry plan (see [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md)) and write a new `.skp` file (VFF 2025 or classic v17) via OpenSKP's writer without SketchUp. Refuses to overwrite an existing `<out_path>` unless `--overwrite` is passed.
 
+### `saie file import-mesh <mesh_path> <out_skp> [options]`
+Import a `.glb` or `.obj` (+ `.mtl`) mesh into a single-component `.skp` file via OpenSKP without SketchUp. Scales coordinates to mm (assumes meters by default; override with `--input-units mm|cm|m|in|ft`), converts up-axis (`--up-axis auto|y|z`), places origin at bottom centre (disable with `--no-center-bottom`), merges coplanar same-material triangles (`--no-merge-coplanar`, `--coplanar-angle-deg 0.5`), softens shared edges up to `--soften-angle-deg 20.0`, keeps materials/colours, and refuses to overwrite an existing `<out_skp>` unless `--overwrite` is passed. Supports `--name`, `--format vff|classic`, and `--json`.
+
 ---
 
 ## Component Library Commands (no SketchUp needed)

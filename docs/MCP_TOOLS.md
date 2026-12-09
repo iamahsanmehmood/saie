@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **81** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **82** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `library_index`, `library_search` (offline `.skp` file mode and component library via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search` (offline `.skp` file mode and component library via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -287,9 +287,9 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (9)
+## File mode (no SketchUp needed) (10)
 
-These tools operate directly on `.skp` files on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all nine tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, non-`.skp` paths, directories, empty files, damaged/truncated `.skp` files, or invalid plans.
+These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all ten tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -376,6 +376,24 @@ Validates the full plan before touching disk — rejecting unknown keys, faces o
 | `plan` | dict | *(required)* | Declarative JSON geometry plan (`units`, `format`, `materials`, `tags`, `definitions`, `faces`, `instances`, `scenes`, `attributes`) |
 | `out_path` | str | *(required)* | Destination `.skp` file path |
 | `overwrite` | bool | `False` | Allow replacing an existing `out_path` (refused by default) |
+
+### `file_import_mesh(mesh_path, out_skp, input_units="auto", up_axis="auto", component_name="", merge_coplanar=True, coplanar_angle_deg=0.5, soften_angle_deg=20.0, center_bottom=True, format="vff", overwrite=False, attributes=None)`
+Read a glTF 2.0 binary (`.glb`) or Wavefront OBJ (`.obj` + optional `.mtl`) mesh directly in Python/NumPy without extra third-party mesh dependencies and write a single-component `.skp` via OpenSKP's writer, offline without SketchUp. Converts coordinates to mm (reporting `assumed_input_units` and `input_units_used`), shifts the component origin to the bottom centre, merges coplanar same-material triangles into clean polygonal faces (preserving holes), softens and smooths shared edges whose dihedral angle is `<= soften_angle_deg`, preserves material names and RGB/opacity values, optionally attaches attribute dictionaries to the component definition and instance, and refuses to overwrite an existing `out_skp` unless `overwrite=True`.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `mesh_path` | str | *(required)* | Source `.glb` or `.obj` mesh file path |
+| `out_skp` | str | *(required)* | Destination `.skp` file path |
+| `input_units` | str | `"auto"` | `"auto"` (assumes `"m"` for GLB & OBJ) or override `"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"` |
+| `up_axis` | str | `"auto"` | `"auto"` (`"y"` for GLB, `"z"` for OBJ) or override `"y"` / `"z"` |
+| `component_name` | str | `""` | Component definition name (defaults to input file stem) |
+| `merge_coplanar` | bool | `True` | Merge coplanar same-material triangles into polygonal faces |
+| `coplanar_angle_deg` | float | `0.5` | Max normal angle in degrees for coplanar merging (`0..45`) |
+| `soften_angle_deg` | float | `20.0` | Soften and smooth shared edges at or below this dihedral angle in degrees (`0..180`; `0` keeps all edges sharp) |
+| `center_bottom` | bool | `True` | Place component origin at bottom centre of bounding box |
+| `format` | str | `"vff"` | Output `.skp` container format: `"vff"` (SketchUp 2021+) or `"classic"` |
+| `overwrite` | bool | `False` | Allow replacing an existing `out_skp` (refused by default) |
+| `attributes` | dict \| None | `None` | Optional `{dict_name: {key: value}}` attributes attached to the component definition and placed instance |
 
 ---
 
