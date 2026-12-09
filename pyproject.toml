@@ -83,12 +83,14 @@ packages = ["src/saie", "src/su_mcp_bridge"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "skills" = "su_mcp_bridge/_bundled_skills"
+"rules" = "su_mcp_bridge/_bundled_rules"
 
 [tool.hatch.build.targets.sdist]
 include = [
     "src/",
     "ruby_plugin/",
     "skills/",
+    "rules/",
     "evals/",
     "docs/",
     "examples/",

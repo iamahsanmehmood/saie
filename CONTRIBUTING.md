@@ -92,14 +92,15 @@ saie/
 ├── src/
 │   ├── saie/                    # Canonical user-facing package & saie-mcp entry point
 │   └── su_mcp_bridge/           # Core implementation
-│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, mesh_import, library, asset_fetch, skills
+│       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, mesh_import, library, asset_fetch, construction_checks, skills
 │       ├── transport/           # WebSocket client
-│       ├── mcp_server/          # MCP server (84 tools, skill prompts & resources)
+│       ├── mcp_server/          # MCP server (88 tools, skill prompts & resources)
 │       ├── api_agent/           # Anthropic + Ollama agents
-│       ├── cli/                 # saie / sb CLI (25 subcommands)
+│       ├── cli/                 # saie / sb CLI (26 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
-├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics, lgs-framing, takeoff-and-quantities)
+├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics, construction-systems, lgs-framing, takeoff-and-quantities)
+├── rules/                       # Sourced public construction rule tables (lgs_framing.json, timber_framing.json, openings_and_clearances.json)
 ├── evals/                       # Offline brief evaluations (lgs_wall_panel, single_room_house) + file_* checkers & reference plans
 ├── AGENTS.md                    # Agent skill index and operating rules
 ├── examples/                    # Runnable examples (mcp_client_demo.py)

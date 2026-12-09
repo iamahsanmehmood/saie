@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **84** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **88** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch` (offline `.skp` file mode, local component library, and CC0 public asset tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members` (offline `.skp` file mode, local component library, CC0 public asset, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -459,3 +459,50 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 | `skp_format` | str | `"vff"` | Output `.skp` format: `"vff"` (SketchUp 2021+) or `"classic"` |
 | `max_mb` | float | `500.0` | Maximum cumulative download / uncompressed ZIP size in MB (checked before and during streaming) |
 | `overwrite` | bool | `False` | Allow replacing an existing downloaded asset (refused by default) |
+
+---
+
+## Construction Rule Checks (no SketchUp needed) (4)
+
+Offline advisory construction checks (`core/construction_checks.py`) reading `.skp` files via OpenSKP and comparing them against SAIE's sourced public rule tables under `rules/*.json` (**AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide 2017 Edition**, and **CMHC Canadian Wood-Frame House Construction 2014 Revised Metric Edition**). Checks and vocabulary only: never modifies files, never generates framing, and reports every broken rule row as an advisory `warning` with its exact `rule_id`, `source`, `edition`, and `section`.
+
+### `check_rules_list(system="all", category="all")`
+List SAIE's sourced construction rule tables (`rules/lgs_framing.json`, `rules/timber_framing.json`, `rules/openings_and_clearances.json`) filtered by construction system and/or check category.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `system` | str | `"all"` | `"all"`, `"lgs_wall"`, `"timber_wall"`, `"floor"`, `"roof"`, `"openings"`, `"lgs"`, or `"timber"` |
+| `category` | str | `"all"` | `"all"`, `"spacing"`, `"size"`, `"clearance"`, `"bearing"`, `"alignment"`, `"deflection"`, or `"presence"` |
+
+### `check_stud_spacing(path, system="lgs_wall", max_spacing_mm=None, wall_axis="auto", tolerance_mm=15.0, include_hidden=False)`
+Group vertical wall studs by wall run on a `.skp` file, separate built-up pairs and header-bridged opening bays from regular bays, and report any regular bay exceeding the sourced spacing limit (plus LGS prescriptive height > `3048 mm`) as advisory warnings.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `system` | str | `"lgs_wall"` | `"lgs_wall"` (AISI S230-19 `609.6 mm`), `"timber_wall"` (CMHC 2014 `600.0 mm`), or `"timber_wall_us"` (HUD 2017 `609.6 mm`) |
+| `max_spacing_mm` | float \| None | `None` | Optional override for max center-to-center spacing (mm) |
+| `wall_axis` | str | `"auto"` | `"auto"` (inferred from stud cross-section), `"x"`, or `"y"` |
+| `tolerance_mm` | float | `15.0` | Comparison tolerance in mm |
+| `include_hidden` | bool | `False` | Include hidden instances |
+
+### `check_opening_clearances(path, system="lgs_wall", openings=None, tolerance_mm=1.0, include_hidden=False)`
+Check rough-opening clear apertures (zero intruding framing members), header presence, flanking full-height king studs, and header end bearing (`38.1 mm` LGS; `38.0 mm` timber span `<= 3000 mm` / `76.0 mm` timber span `> 3000 mm`) on a `.skp` file, reporting broken rule rows as warnings.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `system` | str | `"lgs_wall"` | `"lgs_wall"`, `"timber_wall"`, or `"timber_wall_us"` |
+| `openings` | list[dict] \| None | `None` | Optional list of opening boxes (`{name, x_min..z_max}` or `{name, min_mm, max_mm}` in mm); auto-detected from opening boxes and headers/sills when omitted |
+| `tolerance_mm` | float | `1.0` | Geometric overlap and bearing tolerance in mm |
+| `include_hidden` | bool | `False` | Include hidden instances |
+
+### `check_framing_members(path, system="lgs_wall", tolerance_mm=1.0, include_hidden=False)`
+Check wall stud minimum cross-section dimensions, floor joist or roof rafter/truss spacing limits against sourced rule rows, and list any negatively scaled (mirrored, `det < 0`) framing instances.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `system` | str | `"lgs_wall"` | `"lgs_wall"`, `"timber_wall"`, `"timber_wall_us"`, `"lgs_floor"` (`"floor"`), `"timber_floor"`, `"lgs_roof"` (`"roof"`), or `"timber_roof"` |
+| `tolerance_mm` | float | `1.0` | Comparison tolerance in mm |
+| `include_hidden` | bool | `False` | Include hidden instances |

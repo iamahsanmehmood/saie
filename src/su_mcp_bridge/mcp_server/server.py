@@ -67,6 +67,7 @@ mcp = MCPServer(
         "'sketchup-modelling' (saie://skills/sketchup-modelling), "
         "'reading-drawings' (saie://skills/reading-drawings), "
         "'construction-basics' (saie://skills/construction-basics), "
+        "'construction-systems' (saie://skills/construction-systems), "
         "'lgs-framing' (saie://skills/lgs-framing), and "
         "'takeoff-and-quantities' (saie://skills/takeoff-and-quantities). "
         "Create/modify/delete walls, openings, slabs, roofs, components, "
@@ -2287,6 +2288,151 @@ def asset_fetch(
         skp_format=skp_format,
         max_mb=max_mb,
         overwrite=overwrite,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+# ===========================================================================
+# CONSTRUCTION RULE CHECKS (Offline via OpenSKP — Checks & Vocabulary Only)
+# ===========================================================================
+
+
+@mcp.tool()
+def check_rules_list(
+    system: str = "all",
+    category: str = "all",
+) -> str:
+    """List SAIE's sourced public construction rule tables (``rules/*.json``).
+
+    Returns every rule row with its limit, unit, applicability condition, and public
+    source citation (AISI S230-19, AISI S240-20, HUD Residential Structural Design
+    Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction 2014 Revised
+    Edition). Needs no SketchUp instance running. Checks and vocabulary only;
+    never generates framing.
+
+    Args:
+        system: ``"all"`` (default), ``"lgs_wall"``, ``"timber_wall"``, ``"floor"``,
+            ``"roof"``, ``"openings"``, ``"lgs"``, or ``"timber"``.
+        category: ``"all"`` (default), ``"spacing"``, ``"size"``, ``"clearance"``,
+            ``"bearing"``, ``"alignment"``, ``"deflection"``, or ``"presence"``.
+    """
+    from su_mcp_bridge.core.construction_checks import check_rules_list as _check_rules_list
+
+    result = _check_rules_list(system=system, category=category)
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def check_stud_spacing(
+    path: str,
+    system: str = "lgs_wall",
+    max_spacing_mm: float | None = None,
+    wall_axis: str = "auto",
+    tolerance_mm: float = 15.0,
+    include_hidden: bool = False,
+) -> str:
+    """Check wall stud on-center spacing (and LGS height limit) on a ``.skp`` file offline.
+
+    Reads the ``.skp`` file via OpenSKP (no SketchUp needed), groups vertical wall studs
+    by wall run, distinguishes built-up stud pairs and header-bridged opening bays from
+    regular wall bays, and reports any bay exceeding the sourced rule limit as an
+    advisory warning citing the public standard, edition, and section. Never modifies
+    the file or generates framing.
+
+    Args:
+        path: Path to the ``.skp`` file on disk.
+        system: ``"lgs_wall"`` (default, AISI S230-19 609.6 mm / 24 in),
+            ``"timber_wall"`` (CMHC 2014 metric 600.0 mm), or
+            ``"timber_wall_us"`` (HUD 2017 609.6 mm / 24 in).
+        max_spacing_mm: Optional override for max stud spacing in mm (default: sourced rule limit).
+        wall_axis: ``"auto"`` (default), ``"x"``, or ``"y"``.
+        tolerance_mm: Comparison tolerance in mm (default 15.0).
+        include_hidden: Include hidden framing instances (default False).
+    """
+    from su_mcp_bridge.core.construction_checks import check_stud_spacing as _check_stud_spacing
+
+    result = _check_stud_spacing(
+        path=path,
+        system=system,
+        max_spacing_mm=max_spacing_mm,
+        wall_axis=wall_axis,
+        tolerance_mm=tolerance_mm,
+        include_hidden=include_hidden,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def check_opening_clearances(
+    path: str,
+    system: str = "lgs_wall",
+    openings: list[dict[str, Any]] | None = None,
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+) -> str:
+    """Check rough-opening clearances, headers, king studs, and header end bearing offline.
+
+    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and inspects either the
+    caller-supplied ``openings`` boxes or openings auto-detected from opening boxes and
+    header/sill assemblies. Reports framing intrusions inside opening apertures, missing
+    headers, missing flanking king studs, and undersized header end bearing as advisory
+    warnings citing ``rules/openings_and_clearances.json`` (AISI S230-19, HUD 2017,
+    CMHC 2014). Never modifies geometry or generates framing.
+
+    Args:
+        path: Path to the ``.skp`` file on disk.
+        system: ``"lgs_wall"`` (default), ``"timber_wall"``, or ``"timber_wall_us"``.
+        openings: Optional list of rough-opening box dicts in mm, each with either
+            ``{name, x_min, x_max, y_min, y_max, z_min, z_max}`` or
+            ``{name, min_mm: [x,y,z], max_mm: [x,y,z]}``. If omitted, auto-detects from model.
+        tolerance_mm: Geometric intersection/bearing tolerance in mm (default 1.0).
+        include_hidden: Include hidden framing instances (default False).
+    """
+    from su_mcp_bridge.core.construction_checks import (
+        check_opening_clearances as _check_opening_clearances,
+    )
+
+    result = _check_opening_clearances(
+        path=path,
+        system=system,
+        openings=openings,
+        tolerance_mm=tolerance_mm,
+        include_hidden=include_hidden,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def check_framing_members(
+    path: str,
+    system: str = "lgs_wall",
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+) -> str:
+    """Check stud minimum cross-section sizes, floor/roof member spacings, and mirrored transforms.
+
+    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and reports any wall stud
+    below sourced minimum cross-section dimensions, any floor joist or roof rafter/truss
+    bay exceeding sourced spacing limits, and lists any negatively scaled (mirrored,
+    ``det < 0``) framing instances. Advisory checks only; never generates framing.
+
+    Args:
+        path: Path to the ``.skp`` file on disk.
+        system: ``"lgs_wall"`` (default), ``"timber_wall"``, ``"timber_wall_us"``,
+            ``"lgs_floor"`` (or ``"floor"``), ``"timber_floor"``,
+            ``"lgs_roof"`` (or ``"roof"``), or ``"timber_roof"``.
+        tolerance_mm: Comparison tolerance in mm (default 1.0).
+        include_hidden: Include hidden framing instances (default False).
+    """
+    from su_mcp_bridge.core.construction_checks import (
+        check_framing_members as _check_framing_members,
+    )
+
+    result = _check_framing_members(
+        path=path,
+        system=system,
+        tolerance_mm=tolerance_mm,
+        include_hidden=include_hidden,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 

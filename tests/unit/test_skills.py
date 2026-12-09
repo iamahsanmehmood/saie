@@ -37,6 +37,7 @@ from su_mcp_bridge.mcp_server.server import mcp
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXPECTED_SKILLS = (
     "construction-basics",
+    "construction-systems",
     "lgs-framing",
     "reading-drawings",
     "sketchup-modelling",
@@ -193,6 +194,10 @@ def test_mcp_server_stdio_exposes_skill_prompts_and_resources_offline():
             takeoff_read = await session.read_resource(f"{RESOURCE_SCHEME}/takeoff-and-quantities")
             takeoff_text = _extract_resource_text(takeoff_read)
             assert "file_quantities" in takeoff_text and "file_compare" in takeoff_text
+
+            cs_prompt = await session.get_prompt("construction-systems")
+            cs_text = cs_prompt.messages[0].content.text
+            assert "AISI S230-19" in cs_text and "check_stud_spacing" in cs_text
 
     asyncio.run(_run())
 
