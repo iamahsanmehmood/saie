@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Optional Outside Generators Guide & Reuse Ladder (`docs/OPTIONAL_GENERATORS.md`)
+- Added [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) documenting SAIE's three-rung **reuse ladder** (1. local `.skp` library & CC0 public assets, 2. native SAIE/SketchUp tools and `file_build`, 3. external generator + `file_import_mesh` last) and the licence and architecture boundaries of optional external generators:
+  - **Sculta (formerly Forma):** GPL-3.0-or-later, faceted polyhedral meshes only — SAIE never bundles, imports, or links its code; users may run it independently and import its `.glb`/`.obj` via `file_import_mesh`.
+  - **`manifold3d` (Apache-2.0)** and **`build123d` (Apache-2.0):** documented capabilities and use cases strictly as optional future extras only if a later PR needs them (not bundled or declared as dependencies today).
+- Linked `docs/OPTIONAL_GENERATORS.md` and the three-rung reuse ladder from `skills/sketchup-modelling/SKILL.md` and `README.md`.
+
 ### Added — Construction Systems Skill, Sourced Rule Tables (`rules/*.json`) & Offline `check_*` Tools
 - **New `construction-systems` domain skill (`skills/construction-systems/SKILL.md` + `reference-assemblies-and-rules.md`, exposed as MCP prompt #6 and MCP resources #11–#12)**:
   - Covers how cold-formed steel (LGS / CFS) walls, timber platform-frame stud walls, suspended floors, and stick-framed/trussed roofs are put together, the ground-up order of work, a side-by-side LGS/timber construction vocabulary glossary, and how to audit `.skp` framing models with SAIE's offline `check_*` tools.
