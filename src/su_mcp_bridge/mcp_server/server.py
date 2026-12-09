@@ -2057,18 +2057,20 @@ def file_import_mesh(
     overwrite: bool = False,
     attributes: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Import a GLB or OBJ mesh into a single-component .skp file without SketchUp.
+    """Import a GLB, glTF, or OBJ mesh into a single-component .skp file without SketchUp.
 
-    Reads glTF 2.0 binary (``.glb``) or Wavefront OBJ (``.obj`` + optional ``.mtl``)
-    meshes directly, scales coordinates to millimeters (reporting ``assumed_input_units``
-    and allowing explicit override), shifts the component origin to the bottom centre,
-    merges coplanar same-material triangles into clean faces, softens/smooths shared
-    edges whose dihedral angle is ``<= soften_angle_deg``, preserves materials and
-    colours, and writes a single component ``.skp`` via OpenSKP's writer. Never
-    overwrites an existing file unless ``overwrite=True``.
+    Reads glTF 2.0 binary (``.glb``), glTF 2.0 JSON + external ``.bin`` (``.gltf``), or
+    Wavefront OBJ (``.obj`` + optional ``.mtl``) meshes directly, scales coordinates to
+    millimeters (reporting ``assumed_input_units`` and allowing explicit override), shifts
+    the component origin to the bottom centre, merges coplanar same-material triangles into
+    clean faces, softens/smooths shared edges whose dihedral angle is ``<= soften_angle_deg``,
+    preserves material names and colours, and writes a single component ``.skp`` via OpenSKP's
+    writer. Refuses unsupported glTF extensions/features (Draco/meshopt compression, skins,
+    morph targets) with a clear error and never overwrites an existing file unless
+    ``overwrite=True``.
 
     Args:
-        mesh_path: Path to the source ``.glb`` or ``.obj`` file.
+        mesh_path: Path to the source ``.glb``, ``.gltf``, or ``.obj`` file.
         out_skp: Destination ``.skp`` file path.
         input_units: Input coordinate units — ``"auto"`` (assumes ``"m"`` for GLB and OBJ),
             or explicit ``"mm"``, ``"cm"``, ``"m"``, ``"in"``, ``"ft"``.
@@ -2194,6 +2196,97 @@ def library_search(
         tag=tag,
         material=material,
         limit=limit,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+# ===========================================================================
+# CC0 PUBLIC ASSET SEARCH & FETCH (Poly Haven & ambientCG APIs only)
+# ===========================================================================
+
+
+@mcp.tool()
+def asset_search(
+    query: str = "",
+    source: str = "all",
+    asset_type: str = "all",
+    limit: int = 20,
+) -> str:
+    """Search CC0 public 3D models and PBR materials on Poly Haven and ambientCG.
+
+    Uses only the official public REST JSON APIs of Poly Haven and ambientCG
+    (never scrapes HTML). Strictly enforces a CC0 1.0 licence policy and refuses
+    3D Warehouse or any non-allowlisted source. Needs no SketchUp instance running.
+
+    Args:
+        query: Search keywords (e.g. ``"chair"``, ``"oak wood"``, ``"brick"``).
+        source: ``"all"`` (default), ``"polyhaven"``, or ``"ambientcg"``.
+        asset_type: ``"all"`` (default), ``"model"``, ``"material"``, or ``"hdri"``.
+        limit: Maximum number of results to return (1..100, default 20).
+    """
+    from su_mcp_bridge.core.asset_fetch import asset_search as _asset_search
+
+    result = _asset_search(
+        query=query,
+        source=source,
+        asset_type=asset_type,
+        limit=limit,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def asset_fetch(
+    asset_id: str,
+    source: str,
+    folder: str,
+    resolution: str = "1k",
+    file_format: str = "auto",
+    convert_to_skp: bool = True,
+    soften_angle_deg: float = 20.0,
+    skp_format: str = "vff",
+    max_mb: float = 500.0,
+    overwrite: bool = False,
+) -> str:
+    """Download a CC0 asset from Poly Haven or ambientCG into a user-specified folder.
+
+    Verifies the source allowlist (Poly Haven or ambientCG only; refuses 3D Warehouse
+    and any non-CC0 asset), streams files to temporary files in chunks enforcing
+    ``max_mb`` (default 500 MB) against ``Content-Length``, running streamed bytes, and
+    total uncompressed ZIP size, writes ``manifest.json`` (both per-asset and
+    folder-level) with ``source_url``, ``author``, and ``licence`` (``CC0 1.0``), and
+    when ``convert_to_skp=True`` writes a ``.skp`` component (via ``file_import_mesh``
+    for 3D meshes or a 1000×1000 mm swatch component for PBR materials) with
+    ``source_url``, ``author``, and ``licence`` stored in the component's
+    ``saie_asset`` attribute dictionary.
+
+    Never uses a default folder and refuses to overwrite unless ``overwrite=True``.
+
+    Args:
+        asset_id: Exact asset ID from ``asset_search`` (e.g. ``"ArmChair_01"``, ``"Bricks113A"``).
+        source: ``"polyhaven"`` or ``"ambientcg"`` (required).
+        folder: User-given destination folder path (required).
+        resolution: Target texture/mesh resolution — e.g. ``"1k"`` (default), ``"2k"``, ``"4k"``.
+        file_format: Preferred format — ``"auto"`` (default), ``"gltf"``, ``"jpg"``, ``"png"``, etc.
+        convert_to_skp: Convert downloaded mesh (or material swatch) to ``.skp`` (default True).
+        soften_angle_deg: Edge softening angle in degrees passed to ``file_import_mesh`` (default 20.0).
+        skp_format: Output ``.skp`` container format — ``"vff"`` (default) or ``"classic"``.
+        max_mb: Maximum cumulative download / uncompressed ZIP size in MB (default 500.0).
+        overwrite: Allow replacing an existing downloaded asset (default False).
+    """
+    from su_mcp_bridge.core.asset_fetch import asset_fetch as _asset_fetch
+
+    result = _asset_fetch(
+        asset_id=asset_id,
+        source=source,
+        folder=folder,
+        resolution=resolution,
+        file_format=file_format,
+        convert_to_skp=convert_to_skp,
+        soften_angle_deg=soften_angle_deg,
+        skp_format=skp_format,
+        max_mb=max_mb,
+        overwrite=overwrite,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 

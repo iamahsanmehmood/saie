@@ -590,6 +590,89 @@ def test_import_options_overwrite_protection_and_validation(tmp_path: pathlib.Pa
     assert "error" in file_import_mesh(str(bad_glb), str(tmp_path / "bad.skp"))
 
 
+def test_import_gltf_external_bin_and_refuses_unsupported_features(tmp_path: pathlib.Path):
+    """External .gltf + .bin imports cleanly; Draco, meshopt, skins, and morph targets are refused."""
+    v_z, tris = _box_mesh(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+    pos = np.asarray(_z_up_to_y_up(v_z), dtype="<f4")
+    idx = np.asarray(tris, dtype="<u4").reshape(-1)
+    bin_bytes = pos.tobytes() + idx.tobytes()
+    (tmp_path / "cube.bin").write_bytes(bin_bytes)
+
+    base_gltf: dict[str, Any] = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [
+            {
+                "primitives": [
+                    {"attributes": {"POSITION": 0}, "indices": 1, "mode": 4, "material": 0}
+                ]
+            }
+        ],
+        "materials": [
+            {
+                "name": "Textured_Wood",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.7, 0.5, 0.3, 1.0],
+                    "baseColorTexture": {"index": 0},
+                },
+            }
+        ],
+        "buffers": [{"byteLength": len(bin_bytes), "uri": "cube.bin"}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": len(pos.tobytes())},
+            {"buffer": 0, "byteOffset": len(pos.tobytes()), "byteLength": len(idx.tobytes())},
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5125, "count": len(idx), "type": "SCALAR"},
+        ],
+    }
+
+    # Valid .gltf + .bin imports cleanly and emits texture warning
+    valid_gltf = tmp_path / "cube.gltf"
+    valid_gltf.write_text(json.dumps(base_gltf), encoding="utf-8")
+    out_skp = tmp_path / "cube_gltf.skp"
+    res = file_import_mesh(str(valid_gltf), str(out_skp))
+    assert "error" not in res, res
+    assert res["source_format"] == "gltf"
+    assert res["counts"]["output_faces"] == 6
+    assert any("baseColorTexture" in w for w in res["warnings"])
+
+    # 1. Refuse KHR_draco_mesh_compression
+    draco_gltf = json.loads(json.dumps(base_gltf))
+    draco_gltf["extensionsRequired"] = ["KHR_draco_mesh_compression"]
+    p_draco = tmp_path / "draco.gltf"
+    p_draco.write_text(json.dumps(draco_gltf), encoding="utf-8")
+    err_draco = file_import_mesh(str(p_draco), str(tmp_path / "draco.skp"))
+    assert "error" in err_draco and "KHR_draco_mesh_compression" in err_draco["error"]
+
+    # 2. Refuse EXT_meshopt_compression on bufferView
+    meshopt_gltf = json.loads(json.dumps(base_gltf))
+    meshopt_gltf["bufferViews"][0]["extensions"] = {"EXT_meshopt_compression": {}}
+    p_meshopt = tmp_path / "meshopt.gltf"
+    p_meshopt.write_text(json.dumps(meshopt_gltf), encoding="utf-8")
+    err_meshopt = file_import_mesh(str(p_meshopt), str(tmp_path / "meshopt.skp"))
+    assert "error" in err_meshopt and "EXT_meshopt_compression" in err_meshopt["error"]
+
+    # 3. Refuse skinned/rigged meshes
+    skin_gltf = json.loads(json.dumps(base_gltf))
+    skin_gltf["skins"] = [{"joints": [0]}]
+    p_skin = tmp_path / "skin.gltf"
+    p_skin.write_text(json.dumps(skin_gltf), encoding="utf-8")
+    err_skin = file_import_mesh(str(p_skin), str(tmp_path / "skin.skp"))
+    assert "error" in err_skin and "skin" in err_skin["error"].lower()
+
+    # 4. Refuse morph targets
+    morph_gltf = json.loads(json.dumps(base_gltf))
+    morph_gltf["meshes"][0]["primitives"][0]["targets"] = [{"POSITION": 0}]
+    p_morph = tmp_path / "morph.gltf"
+    p_morph.write_text(json.dumps(morph_gltf), encoding="utf-8")
+    err_morph = file_import_mesh(str(p_morph), str(tmp_path / "morph.skp"))
+    assert "error" in err_morph and "morph" in err_morph["error"].lower()
+
+
 # ---------------------------------------------------------------------------
 # 5. Offline MCP tool (direct + stdio) and `saie file import-mesh` CLI
 # ---------------------------------------------------------------------------

@@ -201,6 +201,18 @@ Search an indexed library by words (names, definitions, tags, materials) and bou
 
 ---
 
+## CC0 Public Asset Commands (no SketchUp needed)
+
+Search and fetch CC0 1.0 assets from **Poly Haven** and **ambientCG** via their official public REST JSON APIs (`core/asset_fetch.py`). Refuses 3D Warehouse and any non-CC0 source; requires an explicit `--folder` on fetch.
+
+### `saie asset search [query] [--source all|polyhaven|ambientcg] [--type all|model|material|hdri] [--limit 20] [--json]`
+Search CC0 3D models, PBR materials, and HDRIs on Poly Haven and ambientCG.
+
+### `saie asset fetch <asset_id> --source <polyhaven|ambientcg> --folder <dir> [--resolution 1k] [--format auto] [--max-mb 500] [--no-skp] [--soften-angle-deg 20.0] [--skp-format vff|classic] [--overwrite] [--json]`
+Download a CC0 asset into `<dir>/<asset_id>/` (streaming in chunks under `--max-mb`, checking `Content-Length`, running bytes, and uncompressed ZIP totals), write `manifest.json` next to the files (plus update `<dir>/manifest.json`), and convert downloaded 3D meshes (or PBR material swatches) into a `.skp` component carrying `source_url`, `author`, and `licence` in its `saie_asset` attributes.
+
+---
+
 ## Generator, Agent & MCP Commands
 
 ### `saie house [prompt...]`

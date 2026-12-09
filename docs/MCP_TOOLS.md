@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **82** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **84** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search` (offline `.skp` file mode and component library via `openskp` — works directly on disk with no SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch` (offline `.skp` file mode, local component library, and CC0 public asset tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -378,11 +378,13 @@ Validates the full plan before touching disk — rejecting unknown keys, faces o
 | `overwrite` | bool | `False` | Allow replacing an existing `out_path` (refused by default) |
 
 ### `file_import_mesh(mesh_path, out_skp, input_units="auto", up_axis="auto", component_name="", merge_coplanar=True, coplanar_angle_deg=0.5, soften_angle_deg=20.0, center_bottom=True, format="vff", overwrite=False, attributes=None)`
-Read a glTF 2.0 binary (`.glb`) or Wavefront OBJ (`.obj` + optional `.mtl`) mesh directly in Python/NumPy without extra third-party mesh dependencies and write a single-component `.skp` via OpenSKP's writer, offline without SketchUp. Converts coordinates to mm (reporting `assumed_input_units` and `input_units_used`), shifts the component origin to the bottom centre, merges coplanar same-material triangles into clean polygonal faces (preserving holes), softens and smooths shared edges whose dihedral angle is `<= soften_angle_deg`, preserves material names and RGB/opacity values, optionally attaches attribute dictionaries to the component definition and instance, and refuses to overwrite an existing `out_skp` unless `overwrite=True`.
+Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or Wavefront OBJ (`.obj` + optional `.mtl`) mesh directly in Python/NumPy without extra third-party mesh dependencies and write a single-component `.skp` via OpenSKP's writer, offline without SketchUp. Converts coordinates to mm (reporting `assumed_input_units` and `input_units_used`), shifts the component origin to the bottom centre, merges coplanar same-material triangles into clean polygonal faces (preserving holes and enforcing OpenSKP's strict planarity tolerance), softens and smooths shared edges whose dihedral angle is `<= soften_angle_deg`, preserves material names and RGB/opacity values, optionally attaches attribute dictionaries to the component definition and instance, and refuses to overwrite an existing `out_skp` unless `overwrite=True`.
+
+**Unsupported glTF/GLB features:** Draco compression (`KHR_draco_mesh_compression`), meshopt compression (`EXT_meshopt_compression`), skinned/rigged meshes (`skins`), and morph targets (`targets`) are refused with a clear error rather than importing corrupted geometry. Image textures (such as `baseColorTexture`) are not embedded onto SketchUp faces—material names and `baseColorFactor` RGB/opacity are kept and a warning is returned when a material references a texture.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
-| `mesh_path` | str | *(required)* | Source `.glb` or `.obj` mesh file path |
+| `mesh_path` | str | *(required)* | Source `.glb`, `.gltf`, or `.obj` mesh file path |
 | `out_skp` | str | *(required)* | Destination `.skp` file path |
 | `input_units` | str | `"auto"` | `"auto"` (assumes `"m"` for GLB & OBJ) or override `"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"` |
 | `up_axis` | str | `"auto"` | `"auto"` (`"y"` for GLB, `"z"` for OBJ) or override `"y"` / `"z"` |
@@ -425,3 +427,35 @@ Search an existing library index by space-separated keywords (matching all words
 | `tag` | str \| None | `None` | Optional tag substring filter |
 | `material` | str \| None | `None` | Optional material substring filter |
 | `limit` | int | `50` | Maximum matches to return |
+
+---
+
+## CC0 Public Assets (no SketchUp needed) (2)
+
+CC0-only public asset search and download tools (`core/asset_fetch.py`) backed by the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, *"Powered by Poly Haven"*) and **ambientCG** API v3 (`https://ambientcg.com/api/v3/assets`). Never scrapes HTML, strictly refuses 3D Warehouse and any non-CC0 asset, caps JSON API metadata responses at 50 MB, streams downloads in chunks under a configurable `max_mb` cap (default 500 MB), and never downloads into a default directory.
+
+### `asset_search(query="", source="all", asset_type="all", limit=20)`
+Search CC0 3D models, PBR materials, and HDRIs across Poly Haven and ambientCG. Filters out any entry declaring a non-CC0 licence and returns normalized metadata (`source`, `asset_id`, `name`, `asset_type`, `author`, `licence`, `licence_url`, `source_url`, `categories`, `tags`, `dimensions_mm` when available, `thumbnail_url`).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `query` | str | `""` | Search keywords (e.g. `"chair"`, `"oak wood"`, `"bricks"`) |
+| `source` | str | `"all"` | `"all"`, `"polyhaven"`, or `"ambientcg"` (3D Warehouse and other sources are refused) |
+| `asset_type` | str | `"all"` | `"all"`, `"model"`, `"material"`, or `"hdri"` |
+| `limit` | int | `20` | Maximum results (`1..100`) |
+
+### `asset_fetch(asset_id, source, folder, resolution="1k", file_format="auto", convert_to_skp=True, soften_angle_deg=20.0, skp_format="vff", max_mb=500.0, overwrite=False)`
+Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset_id>/`, streaming files in chunks to temporary files and enforcing `max_mb` (default `500.0` MB) against HTTP `Content-Length`, running streamed byte totals, and total uncompressed ZIP size before extracting anything. Any size-limit, licence, checksum, or extraction error deletes all temporary files and leaves nothing behind. Writes `manifest.json` next to the downloaded files (and updates `<folder>/manifest.json`), and—when `convert_to_skp=True`—writes `<asset_id>.skp` (via `file_import_mesh` for `.gltf`/`.glb`/`.obj` models, or a 1000 × 1000 mm swatch component with sampled diffuse RGB for PBR materials) storing `source_url`, `author`, `licence` (`CC0 1.0`), and `licence_url` in the component's `saie_asset` attribute dictionary.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `asset_id` | str | *(required)* | Exact asset ID from `asset_search` (e.g. `"painted_wooden_stool"`, `"Bricks113A"`) |
+| `source` | str | *(required)* | `"polyhaven"` or `"ambientcg"` |
+| `folder` | str | *(required)* | User-given destination folder (no default folder) |
+| `resolution` | str | `"1k"` | Target resolution (`"1k"`, `"2k"`, `"4k"`, etc.) |
+| `file_format` | str | `"auto"` | Preferred format (`"auto"` selects glTF for models, JPG/ZIP for materials) |
+| `convert_to_skp` | bool | `True` | Automatically write `<asset_id>.skp` with `saie_asset` provenance attributes |
+| `soften_angle_deg` | float | `20.0` | Dihedral edge softening angle (degrees) passed to `file_import_mesh` |
+| `skp_format` | str | `"vff"` | Output `.skp` format: `"vff"` (SketchUp 2021+) or `"classic"` |
+| `max_mb` | float | `500.0` | Maximum cumulative download / uncompressed ZIP size in MB (checked before and during streaming) |
+| `overwrite` | bool | `False` | Allow replacing an existing downloaded asset (refused by default) |

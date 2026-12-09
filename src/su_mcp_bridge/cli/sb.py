@@ -25,6 +25,7 @@ Usage:
     sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh ...
                                        Offline .skp file mode (no SketchUp needed)
     sb library index|search ...        Offline .skp component library index & search
+    sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -667,6 +668,76 @@ def build_parser() -> argparse.ArgumentParser:
     p_l_srch.add_argument("--material", default=None, help="Filter by material substring")
     p_l_srch.add_argument("--limit", type=int, default=50, help="Max results (default 50)")
     p_l_srch.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_asset = sub.add_parser(
+        "asset", help="Search and fetch CC0 assets from Poly Haven and ambientCG public APIs"
+    )
+    asset_sub = p_asset.add_subparsers(dest="asset_command")
+
+    p_a_srch = asset_sub.add_parser("search", help="Search CC0 assets on Poly Haven and ambientCG")
+    p_a_srch.add_argument("query", nargs="?", default="", help="Search keywords")
+    p_a_srch.add_argument(
+        "--source",
+        default="all",
+        help="CC0 source: all, polyhaven, or ambientcg (3D Warehouse is refused)",
+    )
+    p_a_srch.add_argument(
+        "--type",
+        dest="asset_type",
+        choices=["all", "model", "material", "hdri"],
+        default="all",
+        help="Asset category filter (default: all)",
+    )
+    p_a_srch.add_argument("--limit", type=int, default=20, help="Max results (default 20)")
+    p_a_srch.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_a_fetch = asset_sub.add_parser(
+        "fetch", help="Download a CC0 asset into a user-specified folder with manifest & .skp"
+    )
+    p_a_fetch.add_argument("asset_id", help="Exact asset ID from 'saie asset search'")
+    p_a_fetch.add_argument(
+        "--source",
+        required=True,
+        help="CC0 source: polyhaven or ambientcg",
+    )
+    p_a_fetch.add_argument(
+        "--folder",
+        required=True,
+        help="Destination folder path (required; no default directory)",
+    )
+    p_a_fetch.add_argument("--resolution", default="1k", help="Target resolution (default: 1k)")
+    p_a_fetch.add_argument("--format", dest="file_format", default="auto", help="Preferred format")
+    p_a_fetch.add_argument(
+        "--no-skp",
+        action="store_true",
+        default=False,
+        help="Skip converting downloaded mesh/material to a .skp component",
+    )
+    p_a_fetch.add_argument(
+        "--soften-angle-deg",
+        type=float,
+        default=20.0,
+        help="Soften/smooth angle (degrees) for imported meshes (default: 20.0)",
+    )
+    p_a_fetch.add_argument(
+        "--skp-format",
+        choices=["vff", "classic"],
+        default="vff",
+        help="Output .skp container format (default: vff)",
+    )
+    p_a_fetch.add_argument(
+        "--max-mb",
+        type=float,
+        default=500.0,
+        help="Maximum cumulative download / uncompressed ZIP size in MB (default: 500)",
+    )
+    p_a_fetch.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=False,
+        help="Allow overwriting an existing downloaded asset",
+    )
+    p_a_fetch.add_argument("--json", action="store_true", help="Output raw JSON")
 
     return parser
 
@@ -1395,6 +1466,66 @@ def cmd_library(args):
         return
 
 
+def cmd_asset(args):
+    """CC0 public asset search & fetch (Poly Haven and ambientCG only)."""
+    from su_mcp_bridge.core.asset_fetch import asset_fetch, asset_search
+
+    subcmd = getattr(args, "asset_command", None)
+    if not subcmd:
+        print("Usage: saie asset <search|fetch> ...", file=sys.stderr)
+        sys.exit(1)
+
+    as_json = bool(getattr(args, "json", False))
+
+    if subcmd == "search":
+        result = asset_search(
+            query=args.query,
+            source=args.source,
+            asset_type=args.asset_type,
+            limit=args.limit,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Results: {result['returned']}  "
+            f"(source={result['source']}, type={result['asset_type']}, licence={result['licence_policy']})"
+        )
+        for item in result["results"]:
+            print(
+                f"  - [{item['source']}/{item['asset_type']}] {item['asset_id']} — {item['name']} "
+                f"(by {item['author']}, {item['licence']})  {item['source_url']}"
+            )
+        return
+
+    if subcmd == "fetch":
+        result = asset_fetch(
+            asset_id=args.asset_id,
+            source=args.source,
+            folder=args.folder,
+            resolution=args.resolution,
+            file_format=args.file_format,
+            convert_to_skp=not args.no_skp,
+            soften_angle_deg=args.soften_angle_deg,
+            skp_format=args.skp_format,
+            max_mb=args.max_mb,
+            overwrite=args.overwrite,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Fetched {result['source']}:{result['asset_id']} ({result['name']}) "
+            f"[{result['licence']} by {result['author']}]"
+        )
+        print(f"  Source:   {result['source_url']}")
+        print(f"  Folder:   {result['asset_dir']}")
+        print(f"  Manifest: {result['manifest_path']}")
+        if result.get("skp_path"):
+            print(f"  SKP:      {result['skp_path']}")
+        return
+
+
 DISPATCH = {
     "ping": cmd_ping,
     "status": cmd_status,
@@ -1420,6 +1551,7 @@ DISPATCH = {
     "house": cmd_house,
     "file": cmd_file,
     "library": cmd_library,
+    "asset": cmd_asset,
 }
 
 
