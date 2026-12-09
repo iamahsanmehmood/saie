@@ -26,6 +26,8 @@ Usage:
                                        Offline .skp file mode (no SketchUp needed)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
+    sb check rules|stud-spacing|opening-clearances|framing-members ...
+                                       Offline construction rule checks (no SketchUp needed)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -36,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
 import sys
 import time
 
@@ -738,6 +741,113 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting an existing downloaded asset",
     )
     p_a_fetch.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_chk = sub.add_parser(
+        "check",
+        help="Offline construction rule checks against sourced public tables (no SketchUp needed)",
+    )
+    chk_sub = p_chk.add_subparsers(dest="check_command")
+
+    p_c_rules = chk_sub.add_parser("rules", help="List sourced construction rule tables")
+    p_c_rules.add_argument(
+        "--system",
+        default="all",
+        help="System filter: all, lgs_wall, timber_wall, floor, roof, openings, lgs, timber",
+    )
+    p_c_rules.add_argument(
+        "--category",
+        default="all",
+        help="Category filter: all, spacing, size, clearance, bearing, alignment, deflection, presence",
+    )
+    p_c_rules.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_c_stud = chk_sub.add_parser(
+        "stud-spacing", help="Check wall stud on-center spacing (and LGS height limit) on a .skp"
+    )
+    p_c_stud.add_argument("path", help="Path to .skp file")
+    p_c_stud.add_argument(
+        "--system",
+        default="lgs_wall",
+        help="Wall system: lgs_wall (default), timber_wall, or timber_wall_us",
+    )
+    p_c_stud.add_argument(
+        "--max-spacing-mm",
+        type=float,
+        default=None,
+        help="Optional override for maximum stud spacing in mm",
+    )
+    p_c_stud.add_argument(
+        "--wall-axis",
+        choices=["auto", "x", "y"],
+        default="auto",
+        help="Wall run axis (default: auto)",
+    )
+    p_c_stud.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=15.0,
+        help="Spacing comparison tolerance in mm (default: 15.0)",
+    )
+    p_c_stud.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden framing instances",
+    )
+    p_c_stud.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_c_open = chk_sub.add_parser(
+        "opening-clearances",
+        help="Check rough opening clearances, headers, king studs, and header bearing on a .skp",
+    )
+    p_c_open.add_argument("path", help="Path to .skp file")
+    p_c_open.add_argument(
+        "--system",
+        default="lgs_wall",
+        help="Wall system: lgs_wall (default), timber_wall, or timber_wall_us",
+    )
+    p_c_open.add_argument(
+        "--openings-json",
+        default="",
+        help="Optional path to a JSON file containing a list of rough-opening box dicts in mm",
+    )
+    p_c_open.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=1.0,
+        help="Intersection/bearing tolerance in mm (default: 1.0)",
+    )
+    p_c_open.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden framing instances",
+    )
+    p_c_open.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_c_mem = chk_sub.add_parser(
+        "framing-members",
+        help="Check stud minimum sizes, floor/roof member spacings, and mirrored transforms",
+    )
+    p_c_mem.add_argument("path", help="Path to .skp file")
+    p_c_mem.add_argument(
+        "--system",
+        default="lgs_wall",
+        help="System: lgs_wall, timber_wall, timber_wall_us, lgs_floor, timber_floor, lgs_roof, timber_roof",
+    )
+    p_c_mem.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=1.0,
+        help="Comparison tolerance in mm (default: 1.0)",
+    )
+    p_c_mem.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden framing instances",
+    )
+    p_c_mem.add_argument("--json", action="store_true", help="Output raw JSON")
 
     return parser
 
@@ -1526,6 +1636,119 @@ def cmd_asset(args):
         return
 
 
+def cmd_check(args):
+    """Offline construction rule checks against sourced public standards."""
+    from su_mcp_bridge.core.construction_checks import (
+        check_framing_members,
+        check_opening_clearances,
+        check_rules_list,
+        check_stud_spacing,
+    )
+
+    subcmd = getattr(args, "check_command", None)
+    if not subcmd:
+        print(
+            "Usage: saie check <rules|stud-spacing|opening-clearances|framing-members> ...",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    as_json = bool(getattr(args, "json", False))
+
+    if subcmd == "rules":
+        result = check_rules_list(system=args.system, category=args.category)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Rules: {result['returned']}/{result['total_rules']} "
+            f"(tables={', '.join(result['tables_loaded'])})"
+        )
+        for r in result["rules"]:
+            print(
+                f"  - [{r['rule_id']}] ({r['system']}/{r['category']}) "
+                f"{r['parameter']} {r['comparison']} {r['value']} {r['unit']} "
+                f"— {r['edition']}, {r['section']}"
+            )
+        return
+
+    if subcmd == "stud-spacing":
+        result = check_stud_spacing(
+            args.path,
+            system=args.system,
+            max_spacing_mm=args.max_spacing_mm,
+            wall_axis=args.wall_axis,
+            tolerance_mm=args.tolerance_mm,
+            include_hidden=args.include_hidden,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        ss = result["spacing_summary"]
+        print(
+            f"Stud spacing ({result['system']}): {result['status']} — "
+            f"{result['stud_count']} studs across {result['walls_analyzed']} wall run(s), "
+            f"{ss['regular_bay_count']} regular bay(s) "
+            f"(max={ss['max_mm']} mm, limit={ss['limit_mm']} mm), "
+            f"{result['warnings_count']} warning(s)"
+        )
+        for w in result["warnings"]:
+            print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
+        return
+
+    if subcmd == "opening-clearances":
+        openings_data = None
+        if args.openings_json:
+            try:
+                openings_data = json.loads(
+                    pathlib.Path(args.openings_json).read_text(encoding="utf-8")
+                )
+            except Exception as exc:
+                _emit_file_result(
+                    {"error": f"Failed to read openings JSON {args.openings_json!r}: {exc}"},
+                    as_json,
+                )
+        result = check_opening_clearances(
+            args.path,
+            system=args.system,
+            openings=openings_data,
+            tolerance_mm=args.tolerance_mm,
+            include_hidden=args.include_hidden,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Opening clearances ({result['system']}): {result['status']} — "
+            f"{result['openings_checked']} opening(s) checked, "
+            f"{result['warnings_count']} warning(s)"
+        )
+        for w in result["warnings"]:
+            print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
+        return
+
+    if subcmd == "framing-members":
+        result = check_framing_members(
+            args.path,
+            system=args.system,
+            tolerance_mm=args.tolerance_mm,
+            include_hidden=args.include_hidden,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(
+            f"Framing members ({result['system']}): {result['status']} — "
+            f"{result['members_checked']} member(s) checked, "
+            f"{result['warnings_count']} warning(s)"
+        )
+        if result.get("mirrored_instances"):
+            print(f"  Mirrored instances (det < 0): {', '.join(result['mirrored_instances'])}")
+        for w in result["warnings"]:
+            print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
+        return
+
+
 DISPATCH = {
     "ping": cmd_ping,
     "status": cmd_status,
@@ -1552,6 +1775,7 @@ DISPATCH = {
     "file": cmd_file,
     "library": cmd_library,
     "asset": cmd_asset,
+    "check": cmd_check,
 }
 
 

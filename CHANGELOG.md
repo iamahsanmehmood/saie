@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Construction Systems Skill, Sourced Rule Tables (`rules/*.json`) & Offline `check_*` Tools
+- **New `construction-systems` domain skill (`skills/construction-systems/SKILL.md` + `reference-assemblies-and-rules.md`, exposed as MCP prompt #6 and MCP resources #11–#12)**:
+  - Covers how cold-formed steel (LGS / CFS) walls, timber platform-frame stud walls, suspended floors, and stick-framed/trussed roofs are put together, the ground-up order of work, a side-by-side LGS/timber construction vocabulary glossary, and how to audit `.skp` framing models with SAIE's offline `check_*` tools.
+- **Machine-readable sourced public rule tables (`rules/lgs_framing.json`, `rules/timber_framing.json`, `rules/openings_and_clearances.json`, bundled in wheel via `pyproject.toml`)**:
+  - 27 rule rows covering wall stud spacings, minimum stud/joist dimensions, prescriptive wall heights, in-line framing alignment tolerance, web punchout end clearances, floor joist & roof framing spacings and bearings, floor deflection ratios, opening aperture clearances, header presence, flanking king studs, and header/lintel end bearing.
+  - Every row carries an explicit verified public citation (`source`, `edition`, `section`, `url`) from **AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide (2017 Edition, 2nd Ed.)**, or **CMHC Canadian Wood-Frame House Construction (2014 Revised Metric Edition)**. Zero unsourced numbers and zero proprietary/paid-product tables.
+- **Four new offline check-only MCP tools (`check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, bringing server total to 88 tools) and `saie check` CLI subcommands (26 subcommands)**:
+  - Implemented in `src/su_mcp_bridge/core/construction_checks.py` using OpenSKP (`file_info`/`file_tree`) with no SketchUp running and no WebSocket bridge.
+  - Reports every broken rule row as an advisory `warning` naming the offending member paths, measured value, limit, `rule_id`, `source`, `edition`, and `section`. Checks and vocabulary only — never modifies geometry or generates framing.
+- **Unit tests & SketchUp C API verification (`tests/unit/test_construction_systems.py`, `tests/unit/test_skills.py`)**: Audits schema and public provenance on every `rules/*.json` row, validates passing and failing LGS wall, eval LGS panel, timber wall (including `<= 3000 mm` 38 mm vs `> 3000 mm` 76 mm lintel bearing), multi-wall L-corner, floor, roof, and mirrored-instance `.skp` models, verifies offline MCP stdio & CLI commands, and confirms generated `.skp` models open cleanly in SketchUp 2025 `SketchUpAPI.dll` (`rc=0, load_status=0`).
+
 ### Added — CC0 Public Asset Search & Fetch (`asset_search`, `asset_fetch`) + glTF Import Hardening
 - **Two new offline/non-bridge MCP tools (`asset_search`, `asset_fetch`, bringing server total to 84 tools) and `saie asset search|fetch` CLI commands (25 subcommands)**:
   - `core/asset_fetch.py` queries only the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, sending required SAIE `User-Agent` and *"Powered by Poly Haven"* attribution) and **ambientCG** API v3 (`https://ambientcg.com/api/v3/assets`) — zero HTML scraping.

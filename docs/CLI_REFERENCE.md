@@ -213,6 +213,24 @@ Download a CC0 asset into `<dir>/<asset_id>/` (streaming in chunks under `--max-
 
 ---
 
+## Construction Rule Check Commands (no SketchUp needed)
+
+Offline advisory framing checks (`core/construction_checks.py`) against SAIE's sourced public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014). Checks and vocabulary only; never modifies models or generates framing.
+
+### `saie check rules [--system all] [--category all] [--json]`
+List the sourced public construction rule tables and thresholds.
+
+### `saie check stud-spacing <path> [--system lgs_wall|timber_wall|timber_wall_us] [--max-spacing-mm N] [--wall-axis auto|x|y] [--tolerance-mm 15.0] [--include-hidden] [--json]`
+Check wall stud on-center spacing (and LGS prescriptive height limit) per wall run, reporting broken rule rows as advisory warnings.
+
+### `saie check opening-clearances <path> [--system lgs_wall|timber_wall|timber_wall_us] [--openings-json PATH] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+Check rough-opening clear apertures, header presence, flanking king studs, and header end bearing against sourced rules.
+
+### `saie check framing-members <path> [--system lgs_wall|timber_wall|lgs_floor|timber_floor|lgs_roof|timber_roof] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+Check stud minimum cross-section dimensions, floor joist / roof framing spacing limits, and negatively scaled (mirrored) instances.
+
+---
+
 ## Generator, Agent & MCP Commands
 
 ### `saie house [prompt...]`
