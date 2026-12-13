@@ -1,26 +1,25 @@
 # Construction Systems — Assembly Comparison & Sourced Rule Tables Reference
 
-Companion reference for [SKILL.md](SKILL.md) (`saie://skills/construction-systems`). Every numeric threshold below matches SAIE's machine-readable rule tables under `rules/` (`lgs_framing.json`, `timber_framing.json`, `openings_and_clearances.json`) and cites its public source, edition, and section.
+Companion reference for [SKILL.md](SKILL.md) (`saie://skills/construction-systems`). Every numeric threshold below matches SAIE's machine-readable rule tables under `rules/` (`lgs_framing.json`, `timber_framing.json`, `openings_and_clearances.json`, `concrete.json`, `masonry.json`) and cites a **free-to-read public source**, edition, and section.
 
 ---
 
-## 1. Side-by-Side Assembly Comparison (LGS vs Timber Light-Frame)
+## 1. Side-by-Side Assembly Comparison (LGS, Timber, Concrete, Masonry)
 
-| Aspect | Cold-Formed Steel (LGS / CFS) | Timber (Wood Platform Frame) |
-|---|---|---|
-| **Primary material** | Galvanized cold-rolled steel sheet (C, U, Hat, Z open sections) | Sawn dimension lumber (`38 × 89 mm`, `38 × 140 mm`, joists) or engineered wood |
-| **Fastening** | Self-drilling screws, rivets, clip angles, strap ties | Nails, structural screws, joist hangers, metal framing connectors |
-| **Stud-to-plate joint** | Studs **slide inside** U-track legs; screwed through legs | Studs **butt flat** onto single sole plate and under double top plate; end-nailed |
-| **Vertical load path** | Strict **in-line framing** (`<= 19.05 mm` / `3/4 in` centerline offset per `AISI S240-20` B1.2.3.1) unless a load-distribution track/header is engineered | Double top plate distributes moderate offsets between joists/trusses and studs |
-| **Opening head support** | Box / back-to-back / L-header or trussed head; minimum `1` king stud per side (`AISI S230-19` E7.4); bearing `>= 38.1 mm` (`1-1/2 in`) or engineered clip brackets | Built-up or solid wood lintel on jack studs (`>= 38 mm` bearing for span `<= 3000 mm`, `>= 76 mm` for span `> 3000 mm`, `CMHC 2014`); minimum `1` king stud per side |
-| **Floor joist bearing** | `>= 38.1 mm` (`1-1/2 in`) exterior, `>= 88.9 mm` (`3-1/2 in`) interior (`AISI S230-19` D3), with web stiffeners at supports | `>= 38 mm` (`1.5 in`) on supporting walls or beams (`CMHC 2014` Floor Framing) |
-| **Service routing** | Factory web punchouts kept `>= 254 mm` (`10 in`) from member ends (`AISI S240-20` Chapters A & B) | Bored holes/notches strictly limited by code zone rules; open-web trusses preferred for large ducts |
+| Aspect | Cold-Formed Steel (LGS) | Timber (Platform Frame) | Cast / Precast Concrete | Masonry (CMU / Brick / Cavity) |
+|---|---|---|---|---|
+| **Primary structural action** | Folded thin-wall steel studs/joists in bending & compression | Dimension lumber studs/joists in compression & bending | Monolithic concrete (compression) + steel rebar/mesh (tension) | Modular masonry units in compression + grouted cores / bond beams |
+| **Typical wall thickness** | `89–150 mm` frame (`350S`–`600S`) | `89 mm` (`2×4`) or `140 mm` (`2×6`) frame | `>= 152 mm` reinforced / `>= 191 mm` plain foundation wall (`IRC 2021`) | `>= 203 mm` nominal single-wythe CMU (`IRC 2021`), or 2 × `>= 90 mm` leaves + `>= 50 mm` cavity (`UK AD-A`) |
+| **Opening head support** | Box/C/L-header or trussed head; `>= 1` king/side, `>= 38.1 mm` bearing (`AISI S230-19`) | Built-up/solid lintel on jack studs (`>= 38 mm` `<= 3 m`, `>= 76 mm` `> 3 m`, `CMHC 2014`) | Reinforced concrete lintel beam / thickened header zone | Steel, concrete, or reinforced masonry lintel (`>= 100 mm` `<= 1.2 m`, `>= 150 mm` `> 1.2 m`, `UK AD-A`) |
+| **Movement joints** | Deflection heads / panel joints | Framing tolerances | Slab control joints (`<= 6000 mm`, `CMHC 2014`), construction & isolation joints | Vertical articulation joints (`<= 5000–6000 mm`, width `>= 10 mm`, aligned with slab joints, `NCC 2022`) |
+| **Moisture control** | Sarking / vapor barrier / thermal break | Housewrap / sill gasket | Under-slab DPM, foundation wall membrane, perimeter footing drain | Base DPC, cavity air gap `>= 50 mm`, cavity trays/flashings, weepholes |
+| **SketchUp modelling unit** | Named wall panels & truss groups of C/U members | Named wall frames & floor/roof groups of studs/joists | Closed manifold solids grouped **by pour** (footings, slab, walls, rebar) | Closed manifold solids grouped **by wall panel / cavity leaf**, plus lintel & bond-beam solids |
 
 ---
 
 ## 2. Sourced Rule Tables Summary (`rules/*.json`)
 
-Every row below is loaded directly by `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, and `check_framing_members`.
+Every row below is loaded directly by `check_rules_list` and the offline `check_*` tools. Paid/paywalled standards (such as ACI 318/332, TMS 402/602, AS 2870/3600/3700, EN 1992/1996, CSA A23.3/S304) are intentionally excluded.
 
 ### Table A — Cold-Formed Steel Framing (`rules/lgs_framing.json`)
 
@@ -52,7 +51,7 @@ Every row below is loaded directly by `check_rules_list`, `check_stud_spacing`, 
 | `TIMBER-FLOOR-DEFLECTION-RATIO` | Residential floor live-load deflection limit | `L / 360` | Serviceability ratio | HUD Residential Structural Design Guide, 2017 Edition (2nd Ed.), Chapter 5, Section 5.4 |
 | `TIMBER-ROOF-SPACING-MAX` | Max standard wood rafter / truss spacing o.c. | `<= 600.0 mm` | `400 mm` / `600 mm` o.c. | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Ceiling and Roof Framing |
 
-### Table C — Openings & Clearances (`rules/openings_and_clearances.json`)
+### Table C — Wall Openings & Clearances (`rules/openings_and_clearances.json`)
 
 | Rule ID | Parameter | Limit | Imperial / Notes | Public Source, Edition & Section |
 |---|---|---|---|---|
@@ -64,21 +63,61 @@ Every row below is loaded directly by `check_rules_list`, `check_stud_spacing`, 
 | `OPENING-TIMBER-LINTEL-BEARING-SHORT` | Min wood lintel end bearing (span `<= 3000 mm`) | `>= 38.0 mm` | `1.5 in` (single jack stud) | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Wall Framing — Lintel Bearing |
 | `OPENING-TIMBER-LINTEL-BEARING-LONG` | Min wood lintel end bearing (span `> 3000 mm`) | `>= 76.0 mm` | `3.0 in` (doubled jack studs) | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Wall Framing — Lintel Bearing |
 
+### Table D — Prescriptive Residential Concrete (`rules/concrete.json`)
+
+| Rule ID | Parameter | Limit | Imperial / Notes | Free-to-Read Source, Edition & Section |
+|---|---|---|---|---|
+| `CONC-SLAB-THICKNESS-MIN-IRC` | Min concrete slab-on-ground thickness | `>= 89.0 mm` | `3-1/2 in` | ICC 2021 IRC (free read-only), Chapter 5, Section R506.1 |
+| `CONC-SLAB-THICKNESS-MIN-CMHC` | Min unreinforced basement slab thickness | `>= 75.0 mm` | `3 in` | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Foundations — Basement Floor Slabs |
+| `CONC-SLAB-THICKNESS-TYP-HUD` | Typical nominal residential slab-on-grade | `102.0 mm` | `4 in` (info reference) | HUD Residential Structural Design Guide, 2017 Edition (2nd Ed.), Chapter 4, Section 4.6 |
+| `CONC-SLAB-CONTROL-JOINT-MAX` | Max basement slab control joint spacing | `<= 6000.0 mm` | `20 ft` (approx.) | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Foundations — Basement Floor Slabs |
+| `CONC-FOOTING-WIDTH-MIN` | Min continuous concrete footing width | `>= 305.0 mm` | `12 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R403.1.1 |
+| `CONC-FOOTING-DEPTH-MIN` | Min continuous concrete footing depth/thickness | `>= 152.0 mm` | `6 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R403.1.1 |
+| `CONC-FOOTING-PROJECTION-MIN` | Min footing projection beyond wall face | `>= 51.0 mm` | `2 in` (`<=` thickness) | ICC 2021 IRC (free read-only), Chapter 4, Section R403.1.1 |
+| `CONC-FOOTING-DEPTH-MIN-CMHC` | Min unreinforced strip footing thickness | `>= 100.0 mm` | `4 in` | CMHC Canadian Wood-Frame House Construction, 2014 Revised Edition (Metric), Foundations — Footings |
+| `CONC-FOUND-WALL-THICKNESS-REINF-MIN` | Min reinforced concrete foundation wall thickness | `>= 152.0 mm` | `6 in` nominal | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.3.2 & Table R404.1.2(2) |
+| `CONC-FOUND-WALL-THICKNESS-PLAIN-MIN` | Min plain concrete foundation wall thickness | `>= 191.0 mm` | `7-1/2 in` nominal | ICC 2021 IRC (free read-only), Chapter 4, Sections R404.1.3.2 & R404.1.4.2 |
+| `CONC-COVER-EARTH-CAST-MIN` | Min rebar cover cast directly against earth | `>= 75.0 mm` | `3 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.3.3.7.4 |
+| `CONC-COVER-EXPOSED-LARGE-MIN` | Min rebar cover formed, exposed to earth/weather (`#6+`) | `>= 50.0 mm` | `2 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.3.3.7.4 |
+| `CONC-COVER-EXPOSED-SMALL-MIN` | Min rebar cover formed, exposed to earth/weather (`<= #5`) | `>= 38.0 mm` | `1-1/2 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.3.3.7.4 |
+| `CONC-COVER-INTERIOR-MIN` | Min rebar cover formed, interior / stay-in-place | `>= 19.0 mm` | `3/4 in` | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.3.3.7.4 |
+
+### Table E — Prescriptive Residential Masonry (`rules/masonry.json`)
+
+| Rule ID | Parameter | Limit | Imperial / Notes | Free-to-Read Source, Edition & Section |
+|---|---|---|---|---|
+| `MAS-FOUND-WALL-THICKNESS-MIN` | Min plain masonry foundation wall nominal thickness | `>= 203.0 mm` | `8 in` nominal | ICC 2021 IRC (free read-only), Chapter 4, Section R404.1.1 & Table R404.1.1(1) |
+| `MAS-EXT-WALL-THICKNESS-MIN` | Min single-wythe exterior CMU wall nominal thickness | `>= 203.0 mm` | `8 in` nominal | ICC 2021 IRC (free read-only), Chapter 6, Section R606.2 |
+| `MAS-CAVITY-LEAF-THICKNESS-MIN` | Min individual leaf thickness in a cavity wall | `>= 90.0 mm` | `3.5 in` (approx.) | UK Approved Document A (2004 ed., 2010 & 2013 amd.), Section 2C |
+| `MAS-CAVITY-WIDTH-MIN` | Min clear cavity width between masonry leaves | `>= 50.0 mm` | `2 in` (approx.) | UK Approved Document A (2004 ed., 2010 & 2013 amd.), Section 2C |
+| `MAS-HT-RATIO-BEARING-SOLID-MAX` | Max `h/t` ratio (bearing solid / solid-grouted) | `<= 20` | Slenderness ratio | ICC 2021 IRC (free read-only), Chapter 6, Section R606.6.4 & Table R606.6.4 |
+| `MAS-HT-RATIO-BEARING-HOLLOW-MAX` | Max `h/t` ratio (bearing hollow / exterior nonbearing) | `<= 18` | Slenderness ratio | ICC 2021 IRC (free read-only), Chapter 6, Section R606.6.4 & Table R606.6.4 |
+| `MAS-HT-RATIO-NONBEARING-INT-MAX` | Max `h/t` ratio (nonbearing interior partition) | `<= 36` | Slenderness ratio | ICC 2021 IRC (free read-only), Chapter 6, Section R606.6.4 & Table R606.6.4 |
+| `MAS-LINTEL-BEARING-SHORT-MIN` | Min masonry lintel end bearing (span `<= 1200 mm`) | `>= 100.0 mm` | `4 in` (approx.) | UK Approved Document A (2004 ed., 2010 & 2013 amd.), Section 2C, Para. 2C24(a) |
+| `MAS-LINTEL-BEARING-LONG-MIN` | Min masonry lintel end bearing (span `> 1200 mm`) | `>= 150.0 mm` | `6 in` (approx.) | UK Approved Document A (2004 ed., 2010 & 2013 amd.), Section 2C, Para. 2C24(a) |
+| `MAS-CONTROL-JOINT-SPACING-NO-OPEN-MAX` | Max articulation joint spacing (no openings / `< 900×900`) | `<= 6000.0 mm` | `20 ft` (approx.) | Australia NCC 2022 ABCB Housing Provisions, Part 5.6, Clause 5.6.8 |
+| `MAS-CONTROL-JOINT-SPACING-WITH-OPEN-MAX` | Max articulation joint spacing (openings `> 900×900`) | `<= 5000.0 mm` | `16.4 ft` (approx.) | Australia NCC 2022 ABCB Housing Provisions, Part 5.6, Clause 5.6.8 |
+| `MAS-CONTROL-JOINT-WIDTH-MIN` | Min clear width of vertical articulation joint | `>= 10.0 mm` | `3/8 in` (approx.) | Australia NCC 2022 ABCB Housing Provisions, Part 5.6, Clause 5.6.8 |
+
 ---
 
 ## 3. Quick Audit Workflow with `check_*` Tools
 
 ```text
-1. check_rules_list(system="lgs_wall")              # Review sourced rules & thresholds
-2. check_stud_spacing("wall.skp", system="lgs_wall") # Check center-to-center stud bays & height
-3. check_opening_clearances("wall.skp", system="lgs_wall") # Check apertures, headers, king studs, bearing
-4. check_framing_members("wall.skp", system="lgs_wall")    # Check stud/joist/rafter sizes & det > 0
+1. check_rules_list(system="concrete")                       # Review sourced concrete rules
+2. check_stud_spacing("wall.skp", system="lgs_wall")         # LGS/timber stud spacing & height
+3. check_opening_clearances("wall.skp", system="lgs_wall")   # Apertures, headers, kings, bearing
+4. check_framing_members("wall.skp", system="lgs_wall")      # Stud sizes, floor/roof spacing, det < 0
+5. check_concrete_elements("foundations.skp")                # Slab thickness, footings, wall thickness, rebar cover
+6. check_masonry_elements("masonry.skp", cavity=True)        # Wall/leaf thickness, cavity gap, h/t ratio, lintel bearing
 ```
 
 CLI equivalents (no SketchUp running):
 ```bash
-saie check rules --system lgs_wall
+saie check rules --system concrete
 saie check stud-spacing wall.skp --system lgs_wall
 saie check opening-clearances wall.skp --system lgs_wall
 saie check framing-members wall.skp --system lgs_wall
+saie check concrete foundations.skp --exposure formed_exposed_small --wall-type reinforced
+saie check masonry masonry.skp --wall-type bearing_hollow --cavity
 ```

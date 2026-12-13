@@ -26,7 +26,7 @@ Usage:
                                        Offline .skp file mode (no SketchUp needed)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
-    sb check rules|stud-spacing|opening-clearances|framing-members ...
+    sb check rules|stud-spacing|opening-clearances|framing-members|concrete|masonry ...
                                        Offline construction rule checks (no SketchUp needed)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
@@ -752,12 +752,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_c_rules.add_argument(
         "--system",
         default="all",
-        help="System filter: all, lgs_wall, timber_wall, floor, roof, openings, lgs, timber",
+        help="System filter: all, lgs_wall, timber_wall, floor, roof, openings, lgs, timber, concrete, masonry, etc.",
     )
     p_c_rules.add_argument(
         "--category",
         default="all",
-        help="Category filter: all, spacing, size, clearance, bearing, alignment, deflection, presence",
+        help="Category filter: all, spacing, size, clearance, bearing, alignment, deflection, presence, ratio",
     )
     p_c_rules.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -848,6 +848,79 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include hidden framing instances",
     )
     p_c_mem.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_c_conc = chk_sub.add_parser(
+        "concrete",
+        help="Check concrete slab thickness, footing sizes, wall thickness, and rebar cover on a .skp",
+    )
+    p_c_conc.add_argument("path", help="Path to .skp file")
+    p_c_conc.add_argument(
+        "--exposure",
+        choices=["earth_cast", "formed_exposed_large", "formed_exposed_small", "interior"],
+        default="formed_exposed_small",
+        help="Rebar cover exposure when reinforcement is modelled (default: formed_exposed_small)",
+    )
+    p_c_conc.add_argument(
+        "--wall-type",
+        choices=["reinforced", "plain"],
+        default="reinforced",
+        help="Concrete foundation wall type (default: reinforced)",
+    )
+    p_c_conc.add_argument(
+        "--slab-code",
+        choices=["irc", "cmhc"],
+        default="irc",
+        help="Prescriptive slab/footing depth code: irc (default) or cmhc",
+    )
+    p_c_conc.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=1.0,
+        help="Comparison tolerance in mm (default: 1.0)",
+    )
+    p_c_conc.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden instances",
+    )
+    p_c_conc.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_c_mas = chk_sub.add_parser(
+        "masonry",
+        help="Check masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing on a .skp",
+    )
+    p_c_mas.add_argument("path", help="Path to .skp file")
+    p_c_mas.add_argument(
+        "--wall-type",
+        choices=[
+            "bearing_solid",
+            "bearing_hollow",
+            "nonbearing_exterior",
+            "nonbearing_interior",
+        ],
+        default="bearing_hollow",
+        help="Masonry wall category for h/t slenderness check (default: bearing_hollow)",
+    )
+    p_c_mas.add_argument(
+        "--cavity",
+        action="store_true",
+        default=False,
+        help="Treat unpaired masonry walls as cavity leaves (90 mm min)",
+    )
+    p_c_mas.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=1.0,
+        help="Comparison tolerance in mm (default: 1.0)",
+    )
+    p_c_mas.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden instances",
+    )
+    p_c_mas.add_argument("--json", action="store_true", help="Output raw JSON")
 
     return parser
 
@@ -1639,7 +1712,9 @@ def cmd_asset(args):
 def cmd_check(args):
     """Offline construction rule checks against sourced public standards."""
     from su_mcp_bridge.core.construction_checks import (
+        check_concrete_elements,
         check_framing_members,
+        check_masonry_elements,
         check_opening_clearances,
         check_rules_list,
         check_stud_spacing,
@@ -1648,7 +1723,7 @@ def cmd_check(args):
     subcmd = getattr(args, "check_command", None)
     if not subcmd:
         print(
-            "Usage: saie check <rules|stud-spacing|opening-clearances|framing-members> ...",
+            "Usage: saie check <rules|stud-spacing|opening-clearances|framing-members|concrete|masonry> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1744,6 +1819,51 @@ def cmd_check(args):
         )
         if result.get("mirrored_instances"):
             print(f"  Mirrored instances (det < 0): {', '.join(result['mirrored_instances'])}")
+        for w in result["warnings"]:
+            print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
+        return
+
+    if subcmd == "concrete":
+        result = check_concrete_elements(
+            args.path,
+            exposure=args.exposure,
+            wall_type=args.wall_type,
+            slab_code=args.slab_code,
+            tolerance_mm=args.tolerance_mm,
+            include_hidden=args.include_hidden,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        c = result["counts"]
+        print(
+            f"Concrete ({result['options']['wall_type']}/{result['options']['slab_code']}): "
+            f"{result['status']} — {c['slabs']} slab(s), {c['footings']} footing(s), "
+            f"{c['concrete_walls']} wall(s), {c['rebar_elements']} rebar element(s), "
+            f"{result['warnings_count']} warning(s)"
+        )
+        for w in result["warnings"]:
+            print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
+        return
+
+    if subcmd == "masonry":
+        result = check_masonry_elements(
+            args.path,
+            wall_type=args.wall_type,
+            cavity=args.cavity,
+            tolerance_mm=args.tolerance_mm,
+            include_hidden=args.include_hidden,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        c = result["counts"]
+        print(
+            f"Masonry ({result['options']['wall_type']}): {result['status']} — "
+            f"{c['masonry_walls']} wall(s), {c['cavity_pairs']} cavity pair(s), "
+            f"{c['lintels']} lintel(s), {c['bond_beams']} bond beam(s), "
+            f"{result['warnings_count']} warning(s)"
+        )
         for w in result["warnings"]:
             print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
         return

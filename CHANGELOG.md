@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Concrete & Masonry Construction Systems, Free-to-Read Rule Tables & Offline Checks
+- **Expanded `construction-systems` skill (`skills/construction-systems/SKILL.md` + `reference-assemblies-and-rules.md`)**:
+  - Added full assembly explanations, reinforcement and joint vocabulary, damp-proofing/DPM/DPC terminology, drawing conventions (hatching, dashed footings, callouts), and SketchUp modelling conventions for cast-in-place slabs and footings, suspended slabs, cast/ICF walls, precast and tilt-up panels, single-wythe CMU/brick masonry, cavity walls, lintels, and bond beams.
+- **Two new machine-readable sourced rule tables (`rules/concrete.json` with 14 rows, `rules/masonry.json` with 12 rows; 53 total rows across 5 `rules/*.json` files)**:
+  - Exclusively sourced from **free-to-read** public codes and guides with edition, section, and URL on every row: **ICC 2021 International Residential Code (IRC)** (free read-only digital code), **UK Building Regulations Approved Document A: Structure (2004 ed., 2010 & 2013 amendments)**, **Australia NCC 2022 ABCB Housing Provisions Standard**, **CMHC Canadian Wood-Frame House Construction (2014 Revised Metric Edition)**, and **HUD Residential Structural Design Guide (2017 Edition, 2nd Ed.)**. Paywalled standards (ACI 318/332, TMS 402/602, AS 2870/3600/3700, BS EN 1992/1996, CSA A23.3/S304) are explicitly excluded.
+- **Two new offline check-only MCP tools (`check_concrete_elements`, `check_masonry_elements`, bringing server total to 90 tools / 20 offline tools) and CLI subcommands (`saie check concrete`, `saie check masonry`)**:
+  - `check_concrete_elements` checks slab thickness, footing width/depth, concrete wall thickness, and rebar clear cover (only when reinforcement bars are modelled inside concrete pours).
+  - `check_masonry_elements` checks single-wythe and cavity leaf thickness, clear cavity width (auto-pairing parallel leaves across `1..250 mm`), wall `h/t` slenderness ratio, and lintel end bearing over masonry jambs (when lintels are modelled).
+  - Checks and vocabulary only — never modifies geometry, never generates framing or reinforcement, and never sizes members; reports every broken rule row as an advisory `warning`.
+- **Unit tests & SketchUp C API verification (`tests/unit/test_construction_systems.py`)**: Audited all 5 rule tables (53 rows) for free-to-read provenance and zero paywalled standards, tested passing and failing concrete & masonry models offline (direct Python, MCP stdio, and CLI), and verified generated `.skp` models open cleanly in SketchUp 2025 `SketchUpAPI.dll` (`rc=0, load_status=0`).
+
 ### Added — Optional Outside Generators Guide & Reuse Ladder (`docs/OPTIONAL_GENERATORS.md`)
 - Added [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) documenting SAIE's three-rung **reuse ladder** (1. local `.skp` library & CC0 public assets, 2. native SAIE/SketchUp tools and `file_build`, 3. external generator + `file_import_mesh` last) and the licence and architecture boundaries of optional external generators:
   - **Sculta (formerly Forma):** GPL-3.0-or-later, faceted polyhedral meshes only — SAIE never bundles, imports, or links its code; users may run it independently and import its `.glb`/`.obj` via `file_import_mesh`.

@@ -53,6 +53,14 @@ VALID_LIST_SYSTEMS = frozenset(
         "openings",
         "lgs",
         "timber",
+        "concrete",
+        "concrete_slab",
+        "concrete_footing",
+        "concrete_wall",
+        "concrete_rebar",
+        "masonry",
+        "masonry_wall",
+        "masonry_openings",
     }
 )
 
@@ -66,6 +74,26 @@ VALID_LIST_CATEGORIES = frozenset(
         "alignment",
         "deflection",
         "presence",
+        "ratio",
+    }
+)
+
+VALID_CONCRETE_EXPOSURES = frozenset(
+    {
+        "earth_cast",
+        "formed_exposed_large",
+        "formed_exposed_small",
+        "interior",
+    }
+)
+VALID_CONCRETE_WALL_TYPES = frozenset({"reinforced", "plain"})
+VALID_CONCRETE_SLAB_CODES = frozenset({"irc", "cmhc"})
+VALID_MASONRY_WALL_TYPES = frozenset(
+    {
+        "bearing_solid",
+        "bearing_hollow",
+        "nonbearing_exterior",
+        "nonbearing_interior",
     }
 )
 
@@ -238,6 +266,9 @@ def check_rules_list(
         if norm_sys != "all":
             if norm_sys in ("lgs", "timber"):
                 if row["material_system"] not in (norm_sys, "both"):
+                    continue
+            elif norm_sys in ("concrete", "masonry"):
+                if row["material_system"] != norm_sys:
                     continue
             elif row["system"] != norm_sys:
                 continue
@@ -1519,4 +1550,686 @@ def check_framing_members(
     }
     if spacing_groups:
         result["spacing_groups"] = spacing_groups
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Tool 5: check_concrete_elements
+# ---------------------------------------------------------------------------
+
+
+def _element_text_tokens(node: dict[str, Any]) -> tuple[str, set[str]]:
+    raw = " ".join(
+        str(node.get(k) or "")
+        for k in ("tag", "name", "instance_name", "definition_name", "material")
+    ).lower()
+    tokens = set("".join(ch if ch.isalnum() else " " for ch in raw).split())
+    return raw, tokens
+
+
+def _classify_concrete_element(node: dict[str, Any]) -> str:
+    """Classify a leaf `.skp` solid into a concrete role (slab, footing, wall, rebar, or other)."""
+    raw, tokens = _element_text_tokens(node)
+
+    # 1. Modelled reinforcement (bars, mesh, stirrups, starters, dowels)
+    if any(
+        tok in tokens
+        for tok in ("rebar", "reinforcement", "mesh", "wwf", "wwr", "stirrup", "ligature", "dowel")
+    ) or any(sub in raw for sub in ("rebar", "starter_bar", "starter bar", "reinf_bar")):
+        return "rebar"
+
+    # 2. Footings (strip, pad, edge beam)
+    if any(tok in tokens for tok in ("footing", "footings", "ftg")) or any(
+        sub in raw for sub in ("footing", "edge_beam", "edge beam", "pad_ftg", "strip_ftg")
+    ):
+        return "footing"
+
+    # 3. Slabs (slab-on-grade, suspended slab, raft slab)
+    if "slab" in tokens or "slabs" in tokens or "slab" in raw or "raft" in tokens:
+        return "slab"
+
+    # 4. Concrete walls (cast-in-place, foundation, stem, retaining, ICF, precast, tilt-up)
+    if any(
+        sub in raw
+        for sub in (
+            "concrete_wall",
+            "concrete wall",
+            "conc_wall",
+            "foundation_wall",
+            "foundation wall",
+            "stem_wall",
+            "stem wall",
+            "retaining_wall",
+            "retaining wall",
+            "tilt_up",
+            "tilt-up",
+            "precast",
+            "icf",
+        )
+    ) and not any(tok in tokens for tok in ("masonry", "cmu", "brick", "block")):
+        return "concrete_wall"
+    if (
+        ("wall" in tokens or "walls" in tokens)
+        and ("concrete" in tokens or "conc" in tokens or "foundation" in tokens)
+        and not any(tok in tokens for tok in ("masonry", "cmu", "brick", "block"))
+    ):
+        return "concrete_wall"
+
+    return "other"
+
+
+def _aabb_overlap_volume(
+    box_a: tuple[float, float, float, float, float, float],
+    box_b: tuple[float, float, float, float, float, float],
+) -> float:
+    ox = max(0.0, min(box_a[1], box_b[1]) - max(box_a[0], box_b[0]))
+    oy = max(0.0, min(box_a[3], box_b[3]) - max(box_a[2], box_b[2]))
+    oz = max(0.0, min(box_a[5], box_b[5]) - max(box_a[4], box_b[4]))
+    return ox * oy * oz
+
+
+def check_concrete_elements(
+    path: str,
+    exposure: str = "formed_exposed_small",
+    wall_type: str = "reinforced",
+    slab_code: str = "irc",
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+    rules_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Check modelled concrete slabs, footings, foundation walls, and rebar cover offline.
+
+    Checks only what is physically modelled in the `.skp` file (slab thickness, footing
+    width & depth, concrete foundation wall thickness, and clear reinforcement cover
+    only when rebar/mesh solids are modelled inside concrete pours). Reports every broken
+    row from ``rules/concrete.json`` as an advisory warning citing its free-to-read public
+    source, edition, and section. Never modifies geometry or designs structure.
+    """
+    norm_exp = (exposure or "formed_exposed_small").strip().lower()
+    if norm_exp not in VALID_CONCRETE_EXPOSURES:
+        return {
+            "error": (
+                f"Unknown exposure {exposure!r}. Valid exposures: {sorted(VALID_CONCRETE_EXPOSURES)}."
+            )
+        }
+    norm_wall = (wall_type or "reinforced").strip().lower()
+    if norm_wall not in VALID_CONCRETE_WALL_TYPES:
+        return {
+            "error": (
+                f"Unknown wall_type {wall_type!r}. Valid wall_types: {sorted(VALID_CONCRETE_WALL_TYPES)}."
+            )
+        }
+    norm_slab = (slab_code or "irc").strip().lower()
+    if norm_slab not in VALID_CONCRETE_SLAB_CODES:
+        return {
+            "error": (
+                f"Unknown slab_code {slab_code!r}. Valid slab_codes: {sorted(VALID_CONCRETE_SLAB_CODES)}."
+            )
+        }
+    if tolerance_mm < 0.0 or not math.isfinite(tolerance_mm):
+        return {"error": f"tolerance_mm must be a finite number >= 0, got {tolerance_mm!r}"}
+
+    try:
+        rules_map = _rules_by_id(rules_dir)
+    except Exception as exc:
+        return {"error": f"Failed to load construction rule tables: {exc}"}
+
+    info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
+    if err is not None or info is None:
+        return err or {"error": "Unable to inspect .skp file."}
+
+    slab_rule = (
+        rules_map["CONC-SLAB-THICKNESS-MIN-IRC"]
+        if norm_slab == "irc"
+        else rules_map["CONC-SLAB-THICKNESS-MIN-CMHC"]
+    )
+    ftg_w_rule = rules_map["CONC-FOOTING-WIDTH-MIN"]
+    ftg_d_rule = (
+        rules_map["CONC-FOOTING-DEPTH-MIN"]
+        if norm_slab == "irc"
+        else rules_map["CONC-FOOTING-DEPTH-MIN-CMHC"]
+    )
+    wall_rule = (
+        rules_map["CONC-FOUND-WALL-THICKNESS-REINF-MIN"]
+        if norm_wall == "reinforced"
+        else rules_map["CONC-FOUND-WALL-THICKNESS-PLAIN-MIN"]
+    )
+    cover_rule_id = {
+        "earth_cast": "CONC-COVER-EARTH-CAST-MIN",
+        "formed_exposed_large": "CONC-COVER-EXPOSED-LARGE-MIN",
+        "formed_exposed_small": "CONC-COVER-EXPOSED-SMALL-MIN",
+        "interior": "CONC-COVER-INTERIOR-MIN",
+    }[norm_exp]
+    cover_rule = rules_map[cover_rule_id]
+
+    slabs: list[dict[str, Any]] = []
+    footings: list[dict[str, Any]] = []
+    walls: list[dict[str, Any]] = []
+    rebars: list[dict[str, Any]] = []
+
+    for node in leaves:
+        role = _classify_concrete_element(node)
+        if role == "slab":
+            slabs.append(node)
+        elif role == "footing":
+            footings.append(node)
+        elif role == "concrete_wall":
+            walls.append(node)
+        elif role == "rebar":
+            rebars.append(node)
+
+    warnings: list[dict[str, Any]] = []
+    rules_checked: list[str] = []
+
+    # 1. Concrete slabs — minimum thickness (dz)
+    if slabs:
+        rules_checked.append(slab_rule["rule_id"])
+        slab_min = float(slab_rule["value"])
+        for sl in slabs:
+            dz = round(sl["_dims"][2], 2)
+            if dz < slab_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        slab_rule,
+                        message=(
+                            f"Concrete slab {sl['path']!r} thickness {dz} mm is below "
+                            f"prescriptive minimum {slab_min} mm."
+                        ),
+                        measured=dz,
+                        members=[sl["path"]],
+                    )
+                )
+
+    # 2. Concrete footings — minimum width min(dx, dy) and depth (dz)
+    if footings:
+        rules_checked.extend([ftg_w_rule["rule_id"], ftg_d_rule["rule_id"]])
+        fw_min = float(ftg_w_rule["value"])
+        fd_min = float(ftg_d_rule["value"])
+        for ftg in footings:
+            dx, dy, dz = ftg["_dims"]
+            width = round(min(dx, dy), 2)
+            depth = round(dz, 2)
+            if width < fw_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        ftg_w_rule,
+                        message=(
+                            f"Concrete footing {ftg['path']!r} width {width} mm is below "
+                            f"prescriptive minimum {fw_min} mm."
+                        ),
+                        measured=width,
+                        members=[ftg["path"]],
+                    )
+                )
+            if depth < fd_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        ftg_d_rule,
+                        message=(
+                            f"Concrete footing {ftg['path']!r} depth {depth} mm is below "
+                            f"prescriptive minimum {fd_min} mm."
+                        ),
+                        measured=depth,
+                        members=[ftg["path"]],
+                    )
+                )
+
+    # 3. Concrete foundation walls — minimum thickness min(dx, dy)
+    if walls:
+        rules_checked.append(wall_rule["rule_id"])
+        wt_min = float(wall_rule["value"])
+        for w in walls:
+            dx, dy, _dz = w["_dims"]
+            thick = round(min(dx, dy), 2)
+            if thick < wt_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        wall_rule,
+                        message=(
+                            f"Concrete wall {w['path']!r} thickness {thick} mm is below "
+                            f"prescriptive {norm_wall} minimum {wt_min} mm."
+                        ),
+                        measured=thick,
+                        members=[w["path"]],
+                    )
+                )
+
+    # 4. Reinforcement clear cover — ONLY checked when rebar/mesh solids are modelled
+    if rebars:
+        rules_checked.append(cover_rule["rule_id"])
+        cov_min = float(cover_rule["value"])
+        concrete_hosts = slabs + footings + walls
+        face_names = ("left_x", "right_x", "front_y", "back_y", "bottom_z", "top_z")
+        for bar in rebars:
+            bbox = bar["_box"]
+            best_host: dict[str, Any] | None = None
+            best_vol = 0.0
+            for host in concrete_hosts:
+                vol = _aabb_overlap_volume(bbox, host["_box"])
+                if vol > best_vol:
+                    best_vol = vol
+                    best_host = host
+
+            if best_host is None:
+                warnings.append(
+                    _make_warning(
+                        cover_rule,
+                        message=(
+                            f"Modelled reinforcement {bar['path']!r} does not lie inside any "
+                            f"concrete slab, footing, or wall (0 mm cover; min {cov_min} mm)."
+                        ),
+                        measured=0.0,
+                        members=[bar["path"]],
+                        context={"exposure": norm_exp},
+                    )
+                )
+                continue
+
+            hbox = best_host["_box"]
+            clearances = (
+                bbox[0] - hbox[0],
+                hbox[1] - bbox[1],
+                bbox[2] - hbox[2],
+                hbox[3] - bbox[3],
+                bbox[4] - hbox[4],
+                hbox[5] - bbox[5],
+            )
+            min_idx = min(range(6), key=lambda idx: clearances[idx])
+            min_cov = round(clearances[min_idx], 2)
+            if min_cov < cov_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        cover_rule,
+                        message=(
+                            f"Reinforcement {bar['path']!r} inside {best_host['path']!r} has "
+                            f"minimum clear cover {min_cov} mm at {face_names[min_idx]} face, "
+                            f"below {cov_min} mm ({norm_exp})."
+                        ),
+                        measured=min_cov,
+                        members=[bar["path"], best_host["path"]],
+                        context={
+                            "exposure": norm_exp,
+                            "critical_face": face_names[min_idx],
+                            "host": best_host["path"],
+                        },
+                    )
+                )
+
+    total_checked = len(slabs) + len(footings) + len(walls) + len(rebars)
+    return {
+        "status": "warnings" if warnings else "ok",
+        "path": info["path"],
+        "options": {
+            "exposure": norm_exp,
+            "wall_type": norm_wall,
+            "slab_code": norm_slab,
+            "tolerance_mm": tolerance_mm,
+        },
+        "rules_checked": rules_checked,
+        "counts": {
+            "slabs": len(slabs),
+            "footings": len(footings),
+            "concrete_walls": len(walls),
+            "rebar_elements": len(rebars),
+        },
+        "elements_checked": total_checked,
+        "warnings_count": len(warnings),
+        "warnings": warnings,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 6: check_masonry_elements
+# ---------------------------------------------------------------------------
+
+
+def _classify_masonry_element(node: dict[str, Any]) -> str:
+    """Classify a leaf `.skp` solid into a masonry role (wall, lintel, bond_beam, or other)."""
+    raw, tokens = _element_text_tokens(node)
+
+    if "lintel" in tokens or "lintels" in tokens or "lintel" in raw:
+        return "lintel"
+    if "bond_beam" in raw or "bond beam" in raw:
+        return "bond_beam"
+    # Exclude concrete slabs/footings/rebar/framing studs
+    if any(
+        tok in tokens for tok in ("slab", "footing", "rebar", "stud", "joist", "rafter", "truss")
+    ):
+        return "other"
+    if any(
+        tok in tokens
+        for tok in ("masonry", "cmu", "brick", "brickwork", "block", "blockwork", "wythe", "leaf")
+    ) or any(
+        sub in raw
+        for sub in ("masonry", "brick", "cmu", "block_wall", "cavity_outer", "cavity_inner")
+    ):
+        return "masonry_wall"
+    return "other"
+
+
+def _find_cavity_pairs(
+    walls: list[dict[str, Any]],
+) -> tuple[list[tuple[dict[str, Any], dict[str, Any], str, float]], set[str]]:
+    """Pair parallel masonry leaves separated by a 1..250 mm clear cavity gap."""
+    pairs: list[tuple[dict[str, Any], dict[str, Any], str, float]] = []
+    paired_paths: set[str] = set()
+
+    for i in range(len(walls)):
+        w_a = walls[i]
+        if w_a["path"] in paired_paths:
+            continue
+        dx_a, dy_a, _dz_a = w_a["_dims"]
+        ax_a = "x" if dx_a >= dy_a else "y"
+        a0, a1, ap0, ap1, az0, az1 = _axis_coords(w_a["_box"], ax_a)
+        len_a = a1 - a0
+        h_a = az1 - az0
+
+        best_j: int | None = None
+        best_gap = float("inf")
+        for j in range(i + 1, len(walls)):
+            w_b = walls[j]
+            if w_b["path"] in paired_paths:
+                continue
+            dx_b, dy_b, _dz_b = w_b["_dims"]
+            ax_b = "x" if dx_b >= dy_b else "y"
+            if ax_b != ax_a:
+                continue
+            b0, b1, bp0, bp1, bz0, bz1 = _axis_coords(w_b["_box"], ax_a)
+            len_b = b1 - b0
+            h_b = bz1 - bz0
+            long_ov = min(a1, b1) - max(a0, b0)
+            z_ov = min(az1, bz1) - max(az0, bz0)
+            if long_ov < 0.5 * min(len_a, len_b) or z_ov < 0.5 * min(h_a, h_b):
+                continue
+            # Clear perpendicular gap between the two parallel leaves
+            gap = max(bp0 - ap1, ap0 - bp1)
+            if 1.0 <= gap <= 250.0 and gap < best_gap:
+                best_gap = gap
+                best_j = j
+
+        if best_j is not None:
+            w_b = walls[best_j]
+            pairs.append((w_a, w_b, ax_a, round(best_gap, 2)))
+            paired_paths.add(w_a["path"])
+            paired_paths.add(w_b["path"])
+
+    return pairs, paired_paths
+
+
+def check_masonry_elements(
+    path: str,
+    wall_type: str = "bearing_hollow",
+    cavity: bool = False,
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+    rules_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Check modelled masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing.
+
+    Reads a `.skp` file offline via OpenSKP and evaluates observable masonry geometry
+    against ``rules/masonry.json`` (2021 IRC free read-only, UK Approved Document A,
+    Australia NCC 2022 Housing Provisions). Reports advisory warnings citing exact
+    rule_id, source, edition, and section. Never modifies geometry or designs masonry.
+    """
+    norm_wt = (wall_type or "bearing_hollow").strip().lower()
+    if norm_wt not in VALID_MASONRY_WALL_TYPES:
+        return {
+            "error": (
+                f"Unknown wall_type {wall_type!r}. Valid wall_types: {sorted(VALID_MASONRY_WALL_TYPES)}."
+            )
+        }
+    if tolerance_mm < 0.0 or not math.isfinite(tolerance_mm):
+        return {"error": f"tolerance_mm must be a finite number >= 0, got {tolerance_mm!r}"}
+
+    try:
+        rules_map = _rules_by_id(rules_dir)
+    except Exception as exc:
+        return {"error": f"Failed to load construction rule tables: {exc}"}
+
+    info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
+    if err is not None or info is None:
+        return err or {"error": "Unable to inspect .skp file."}
+
+    ext_thick_rule = rules_map["MAS-EXT-WALL-THICKNESS-MIN"]
+    found_thick_rule = rules_map["MAS-FOUND-WALL-THICKNESS-MIN"]
+    leaf_rule = rules_map["MAS-CAVITY-LEAF-THICKNESS-MIN"]
+    cav_width_rule = rules_map["MAS-CAVITY-WIDTH-MIN"]
+    ht_rule = {
+        "bearing_solid": rules_map["MAS-HT-RATIO-BEARING-SOLID-MAX"],
+        "bearing_hollow": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
+        "nonbearing_exterior": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
+        "nonbearing_interior": rules_map["MAS-HT-RATIO-NONBEARING-INT-MAX"],
+    }[norm_wt]
+    lintel_short_rule = rules_map["MAS-LINTEL-BEARING-SHORT-MIN"]
+    lintel_long_rule = rules_map["MAS-LINTEL-BEARING-LONG-MIN"]
+
+    walls: list[dict[str, Any]] = []
+    lintels: list[dict[str, Any]] = []
+    bond_beams: list[dict[str, Any]] = []
+    for node in leaves:
+        role = _classify_masonry_element(node)
+        if role == "masonry_wall":
+            walls.append(node)
+        elif role == "lintel":
+            lintels.append(node)
+        elif role == "bond_beam":
+            bond_beams.append(node)
+
+    warnings: list[dict[str, Any]] = []
+    rules_checked: list[str] = []
+
+    def _add_rule(rid: str) -> None:
+        if rid not in rules_checked:
+            rules_checked.append(rid)
+
+    # 1. Cavity wall pairs (auto-detected parallel leaves OR explicit cavity=True)
+    cavity_pairs, paired_paths = _find_cavity_pairs(walls)
+    ht_max = float(ht_rule["value"])
+
+    for w_a, w_b, _ax, gap_mm in cavity_pairs:
+        _add_rule(leaf_rule["rule_id"])
+        _add_rule(cav_width_rule["rule_id"])
+        _add_rule(ht_rule["rule_id"])
+
+        leaf_min = float(leaf_rule["value"])
+        cav_min = float(cav_width_rule["value"])
+
+        t_a = round(min(w_a["_dims"][0], w_a["_dims"][1]), 2)
+        t_b = round(min(w_b["_dims"][0], w_b["_dims"][1]), 2)
+        for leaf, t_val in ((w_a, t_a), (w_b, t_b)):
+            if t_val < leaf_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        leaf_rule,
+                        message=(
+                            f"Cavity wall leaf {leaf['path']!r} thickness {t_val} mm is below "
+                            f"minimum {leaf_min} mm."
+                        ),
+                        measured=t_val,
+                        members=[leaf["path"]],
+                    )
+                )
+
+        if gap_mm < cav_min - tolerance_mm:
+            warnings.append(
+                _make_warning(
+                    cav_width_rule,
+                    message=(
+                        f"Clear cavity width {gap_mm} mm between {w_a['path']!r} and "
+                        f"{w_b['path']!r} is below minimum {cav_min} mm."
+                    ),
+                    measured=gap_mm,
+                    members=[w_a["path"], w_b["path"]],
+                )
+            )
+
+        # IRC Table R606.6.4 Note 1: effective thickness for cavity wall h/t is sum of leaf thicknesses
+        t_sum = t_a + t_b
+        h_max = round(max(w_a["_dims"][2], w_b["_dims"][2]), 2)
+        if t_sum > 0.0:
+            ht_ratio = round(h_max / t_sum, 2)
+            if ht_ratio > ht_max + 0.05:
+                warnings.append(
+                    _make_warning(
+                        ht_rule,
+                        message=(
+                            f"Cavity wall ({w_a['path']!r} + {w_b['path']!r}) height-to-thickness "
+                            f"ratio {ht_ratio} (h={h_max} mm, t_sum={t_sum} mm) exceeds "
+                            f"{norm_wt} limit {ht_max}."
+                        ),
+                        measured=ht_ratio,
+                        members=[w_a["path"], w_b["path"]],
+                        context={"height_mm": h_max, "effective_thickness_mm": t_sum},
+                    )
+                )
+
+    # 2. Unpaired single-wythe masonry walls
+    for w in walls:
+        if w["path"] in paired_paths:
+            continue
+        dx, dy, dz = w["_dims"]
+        thick = round(min(dx, dy), 2)
+        height = round(dz, 2)
+        raw_txt, _toks = _element_text_tokens(w)
+
+        if cavity or any(tok in raw_txt for tok in ("leaf", "wythe", "cavity")):
+            t_rule = leaf_rule
+        elif "foundation" in raw_txt or "stem" in raw_txt:
+            t_rule = found_thick_rule
+        else:
+            t_rule = ext_thick_rule
+
+        _add_rule(t_rule["rule_id"])
+        _add_rule(ht_rule["rule_id"])
+
+        t_min = float(t_rule["value"])
+        if thick < t_min - tolerance_mm:
+            warnings.append(
+                _make_warning(
+                    t_rule,
+                    message=(
+                        f"Masonry wall {w['path']!r} thickness {thick} mm is below "
+                        f"prescriptive minimum {t_min} mm."
+                    ),
+                    measured=thick,
+                    members=[w["path"]],
+                )
+            )
+
+        if thick > 0.0:
+            ht_ratio = round(height / thick, 2)
+            if ht_ratio > ht_max + 0.05:
+                warnings.append(
+                    _make_warning(
+                        ht_rule,
+                        message=(
+                            f"Masonry wall {w['path']!r} height-to-thickness ratio {ht_ratio} "
+                            f"(h={height} mm, t={thick} mm) exceeds {norm_wt} limit {ht_max}."
+                        ),
+                        measured=ht_ratio,
+                        members=[w["path"]],
+                        context={"height_mm": height, "thickness_mm": thick},
+                    )
+                )
+
+    # 3. Masonry lintel end bearing (checked when lintels and supporting jamb wall segments exist)
+    lintel_summaries: list[dict[str, Any]] = []
+    for lin in lintels:
+        ldx, ldy, _ldz = lin["_dims"]
+        ax = "x" if ldx >= ldy else "y"
+        l0, l1, lp0, lp1, lz0, _lz1 = _axis_coords(lin["_box"], ax)
+        l_mid = 0.5 * (l0 + l1)
+
+        left_supports: list[float] = []
+        right_supports: list[float] = []
+        left_inner_edges: list[float] = []
+        right_inner_edges: list[float] = []
+
+        for w in walls:
+            w0, w1, wp0, wp1, wz0, wz1 = _axis_coords(w["_box"], ax)
+            if min(lp1, wp1) - max(lp0, wp0) <= 0.0:
+                continue
+            # Wall segment must support beneath the lintel (top near lz0, or rising past lz0)
+            if wz1 < lz0 - 25.0 or wz0 >= lz0 - 10.0:
+                continue
+            ov = min(l1, w1) - max(l0, w0)
+            if ov <= 0.5:
+                continue
+            # Ignore a continuous spandrel/wall panel spanning all the way across the lintel
+            if w0 <= l0 + 1.0 and w1 >= l1 - 1.0:
+                continue
+            if 0.5 * (w0 + w1) < l_mid:
+                left_supports.append(ov)
+                left_inner_edges.append(min(l1, w1))
+            else:
+                right_supports.append(ov)
+                right_inner_edges.append(max(l0, w0))
+
+        left_b = round(max(left_supports), 2) if left_supports else 0.0
+        right_b = round(max(right_supports), 2) if right_supports else 0.0
+        span_l = max(left_inner_edges) if left_inner_edges else l0
+        span_r = min(right_inner_edges) if right_inner_edges else l1
+        clear_span = round(max(0.0, span_r - span_l), 2)
+
+        b_rule = lintel_long_rule if clear_span > 1200.0 else lintel_short_rule
+        _add_rule(b_rule["rule_id"])
+        b_min = float(b_rule["value"])
+
+        if left_b < b_min - tolerance_mm:
+            warnings.append(
+                _make_warning(
+                    b_rule,
+                    message=(
+                        f"Masonry lintel {lin['path']!r} left-end bearing {left_b} mm is below "
+                        f"minimum {b_min} mm (clear span {clear_span} mm)."
+                    ),
+                    measured=left_b,
+                    members=[lin["path"]],
+                    context={"side": "left", "clear_span_mm": clear_span},
+                )
+            )
+        if right_b < b_min - tolerance_mm:
+            warnings.append(
+                _make_warning(
+                    b_rule,
+                    message=(
+                        f"Masonry lintel {lin['path']!r} right-end bearing {right_b} mm is below "
+                        f"minimum {b_min} mm (clear span {clear_span} mm)."
+                    ),
+                    measured=right_b,
+                    members=[lin["path"]],
+                    context={"side": "right", "clear_span_mm": clear_span},
+                )
+            )
+
+        lintel_summaries.append(
+            {
+                "lintel": lin["path"],
+                "clear_span_mm": clear_span,
+                "left_bearing_mm": left_b,
+                "right_bearing_mm": right_b,
+                "min_bearing_mm": b_min,
+            }
+        )
+
+    result: dict[str, Any] = {
+        "status": "warnings" if warnings else "ok",
+        "path": info["path"],
+        "options": {
+            "wall_type": norm_wt,
+            "cavity": bool(cavity),
+            "tolerance_mm": tolerance_mm,
+        },
+        "rules_checked": rules_checked,
+        "counts": {
+            "masonry_walls": len(walls),
+            "cavity_pairs": len(cavity_pairs),
+            "lintels": len(lintels),
+            "bond_beams": len(bond_beams),
+        },
+        "warnings_count": len(warnings),
+        "warnings": warnings,
+    }
+    if lintel_summaries:
+        result["lintels"] = lintel_summaries
     return result

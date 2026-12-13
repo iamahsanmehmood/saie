@@ -2304,17 +2304,20 @@ def check_rules_list(
 ) -> str:
     """List SAIE's sourced public construction rule tables (``rules/*.json``).
 
-    Returns every rule row with its limit, unit, applicability condition, and public
-    source citation (AISI S230-19, AISI S240-20, HUD Residential Structural Design
-    Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction 2014 Revised
-    Edition). Needs no SketchUp instance running. Checks and vocabulary only;
-    never generates framing.
+    Returns every rule row with its limit, unit, applicability condition, and free-to-read
+    public source citation (AISI S230-19, AISI S240-20, HUD Residential Structural Design
+    Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction 2014 Revised Edition,
+    ICC 2021 IRC free read-only digital code, UK Approved Document A, and Australia
+    NCC 2022 Housing Provisions). Needs no SketchUp instance running. Checks and
+    vocabulary only; never generates framing or designs structure.
 
     Args:
         system: ``"all"`` (default), ``"lgs_wall"``, ``"timber_wall"``, ``"floor"``,
-            ``"roof"``, ``"openings"``, ``"lgs"``, or ``"timber"``.
+            ``"roof"``, ``"openings"``, ``"lgs"``, ``"timber"``, ``"concrete"``,
+            ``"concrete_slab"``, ``"concrete_footing"``, ``"concrete_wall"``,
+            ``"concrete_rebar"``, ``"masonry"``, ``"masonry_wall"``, or ``"masonry_openings"``.
         category: ``"all"`` (default), ``"spacing"``, ``"size"``, ``"clearance"``,
-            ``"bearing"``, ``"alignment"``, ``"deflection"``, or ``"presence"``.
+            ``"bearing"``, ``"alignment"``, ``"deflection"``, ``"presence"``, or ``"ratio"``.
     """
     from su_mcp_bridge.core.construction_checks import check_rules_list as _check_rules_list
 
@@ -2431,6 +2434,92 @@ def check_framing_members(
     result = _check_framing_members(
         path=path,
         system=system,
+        tolerance_mm=tolerance_mm,
+        include_hidden=include_hidden,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def check_concrete_elements(
+    path: str,
+    exposure: str = "formed_exposed_small",
+    wall_type: str = "reinforced",
+    slab_code: str = "irc",
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+) -> str:
+    """Check modelled concrete slabs, footings, foundation walls, and rebar cover offline.
+
+    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and checks only what is
+    physically modelled: slab minimum thickness, footing minimum width and depth,
+    concrete foundation wall minimum thickness, and clear reinforcement cover when
+    rebar/mesh solids are modelled inside concrete pours. Reports broken rule rows from
+    ``rules/concrete.json`` as advisory warnings citing free-to-read public sources
+    (ICC 2021 IRC, CMHC 2014, HUD 2017). Never modifies geometry or designs structure.
+
+    Args:
+        path: Path to the ``.skp`` file on disk.
+        exposure: Rebar cover exposure condition when bars are modelled:
+            ``"earth_cast"`` (75 mm), ``"formed_exposed_large"`` (50 mm),
+            ``"formed_exposed_small"`` (38 mm, default), or ``"interior"`` (19 mm).
+        wall_type: Concrete foundation wall type: ``"reinforced"`` (152 mm min, default)
+            or ``"plain"`` (191 mm min).
+        slab_code: Prescriptive slab/footing depth reference: ``"irc"`` (default: 89 mm slab,
+            152 mm footing) or ``"cmhc"`` (75 mm basement slab, 100 mm strip footing).
+        tolerance_mm: Comparison tolerance in mm (default 1.0).
+        include_hidden: Include hidden concrete instances (default False).
+    """
+    from su_mcp_bridge.core.construction_checks import (
+        check_concrete_elements as _check_concrete_elements,
+    )
+
+    result = _check_concrete_elements(
+        path=path,
+        exposure=exposure,
+        wall_type=wall_type,
+        slab_code=slab_code,
+        tolerance_mm=tolerance_mm,
+        include_hidden=include_hidden,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def check_masonry_elements(
+    path: str,
+    wall_type: str = "bearing_hollow",
+    cavity: bool = False,
+    tolerance_mm: float = 1.0,
+    include_hidden: bool = False,
+) -> str:
+    """Check modelled masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing.
+
+    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and checks observable masonry
+    geometry against ``rules/masonry.json`` (ICC 2021 IRC free read-only, UK Approved
+    Document A, Australia NCC 2022 Housing Provisions): single-wythe or cavity leaf
+    thickness, clear cavity width when parallel leaves are modelled, height-to-thickness
+    slenderness ratio, and lintel end bearing when lintels and jambs are modelled.
+    Advisory warnings only; never modifies geometry or designs masonry.
+
+    Args:
+        path: Path to the ``.skp`` file on disk.
+        wall_type: ``"bearing_hollow"`` (default, h/t <= 18), ``"bearing_solid"`` (h/t <= 20),
+            ``"nonbearing_exterior"`` (h/t <= 18), or ``"nonbearing_interior"`` (h/t <= 36).
+        cavity: Treat unpaired masonry walls as cavity leaves (90 mm min) instead of
+            single-wythe exterior CMU (203 mm nominal min). Parallel facing leaves are
+            auto-paired regardless (default False).
+        tolerance_mm: Comparison tolerance in mm (default 1.0).
+        include_hidden: Include hidden masonry instances (default False).
+    """
+    from su_mcp_bridge.core.construction_checks import (
+        check_masonry_elements as _check_masonry_elements,
+    )
+
+    result = _check_masonry_elements(
+        path=path,
+        wall_type=wall_type,
+        cavity=cavity,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
     )
