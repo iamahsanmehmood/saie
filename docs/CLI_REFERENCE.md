@@ -215,7 +215,7 @@ Download a CC0 asset into `<dir>/<asset_id>/` (streaming in chunks under `--max-
 
 ## Construction Rule Check Commands (no SketchUp needed)
 
-Offline advisory framing checks (`core/construction_checks.py`) against SAIE's sourced public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014). Checks and vocabulary only; never modifies models or generates framing.
+Offline advisory construction checks (`core/construction_checks.py`) against SAIE's sourced free-to-read public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, and Australia NCC 2022 Housing Provisions). Checks and vocabulary only; never modifies models or generates framing.
 
 ### `saie check rules [--system all] [--category all] [--json]`
 List the sourced public construction rule tables and thresholds.
@@ -228,6 +228,12 @@ Check rough-opening clear apertures, header presence, flanking king studs, and h
 
 ### `saie check framing-members <path> [--system lgs_wall|timber_wall|lgs_floor|timber_floor|lgs_roof|timber_roof] [--tolerance-mm 1.0] [--include-hidden] [--json]`
 Check stud minimum cross-section dimensions, floor joist / roof framing spacing limits, and negatively scaled (mirrored) instances.
+
+### `saie check concrete <path> [--exposure formed_exposed_small|formed_exposed_large|earth|interior] [--wall-type reinforced|plain] [--slab-code irc|cmhc] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+Check concrete slab thickness, footing width/depth, concrete wall thickness, and rebar clear cover (only when rebar is modelled inside concrete pours) against `rules/concrete.json`.
+
+### `saie check masonry <path> [--wall-type bearing_hollow|bearing_solid|nonbearing_exterior|nonbearing_interior] [--cavity] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+Check masonry wall/leaf thickness, cavity width, wall height-to-thickness (`h/t`) slenderness ratio, and lintel end bearing (when lintels are modelled) against `rules/masonry.json`.
 
 ---
 

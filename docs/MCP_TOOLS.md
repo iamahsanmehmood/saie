@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **88** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **90** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members` (offline `.skp` file mode, local component library, CC0 public asset, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, local component library, CC0 public asset, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -462,17 +462,17 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 
 ---
 
-## Construction Rule Checks (no SketchUp needed) (4)
+## Construction Rule Checks (no SketchUp needed) (6)
 
-Offline advisory construction checks (`core/construction_checks.py`) reading `.skp` files via OpenSKP and comparing them against SAIE's sourced public rule tables under `rules/*.json` (**AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide 2017 Edition**, and **CMHC Canadian Wood-Frame House Construction 2014 Revised Metric Edition**). Checks and vocabulary only: never modifies files, never generates framing, and reports every broken rule row as an advisory `warning` with its exact `rule_id`, `source`, `edition`, and `section`.
+Offline advisory construction checks (`core/construction_checks.py`) reading `.skp` files via OpenSKP and comparing them against SAIE's sourced free-to-read public rule tables under `rules/*.json` (**AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide 2017 Edition**, **CMHC Canadian Wood-Frame House Construction 2014 Revised Metric Edition**, **ICC 2021 International Residential Code (IRC)**, **UK Building Regulations Approved Document A: Structure**, and **Australia NCC 2022 ABCB Housing Provisions Standard**). Checks and vocabulary only: never modifies files, never generates framing or sizes members, and reports every broken rule row as an advisory `warning` with its exact `rule_id`, `source`, `edition`, and `section`.
 
 ### `check_rules_list(system="all", category="all")`
-List SAIE's sourced construction rule tables (`rules/lgs_framing.json`, `rules/timber_framing.json`, `rules/openings_and_clearances.json`) filtered by construction system and/or check category.
+List SAIE's sourced construction rule tables (`rules/lgs_framing.json`, `rules/timber_framing.json`, `rules/openings_and_clearances.json`, `rules/concrete.json`, `rules/masonry.json`) filtered by construction system and/or check category.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
-| `system` | str | `"all"` | `"all"`, `"lgs_wall"`, `"timber_wall"`, `"floor"`, `"roof"`, `"openings"`, `"lgs"`, or `"timber"` |
-| `category` | str | `"all"` | `"all"`, `"spacing"`, `"size"`, `"clearance"`, `"bearing"`, `"alignment"`, `"deflection"`, or `"presence"` |
+| `system` | str | `"all"` | `"all"`, `"lgs_wall"`, `"timber_wall"`, `"floor"`, `"roof"`, `"openings"`, `"lgs"`, `"timber"`, `"concrete"`, or `"masonry"` |
+| `category` | str | `"all"` | `"all"`, `"spacing"`, `"size"`, `"clearance"`, `"bearing"`, `"alignment"`, `"deflection"`, `"presence"`, or `"ratio"` |
 
 ### `check_stud_spacing(path, system="lgs_wall", max_spacing_mm=None, wall_axis="auto", tolerance_mm=15.0, include_hidden=False)`
 Group vertical wall studs by wall run on a `.skp` file, separate built-up pairs and header-bridged opening bays from regular bays, and report any regular bay exceeding the sourced spacing limit (plus LGS prescriptive height > `3048 mm`) as advisory warnings.
@@ -505,4 +505,27 @@ Check wall stud minimum cross-section dimensions, floor joist or roof rafter/tru
 | `path` | str | *(required)* | Path to `.skp` file on disk |
 | `system` | str | `"lgs_wall"` | `"lgs_wall"`, `"timber_wall"`, `"timber_wall_us"`, `"lgs_floor"` (`"floor"`), `"timber_floor"`, `"lgs_roof"` (`"roof"`), or `"timber_roof"` |
 | `tolerance_mm` | float | `1.0` | Comparison tolerance in mm |
+| `include_hidden` | bool | `False` | Include hidden instances |
+
+### `check_concrete_elements(path, exposure="formed_exposed_small", wall_type="reinforced", slab_code="irc", tolerance_mm=1.0, include_hidden=False)`
+Check concrete elements present in a `.skp` model against free-to-read prescriptive residential concrete rules (`rules/concrete.json`): slab thickness, footing width and depth, concrete wall thickness, and rebar clear cover (checked only when reinforcement bars are actually modelled inside concrete pours; skipped cleanly with a note when bars are absent).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `exposure` | str | `"formed_exposed_small"` | Rebar cover exposure condition: `"earth"` (`75 mm`), `"formed_exposed_large"` (`50 mm`), `"formed_exposed_small"` (`38 mm`), or `"interior"` (`19 mm`) |
+| `wall_type` | str | `"reinforced"` | `"reinforced"` (`>= 152 mm`, 2021 IRC R404.1.3.2) or `"plain"` (`>= 191 mm`, 2021 IRC R404.1.4.2) |
+| `slab_code` | str | `"irc"` | `"irc"` (`>= 89 mm`, 2021 IRC R506.1) or `"cmhc"` (`>= 75 mm`, CMHC 2014) |
+| `tolerance_mm` | float | `1.0` | Comparison tolerance in mm |
+| `include_hidden` | bool | `False` | Include hidden instances |
+
+### `check_masonry_elements(path, wall_type="bearing_hollow", cavity=False, tolerance_mm=1.0, include_hidden=False)`
+Check masonry elements present in a `.skp` model against free-to-read prescriptive residential masonry rules (`rules/masonry.json`): single-wythe or cavity leaf thickness, clear cavity width (auto-paired parallel leaves across a `1..250 mm` gap), wall height-to-thickness (`h/t`) slenderness ratio, and lintel end bearing over masonry jambs (checked when lintels are modelled).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `wall_type` | str | `"bearing_hollow"` | `"bearing_solid"` (`h/t <= 20`), `"bearing_hollow"` (`h/t <= 18`), `"nonbearing_exterior"` (`h/t <= 18`), or `"nonbearing_interior"` (`h/t <= 36`) |
+| `cavity` | bool | `False` | Force cavity-wall leaf & cavity width checks (also auto-enabled when parallel facing masonry leaves are detected) |
+| `tolerance_mm` | float | `1.0` | Geometric comparison tolerance in mm |
 | `include_hidden` | bool | `False` | Include hidden instances |
