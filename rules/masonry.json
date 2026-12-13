@@ -7,6 +7,9 @@
       "rule_id": "MAS-FOUND-WALL-THICKNESS-MIN",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "masonry_foundation_wall_thickness_min_mm",
       "description": "Minimum nominal thickness for plain concrete masonry (CMU) foundation walls (8 in nominal = 203 mm; actual modular unit width ~190-194 mm).",
@@ -14,7 +17,11 @@
       "value": 203.0,
       "unit": "mm",
       "imperial_equivalent": "8 in nominal",
-      "standard_modules_mm": [203.0, 254.0, 305.0],
+      "standard_modules_mm": [
+        203.0,
+        254.0,
+        305.0
+      ],
       "condition": "Plain masonry foundation walls subject to unbalanced backfill limits in Table R404.1.1(1).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -25,6 +32,9 @@
       "rule_id": "MAS-EXT-WALL-THICKNESS-MIN",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "exterior_masonry_wall_thickness_min_mm",
       "description": "Minimum nominal thickness for single-wythe exterior concrete masonry walls (8 in nominal = 203 mm; rubble stone masonry minimum 16 in / 406 mm).",
@@ -32,7 +42,11 @@
       "value": 203.0,
       "unit": "mm",
       "imperial_equivalent": "8 in nominal",
-      "standard_modules_mm": [203.0, 254.0, 305.0],
+      "standard_modules_mm": [
+        203.0,
+        254.0,
+        305.0
+      ],
       "condition": "Prescriptive exterior masonry walls under Section R606.2 (engineered or cavity walls follow their governing provisions).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -43,6 +57,11 @@
       "rule_id": "MAS-CAVITY-LEAF-THICKNESS-MIN",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "UK",
+        "UK-ENG",
+        "UK-WLS"
+      ],
       "category": "size",
       "parameter": "cavity_wall_leaf_thickness_min_mm",
       "description": "Minimum thickness of each individual masonry leaf (inner and outer wythe) in a coursed brick or block cavity wall (90 mm).",
@@ -50,7 +69,12 @@
       "value": 90.0,
       "unit": "mm",
       "imperial_equivalent": "3.5 in (approx.)",
-      "standard_modules_mm": [90.0, 100.0, 102.5, 110.0],
+      "standard_modules_mm": [
+        90.0,
+        100.0,
+        102.5,
+        110.0
+      ],
       "condition": "Traditional residential cavity walls up to 3 storeys in small buildings under Section 2C.",
       "source": "UK Building Regulations — Approved Document A: Structure",
       "edition": "2004 Edition (incorporating 2010 and 2013 amendments)",
@@ -61,6 +85,11 @@
       "rule_id": "MAS-CAVITY-WIDTH-MIN",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "UK",
+        "UK-ENG",
+        "UK-WLS"
+      ],
       "category": "clearance",
       "parameter": "cavity_wall_clear_width_min_mm",
       "description": "Minimum clear nominal cavity width between inner and outer masonry leaves in a cavity wall (50 mm).",
@@ -68,7 +97,11 @@
       "value": 50.0,
       "unit": "mm",
       "imperial_equivalent": "2 in (approx.)",
-      "standard_modules_mm": [50.0, 75.0, 100.0],
+      "standard_modules_mm": [
+        50.0,
+        75.0,
+        100.0
+      ],
       "condition": "Masonry cavity walls tied with corrosion-resistant wall ties across the cavity.",
       "source": "UK Building Regulations — Approved Document A: Structure",
       "edition": "2004 Edition (incorporating 2010 and 2013 amendments)",
@@ -79,6 +112,9 @@
       "rule_id": "MAS-HT-RATIO-BEARING-SOLID-MAX",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "ratio",
       "parameter": "height_to_thickness_ratio_bearing_solid_max",
       "description": "Maximum ratio of laterally unsupported height (or length) to nominal thickness for solid or solid-grouted load-bearing masonry walls (20).",
@@ -97,6 +133,9 @@
       "rule_id": "MAS-HT-RATIO-BEARING-HOLLOW-MAX",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "ratio",
       "parameter": "height_to_thickness_ratio_bearing_hollow_max",
       "description": "Maximum ratio of laterally unsupported height (or length) to nominal thickness for hollow bearing masonry walls and nonbearing exterior masonry walls (18).",
@@ -115,6 +154,9 @@
       "rule_id": "MAS-HT-RATIO-NONBEARING-INT-MAX",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "ratio",
       "parameter": "height_to_thickness_ratio_nonbearing_interior_max",
       "description": "Maximum ratio of laterally unsupported height (or length) to nominal thickness for nonbearing interior masonry partitions (36).",
@@ -133,6 +175,11 @@
       "rule_id": "MAS-LINTEL-BEARING-SHORT-MIN",
       "system": "masonry_openings",
       "material_system": "masonry",
+      "jurisdiction": [
+        "UK",
+        "UK-ENG",
+        "UK-WLS"
+      ],
       "category": "bearing",
       "parameter": "masonry_lintel_bearing_min_mm_span_le_1200",
       "description": "Minimum masonry lintel end bearing at each jamb for openings with clear span up to 1200 mm (100 mm).",
@@ -140,7 +187,10 @@
       "value": 100.0,
       "unit": "mm",
       "imperial_equivalent": "4 in (approx.)",
-      "standard_modules_mm": [100.0, 150.0],
+      "standard_modules_mm": [
+        100.0,
+        150.0
+      ],
       "condition": "Lintels spanning <= 1200 mm in residential masonry walls under simplified rules.",
       "source": "UK Building Regulations — Approved Document A: Structure",
       "edition": "2004 Edition (incorporating 2010 and 2013 amendments)",
@@ -151,6 +201,11 @@
       "rule_id": "MAS-LINTEL-BEARING-LONG-MIN",
       "system": "masonry_openings",
       "material_system": "masonry",
+      "jurisdiction": [
+        "UK",
+        "UK-ENG",
+        "UK-WLS"
+      ],
       "category": "bearing",
       "parameter": "masonry_lintel_bearing_min_mm_span_gt_1200",
       "description": "Minimum masonry lintel end bearing at each jamb for openings with clear span exceeding 1200 mm (150 mm).",
@@ -158,7 +213,9 @@
       "value": 150.0,
       "unit": "mm",
       "imperial_equivalent": "6 in (approx.)",
-      "standard_modules_mm": [150.0],
+      "standard_modules_mm": [
+        150.0
+      ],
       "condition": "Lintels spanning > 1200 mm in residential masonry walls under simplified rules.",
       "source": "UK Building Regulations — Approved Document A: Structure",
       "edition": "2004 Edition (incorporating 2010 and 2013 amendments)",
@@ -169,6 +226,9 @@
       "rule_id": "MAS-CONTROL-JOINT-SPACING-NO-OPEN-MAX",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "AU"
+      ],
       "category": "spacing",
       "parameter": "masonry_articulation_joint_spacing_max_mm",
       "description": "Maximum spacing between vertical masonry articulation (control) joints in straight continuous walls with no openings or openings smaller than 900 x 900 mm (6000 mm).",
@@ -187,6 +247,9 @@
       "rule_id": "MAS-CONTROL-JOINT-SPACING-WITH-OPEN-MAX",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "AU"
+      ],
       "category": "spacing",
       "parameter": "masonry_articulation_joint_spacing_with_openings_max_mm",
       "description": "Maximum spacing between vertical masonry articulation (control) joints in straight walls containing openings greater than 900 x 900 mm (5000 mm; located within 1200 mm of openings).",
@@ -205,6 +268,9 @@
       "rule_id": "MAS-CONTROL-JOINT-WIDTH-MIN",
       "system": "masonry_wall",
       "material_system": "masonry",
+      "jurisdiction": [
+        "AU"
+      ],
       "category": "clearance",
       "parameter": "masonry_articulation_joint_width_min_mm",
       "description": "Minimum clear width of a vertical masonry articulation (control) joint (10 mm), filled with compressible backer rod and flexible sealant.",
@@ -212,7 +278,9 @@
       "value": 10.0,
       "unit": "mm",
       "imperial_equivalent": "3/8 in (approx.)",
-      "standard_modules_mm": [10.0],
+      "standard_modules_mm": [
+        10.0
+      ],
       "condition": "Vertical masonry articulation joints in residential masonry walls.",
       "source": "ABCB — National Construction Code (NCC) 2022 Housing Provisions Standard",
       "edition": "NCC 2022",

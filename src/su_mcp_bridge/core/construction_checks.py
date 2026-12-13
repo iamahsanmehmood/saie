@@ -22,6 +22,11 @@ import pathlib
 from typing import Any
 
 from su_mcp_bridge.core.file_mode import file_info, file_tree
+from su_mcp_bridge.core.jurisdictions import (
+    list_supported_jurisdictions,
+    resolve_jurisdiction,
+    rule_matches_jurisdiction,
+)
 
 # ---------------------------------------------------------------------------
 # Constants & valid filters
@@ -31,6 +36,7 @@ REQUIRED_RULE_FIELDS = (
     "rule_id",
     "system",
     "material_system",
+    "jurisdiction",
     "category",
     "parameter",
     "description",
@@ -151,6 +157,16 @@ def _validate_rule_row(row: dict[str, Any], table_file: pathlib.Path) -> dict[st
                 raise ValueError(
                     f"Rule {row.get('rule_id')!r} in {table_file} has non-numeric/non-finite value: {val!r}"
                 )
+        elif field == "jurisdiction":
+            if (
+                not isinstance(val, list)
+                or not val
+                or not all(isinstance(item, str) and item.strip() for item in val)
+            ):
+                raise ValueError(
+                    f"Rule {row.get('rule_id')!r} in {table_file} must have a non-empty list of "
+                    f"jurisdiction codes, got {val!r}"
+                )
         elif not isinstance(val, str) or not val.strip():
             raise ValueError(
                 f"Rule {row.get('rule_id')!r} in {table_file} has empty required string field {field!r}"
@@ -163,6 +179,7 @@ def load_rule_tables(
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Load and validate all sourced rule tables from ``rules/*.json``.
 
+    Skips ``jurisdictions.json`` (loaded separately by ``core/jurisdictions.py``).
     Returns ``(rules, table_filenames)``.
     """
     root = rules_dir if rules_dir is not None else get_rules_dir()
@@ -174,6 +191,8 @@ def load_rule_tables(
     table_names: list[str] = []
 
     for json_file in sorted(root.glob("*.json")):
+        if json_file.name == "jurisdictions.json":
+            continue
         payload = json.loads(json_file.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
             raise ValueError(f"Rule table {json_file} must be a JSON object with a 'rules' list")
@@ -196,6 +215,96 @@ def _rules_by_id(rules_dir: pathlib.Path | None = None) -> dict[str, dict[str, A
     return {r["rule_id"]: r for r in rules}
 
 
+def _resolve_check_location(
+    location: str | None,
+    rules_dir: pathlib.Path | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any] | None]:
+    """Resolve optional ``location`` for check tools without ever guessing a jurisdiction."""
+    if location is None or not str(location).strip():
+        return (
+            None,
+            {
+                "location_specified": False,
+                "jurisdiction": None,
+                "location_notice": (
+                    "No project location was specified — SAIE did not guess a jurisdiction. "
+                    "Pass location (e.g. 'US', 'Canada', 'Australia', 'New Zealand', 'UK', 'EU') "
+                    "to apply rules for the project's jurisdiction, or call "
+                    "standards_lookup(location, system) first. Every rule row and warning below "
+                    "labels its own source jurisdiction."
+                ),
+            },
+            None,
+        )
+
+    entry, disambig = resolve_jurisdiction(str(location), rules_dir=rules_dir)
+    if entry is None:
+        return (
+            None,
+            {},
+            {
+                "error": (
+                    f"Unknown project location {location!r}. SAIE does not guess building code "
+                    "jurisdictions. Pass a supported country or state/province, or omit location."
+                ),
+                "supported_jurisdictions": list_supported_jurisdictions(rules_dir),
+            },
+        )
+
+    meta: dict[str, Any] = {
+        "location_specified": True,
+        "jurisdiction": {
+            "code": entry["code"],
+            "country": entry["country"],
+            "subdivision": entry.get("subdivision"),
+            "rule_table_jurisdictions": list(entry.get("rule_table_jurisdictions", [])),
+        },
+        "local_amendments_warning": entry["local_amendments_warning"],
+    }
+    if disambig:
+        meta["disambiguation_note"] = disambig
+    return entry, meta, None
+
+
+def _rule_for_location(
+    rule: dict[str, Any] | None,
+    jur_entry: dict[str, Any] | None,
+    skipped: list[str],
+) -> dict[str, Any] | None:
+    """Return ``rule`` if it applies to ``jur_entry`` (or no location filter), else skip it."""
+    if rule is None:
+        return None
+    if jur_entry is None or rule_matches_jurisdiction(rule, jur_entry):
+        return rule
+    rid = str(rule["rule_id"])
+    if rid not in skipped:
+        skipped.append(rid)
+    return None
+
+
+def _attach_location_meta(
+    result: dict[str, Any],
+    loc_meta: dict[str, Any],
+    jur_entry: dict[str, Any] | None,
+    rules_checked: list[str],
+    skipped: list[str],
+    system_hint: str,
+) -> dict[str, Any]:
+    """Attach jurisdiction metadata and honest no-bundled-rules notices to a check response."""
+    result.update(loc_meta)
+    if skipped:
+        result["skipped_rules_not_in_jurisdiction"] = skipped
+    if jur_entry is not None and not rules_checked and skipped:
+        result["location_notice"] = (
+            f"SAIE currently bundles no free-to-read automated rule rows in rules/*.json "
+            f"matching {jur_entry['code']} for {system_hint!r}; skipped foreign-jurisdiction "
+            f"rules ({', '.join(skipped)}) instead of guessing. Call "
+            f"standards_lookup(location={jur_entry['code']!r}, system={system_hint!r}) "
+            "to see the governing local standards."
+        )
+    return result
+
+
 def _make_warning(
     rule: dict[str, Any],
     *,
@@ -210,6 +319,7 @@ def _make_warning(
         "severity": "warning",
         "rule_id": rule["rule_id"],
         "system": rule["system"],
+        "jurisdiction": list(rule["jurisdiction"]),
         "category": rule["category"],
         "parameter": rule["parameter"],
         "measured": measured,
@@ -238,9 +348,10 @@ def _make_warning(
 def check_rules_list(
     system: str = "all",
     category: str = "all",
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Return SAIE's sourced public construction rule tables filtered by system/category."""
+    """Return SAIE's sourced public construction rule tables filtered by system/category/location."""
     norm_sys = (system or "all").strip().lower()
     norm_cat = (category or "all").strip().lower()
 
@@ -261,6 +372,10 @@ def check_rules_list(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=root)
+    if loc_err is not None:
+        return loc_err
+
     filtered: list[dict[str, Any]] = []
     for row in all_rules:
         if norm_sys != "all":
@@ -274,20 +389,34 @@ def check_rules_list(
                 continue
         if norm_cat != "all" and row["category"] != norm_cat:
             continue
+        if jur_entry is not None and not rule_matches_jurisdiction(row, jur_entry):
+            continue
         filtered.append(row)
 
-    return {
+    result: dict[str, Any] = {
         "status": "ok",
         "scope_notice": (
             "Advisory reference rules from public standards only; SAIE checks models and "
             "never generates structural framing automatically."
         ),
         "tables_loaded": table_names,
-        "filter": {"system": norm_sys, "category": norm_cat},
+        "filter": {
+            "system": norm_sys,
+            "category": norm_cat,
+            "location": jur_entry["code"] if jur_entry is not None else None,
+        },
         "total_rules": len(all_rules),
         "returned": len(filtered),
         "rules": filtered,
     }
+    result.update(loc_meta)
+    if jur_entry is not None and not filtered:
+        result["location_notice"] = (
+            f"No bundled free-to-read rule rows in rules/*.json match location "
+            f"{jur_entry['code']!r} with system={norm_sys!r}, category={norm_cat!r}. "
+            "Call standards_lookup(location, system) to see the governing local standards."
+        )
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -608,6 +737,7 @@ def check_stud_spacing(
     wall_axis: str = "auto",
     tolerance_mm: float = 15.0,
     include_hidden: bool = False,
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Check wall stud on-center spacing (and LGS height limit) on a `.skp` file offline."""
@@ -631,24 +761,46 @@ def check_stud_spacing(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=rules_dir)
+    if loc_err is not None:
+        return loc_err
+
     info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
     if err is not None or info is None:
         return err or {"error": "Unable to inspect .skp file."}
 
+    skipped_rules: list[str] = []
     if norm_sys == "lgs_wall":
-        spacing_rule = rules_map["LGS-WALL-SPACING-MAX"]
-        height_rule: dict[str, Any] | None = rules_map["LGS-WALL-HEIGHT-MAX"]
+        spacing_rule = _rule_for_location(
+            rules_map["LGS-WALL-SPACING-MAX"], jur_entry, skipped_rules
+        )
+        height_rule: dict[str, Any] | None = _rule_for_location(
+            rules_map["LGS-WALL-HEIGHT-MAX"], jur_entry, skipped_rules
+        )
     elif norm_sys == "timber_wall":
-        spacing_rule = rules_map["TIMBER-WALL-SPACING-MAX-METRIC"]
+        if jur_entry is not None and rule_matches_jurisdiction(
+            rules_map["TIMBER-WALL-SPACING-MAX-US"], jur_entry
+        ):
+            spacing_rule = rules_map["TIMBER-WALL-SPACING-MAX-US"]
+        else:
+            spacing_rule = _rule_for_location(
+                rules_map["TIMBER-WALL-SPACING-MAX-METRIC"], jur_entry, skipped_rules
+            )
         height_rule = None
     else:
-        spacing_rule = rules_map["TIMBER-WALL-SPACING-MAX-US"]
+        spacing_rule = _rule_for_location(
+            rules_map["TIMBER-WALL-SPACING-MAX-US"], jur_entry, skipped_rules
+        )
         height_rule = None
 
-    effective_max_mm = (
-        float(max_spacing_mm) if max_spacing_mm is not None else float(spacing_rule["value"])
+    effective_max_mm: float | None = (
+        float(max_spacing_mm)
+        if max_spacing_mm is not None
+        else (float(spacing_rule["value"]) if spacing_rule is not None else None)
     )
-    rules_checked = [spacing_rule["rule_id"]]
+    rules_checked: list[str] = []
+    if spacing_rule is not None:
+        rules_checked.append(spacing_rule["rule_id"])
     if height_rule is not None:
         rules_checked.append(height_rule["rule_id"])
 
@@ -716,7 +868,11 @@ def check_stud_spacing(
                 else:
                     bay_type = "regular_bay"
                     all_regular_spacings.append(spacing_mm)
-                    if spacing_mm > effective_max_mm + tolerance_mm:
+                    if (
+                        spacing_rule is not None
+                        and effective_max_mm is not None
+                        and spacing_mm > effective_max_mm + tolerance_mm
+                    ):
                         warnings.append(
                             _make_warning(
                                 spacing_rule,
@@ -790,7 +946,7 @@ def check_stud_spacing(
         "tolerance_mm": tolerance_mm,
     }
 
-    return {
+    res = {
         "status": "warnings" if warnings else "ok",
         "path": info["path"],
         "system": norm_sys,
@@ -802,6 +958,14 @@ def check_stud_spacing(
         "warnings_count": len(warnings),
         "warnings": warnings,
     }
+    return _attach_location_meta(
+        res,
+        loc_meta,
+        jur_entry,
+        rules_checked,
+        skipped_rules,
+        "lgs" if norm_sys == "lgs_wall" else "timber",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1004,6 +1168,7 @@ def check_opening_clearances(
     openings: list[dict[str, Any]] | None = None,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Check opening clearances, headers, king studs, and header end bearing on a `.skp` file."""
@@ -1022,6 +1187,10 @@ def check_opening_clearances(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=rules_dir)
+    if loc_err is not None:
+        return loc_err
+
     parsed_explicit: list[dict[str, Any]] | None = None
     if openings is not None:
         if not isinstance(openings, list):
@@ -1035,19 +1204,45 @@ def check_opening_clearances(
         return err or {"error": "Unable to inspect .skp file."}
 
     is_lgs = norm_sys == "lgs_wall"
-    clear_rule = rules_map["OPENING-CLEAR-APERTURE"]
-    header_rule = rules_map["OPENING-HEADER-REQUIRED"]
-    king_rule = (
+    skipped_rules: list[str] = []
+    clear_rule = _rule_for_location(rules_map["OPENING-CLEAR-APERTURE"], jur_entry, skipped_rules)
+    header_rule = _rule_for_location(rules_map["OPENING-HEADER-REQUIRED"], jur_entry, skipped_rules)
+    king_rule = _rule_for_location(
         rules_map["OPENING-LGS-KING-STUDS-MIN"]
         if is_lgs
-        else rules_map["OPENING-TIMBER-KING-STUDS-MIN"]
+        else rules_map["OPENING-TIMBER-KING-STUDS-MIN"],
+        jur_entry,
+        skipped_rules,
     )
-    rules_checked = [
-        clear_rule["rule_id"],
-        header_rule["rule_id"],
-        king_rule["rule_id"],
-        "OPENING-LGS-HEADER-BEARING-MIN" if is_lgs else "OPENING-TIMBER-LINTEL-BEARING-SHORT/LONG",
-    ]
+    lgs_bearing_rule = (
+        _rule_for_location(rules_map["OPENING-LGS-HEADER-BEARING-MIN"], jur_entry, skipped_rules)
+        if is_lgs
+        else None
+    )
+    timber_bearing_short_rule = (
+        None
+        if is_lgs
+        else _rule_for_location(
+            rules_map["OPENING-TIMBER-LINTEL-BEARING-SHORT"], jur_entry, skipped_rules
+        )
+    )
+    timber_bearing_long_rule = (
+        None
+        if is_lgs
+        else _rule_for_location(
+            rules_map["OPENING-TIMBER-LINTEL-BEARING-LONG"], jur_entry, skipped_rules
+        )
+    )
+    rules_checked: list[str] = []
+    for r_opt in (clear_rule, header_rule, king_rule):
+        if r_opt is not None:
+            rules_checked.append(r_opt["rule_id"])
+    if is_lgs and lgs_bearing_rule is not None:
+        rules_checked.append(lgs_bearing_rule["rule_id"])
+    elif not is_lgs and (
+        timber_bearing_short_rule is not None or timber_bearing_long_rule is not None
+    ):
+        rules_checked.append("OPENING-TIMBER-LINTEL-BEARING-SHORT/LONG")
 
     opening_list = (
         parsed_explicit if parsed_explicit is not None else _detect_openings_from_model(leaves)
@@ -1074,31 +1269,32 @@ def check_opening_clearances(
 
         # 1. Clear aperture intrusion check
         intruders: list[dict[str, Any]] = []
-        for member in framing_members:
-            ov = _aabb_interior_overlap(member["_box"], op_box, tol_mm=tolerance_mm)
-            if ov is not None:
-                intruders.append({"member": member["path"], "overlap_mm": list(ov)})
-                warnings.append(
-                    _make_warning(
-                        clear_rule,
-                        message=(
-                            f"Opening {op_name!r} clear aperture is intruded by framing member "
-                            f"{member['path']!r} (overlap_mm={list(ov)})."
-                        ),
-                        measured=max(ov),
-                        limit=0.0,
-                        members=[member["path"]],
-                        context={
-                            "opening": op_name,
-                            "overlap_mm": list(ov),
-                            "opening_bounds_mm": list(op_box),
-                        },
+        if clear_rule is not None:
+            for member in framing_members:
+                ov = _aabb_interior_overlap(member["_box"], op_box, tol_mm=tolerance_mm)
+                if ov is not None:
+                    intruders.append({"member": member["path"], "overlap_mm": list(ov)})
+                    warnings.append(
+                        _make_warning(
+                            clear_rule,
+                            message=(
+                                f"Opening {op_name!r} clear aperture is intruded by framing member "
+                                f"{member['path']!r} (overlap_mm={list(ov)})."
+                            ),
+                            measured=max(ov),
+                            limit=0.0,
+                            members=[member["path"]],
+                            context={
+                                "opening": op_name,
+                                "overlap_mm": list(ov),
+                                "opening_bounds_mm": list(op_box),
+                            },
+                        )
                     )
-                )
 
         # 2. Header presence check
         hdr = op.get("header_node") or _find_header_for_opening(op_box, axis, headers)
-        if hdr is None:
+        if hdr is None and header_rule is not None:
             warnings.append(
                 _make_warning(
                     header_rule,
@@ -1142,7 +1338,7 @@ def check_opening_clearances(
                 elif is_jack_height:
                     right_jacks.append(st)
 
-        if not left_kings:
+        if not left_kings and king_rule is not None:
             warnings.append(
                 _make_warning(
                     king_rule,
@@ -1155,7 +1351,7 @@ def check_opening_clearances(
                     context={"opening": op_name, "side": "left", "jamb_coord_mm": round(o0, 2)},
                 )
             )
-        if not right_kings:
+        if not right_kings and king_rule is not None:
             warnings.append(
                 _make_warning(
                     king_rule,
@@ -1171,20 +1367,16 @@ def check_opening_clearances(
 
         # 4. Header end bearing check (when a header is present)
         bearing_rule = (
-            rules_map["OPENING-LGS-HEADER-BEARING-MIN"]
+            lgs_bearing_rule
             if is_lgs
-            else (
-                rules_map["OPENING-TIMBER-LINTEL-BEARING-LONG"]
-                if clear_span_mm > 3000.0
-                else rules_map["OPENING-TIMBER-LINTEL-BEARING-SHORT"]
-            )
+            else (timber_bearing_long_rule if clear_span_mm > 3000.0 else timber_bearing_short_rule)
         )
-        min_bearing_mm = float(bearing_rule["value"])
+        min_bearing_mm = float(bearing_rule["value"]) if bearing_rule is not None else 0.0
         left_bearing_mm: float | None = None
         right_bearing_mm: float | None = None
         support_mode = "none"
 
-        if hdr is not None:
+        if hdr is not None and bearing_rule is not None:
             h0, h1, _hp0, _hp1, _hz0, _hz1 = _axis_coords(hdr["_box"], axis)
             # Measure actual overlap of header onto jack studs directly below each end
             l_ov = sum(
@@ -1292,7 +1484,7 @@ def check_opening_clearances(
             }
         )
 
-    return {
+    res = {
         "status": "warnings" if warnings else "ok",
         "path": info["path"],
         "system": norm_sys,
@@ -1302,6 +1494,14 @@ def check_opening_clearances(
         "warnings_count": len(warnings),
         "warnings": warnings,
     }
+    return _attach_location_meta(
+        res,
+        loc_meta,
+        jur_entry,
+        rules_checked,
+        skipped_rules,
+        "lgs" if is_lgs else "timber",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1385,6 +1585,7 @@ def check_framing_members(
     system: str = "lgs_wall",
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Check stud minimum cross-section sizes, floor/roof spacings, and mirrored transforms."""
@@ -1406,26 +1607,37 @@ def check_framing_members(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=rules_dir)
+    if loc_err is not None:
+        return loc_err
+
     info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
     if err is not None or info is None:
         return err or {"error": "Unable to inspect .skp file."}
 
     warnings: list[dict[str, Any]] = []
     rules_checked: list[str] = []
+    skipped_rules: list[str] = []
     members_checked = 0
     spacing_groups: list[dict[str, Any]] = []
 
     if norm_sys == "lgs_wall":
-        depth_rule = rules_map["LGS-WALL-STUD-DEPTH-MIN"]
-        flange_rule = rules_map["LGS-WALL-STUD-FLANGE-MIN"]
-        rules_checked = [depth_rule["rule_id"], flange_rule["rule_id"]]
+        depth_rule = _rule_for_location(
+            rules_map["LGS-WALL-STUD-DEPTH-MIN"], jur_entry, skipped_rules
+        )
+        flange_rule = _rule_for_location(
+            rules_map["LGS-WALL-STUD-FLANGE-MIN"], jur_entry, skipped_rules
+        )
+        for r_opt in (depth_rule, flange_rule):
+            if r_opt is not None:
+                rules_checked.append(r_opt["rule_id"])
         studs = [n for n in leaves if n["_role"] in ("stud", "king_stud", "jack_stud")]
         members_checked = len(studs)
         for st in studs:
             dx, dy, _dz = st["_dims"]
             web_depth = round(max(dx, dy), 2)
             flange_w = round(min(dx, dy), 2)
-            if web_depth < float(depth_rule["value"]) - tolerance_mm:
+            if depth_rule is not None and web_depth < float(depth_rule["value"]) - tolerance_mm:
                 warnings.append(
                     _make_warning(
                         depth_rule,
@@ -1437,7 +1649,7 @@ def check_framing_members(
                         members=[st["path"]],
                     )
                 )
-            if flange_w < float(flange_rule["value"]) - tolerance_mm:
+            if flange_rule is not None and flange_w < float(flange_rule["value"]) - tolerance_mm:
                 warnings.append(
                     _make_warning(
                         flange_rule,
@@ -1451,16 +1663,22 @@ def check_framing_members(
                 )
 
     elif norm_sys in ("timber_wall", "timber_wall_us"):
-        thick_rule = rules_map["TIMBER-WALL-STUD-THICKNESS-MIN"]
-        depth_rule = rules_map["TIMBER-WALL-STUD-DEPTH-MIN"]
-        rules_checked = [thick_rule["rule_id"], depth_rule["rule_id"]]
+        thick_rule = _rule_for_location(
+            rules_map["TIMBER-WALL-STUD-THICKNESS-MIN"], jur_entry, skipped_rules
+        )
+        depth_rule = _rule_for_location(
+            rules_map["TIMBER-WALL-STUD-DEPTH-MIN"], jur_entry, skipped_rules
+        )
+        for r_opt in (thick_rule, depth_rule):
+            if r_opt is not None:
+                rules_checked.append(r_opt["rule_id"])
         studs = [n for n in leaves if n["_role"] in ("stud", "king_stud", "jack_stud")]
         members_checked = len(studs)
         for st in studs:
             dx, dy, _dz = st["_dims"]
             thick = round(min(dx, dy), 2)
             depth = round(max(dx, dy), 2)
-            if thick < float(thick_rule["value"]) - tolerance_mm:
+            if thick_rule is not None and thick < float(thick_rule["value"]) - tolerance_mm:
                 warnings.append(
                     _make_warning(
                         thick_rule,
@@ -1472,7 +1690,7 @@ def check_framing_members(
                         members=[st["path"]],
                     )
                 )
-            if depth < float(depth_rule["value"]) - tolerance_mm:
+            if depth_rule is not None and depth < float(depth_rule["value"]) - tolerance_mm:
                 warnings.append(
                     _make_warning(
                         depth_rule,
@@ -1486,49 +1704,60 @@ def check_framing_members(
                 )
 
     elif norm_sys in ("lgs_floor", "timber_floor"):
-        sp_rule = (
+        sp_rule = _rule_for_location(
             rules_map["LGS-FLOOR-JOIST-SPACING-MAX"]
             if norm_sys == "lgs_floor"
-            else rules_map["TIMBER-FLOOR-JOIST-SPACING-MAX"]
+            else rules_map["TIMBER-FLOOR-JOIST-SPACING-MAX"],
+            jur_entry,
+            skipped_rules,
         )
-        rules_checked = [sp_rule["rule_id"]]
         joists = [n for n in leaves if n["_role"] in ("joist", "horizontal_member")]
         members_checked = len(joists)
-        sp_warns, spacing_groups = _check_parallel_member_spacings(joists, sp_rule, tolerance_mm)
-        warnings.extend(sp_warns)
+        if sp_rule is not None:
+            rules_checked.append(sp_rule["rule_id"])
+            sp_warns, spacing_groups = _check_parallel_member_spacings(
+                joists, sp_rule, tolerance_mm
+            )
+            warnings.extend(sp_warns)
 
         if norm_sys == "timber_floor":
-            jt_rule = rules_map["TIMBER-FLOOR-JOIST-THICKNESS-MIN"]
-            rules_checked.append(jt_rule["rule_id"])
-            for j in joists:
-                dx, dy, _dz = j["_dims"]
-                thick = round(min(dx, dy), 2)
-                if thick < float(jt_rule["value"]) - tolerance_mm:
-                    warnings.append(
-                        _make_warning(
-                            jt_rule,
-                            message=(
-                                f"Timber floor joist {j['path']!r} thickness {thick} mm is below "
-                                f"standard minimum {jt_rule['value']} mm."
-                            ),
-                            measured=thick,
-                            members=[j["path"]],
+            jt_rule = _rule_for_location(
+                rules_map["TIMBER-FLOOR-JOIST-THICKNESS-MIN"], jur_entry, skipped_rules
+            )
+            if jt_rule is not None:
+                rules_checked.append(jt_rule["rule_id"])
+                for j in joists:
+                    dx, dy, _dz = j["_dims"]
+                    thick = round(min(dx, dy), 2)
+                    if thick < float(jt_rule["value"]) - tolerance_mm:
+                        warnings.append(
+                            _make_warning(
+                                jt_rule,
+                                message=(
+                                    f"Timber floor joist {j['path']!r} thickness {thick} mm is below "
+                                    f"standard minimum {jt_rule['value']} mm."
+                                ),
+                                measured=thick,
+                                members=[j["path"]],
+                            )
                         )
-                    )
 
     elif norm_sys in ("lgs_roof", "timber_roof"):
-        sp_rule = (
+        sp_rule = _rule_for_location(
             rules_map["LGS-ROOF-SPACING-MAX"]
             if norm_sys == "lgs_roof"
-            else rules_map["TIMBER-ROOF-SPACING-MAX"]
+            else rules_map["TIMBER-ROOF-SPACING-MAX"],
+            jur_entry,
+            skipped_rules,
         )
-        rules_checked = [sp_rule["rule_id"]]
         roof_members = [n for n in leaves if n["_role"] in ("roof_member", "horizontal_member")]
         members_checked = len(roof_members)
-        sp_warns, spacing_groups = _check_parallel_member_spacings(
-            roof_members, sp_rule, tolerance_mm
-        )
-        warnings.extend(sp_warns)
+        if sp_rule is not None:
+            rules_checked.append(sp_rule["rule_id"])
+            sp_warns, spacing_groups = _check_parallel_member_spacings(
+                roof_members, sp_rule, tolerance_mm
+            )
+            warnings.extend(sp_warns)
 
     # Diagnostic check (geometry sanity, separate from code rule warnings):
     # negatively scaled (mirrored) framing instances with det < 0.
@@ -1550,7 +1779,14 @@ def check_framing_members(
     }
     if spacing_groups:
         result["spacing_groups"] = spacing_groups
-    return result
+    return _attach_location_meta(
+        result,
+        loc_meta,
+        jur_entry,
+        rules_checked,
+        skipped_rules,
+        "lgs" if norm_sys.startswith("lgs") else "timber",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1632,9 +1868,10 @@ def check_concrete_elements(
     path: str,
     exposure: str = "formed_exposed_small",
     wall_type: str = "reinforced",
-    slab_code: str = "irc",
+    slab_code: str | None = None,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Check modelled concrete slabs, footings, foundation walls, and rebar cover offline.
@@ -1659,13 +1896,6 @@ def check_concrete_elements(
                 f"Unknown wall_type {wall_type!r}. Valid wall_types: {sorted(VALID_CONCRETE_WALL_TYPES)}."
             )
         }
-    norm_slab = (slab_code or "irc").strip().lower()
-    if norm_slab not in VALID_CONCRETE_SLAB_CODES:
-        return {
-            "error": (
-                f"Unknown slab_code {slab_code!r}. Valid slab_codes: {sorted(VALID_CONCRETE_SLAB_CODES)}."
-            )
-        }
     if tolerance_mm < 0.0 or not math.isfinite(tolerance_mm):
         return {"error": f"tolerance_mm must be a finite number >= 0, got {tolerance_mm!r}"}
 
@@ -1674,25 +1904,50 @@ def check_concrete_elements(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=rules_dir)
+    if loc_err is not None:
+        return loc_err
+
+    if slab_code is not None and str(slab_code).strip():
+        norm_slab = str(slab_code).strip().lower()
+    elif jur_entry is not None and jur_entry["country_code"] == "CA":
+        norm_slab = "cmhc"
+    else:
+        norm_slab = "irc"
+
+    if norm_slab not in VALID_CONCRETE_SLAB_CODES:
+        return {
+            "error": (
+                f"Unknown slab_code {slab_code!r}. Valid slab_codes: {sorted(VALID_CONCRETE_SLAB_CODES)}."
+            )
+        }
+
     info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
     if err is not None or info is None:
         return err or {"error": "Unable to inspect .skp file."}
 
-    slab_rule = (
+    skipped_rules: list[str] = []
+    slab_rule = _rule_for_location(
         rules_map["CONC-SLAB-THICKNESS-MIN-IRC"]
         if norm_slab == "irc"
-        else rules_map["CONC-SLAB-THICKNESS-MIN-CMHC"]
+        else rules_map["CONC-SLAB-THICKNESS-MIN-CMHC"],
+        jur_entry,
+        skipped_rules,
     )
-    ftg_w_rule = rules_map["CONC-FOOTING-WIDTH-MIN"]
-    ftg_d_rule = (
+    ftg_w_rule = _rule_for_location(rules_map["CONC-FOOTING-WIDTH-MIN"], jur_entry, skipped_rules)
+    ftg_d_rule = _rule_for_location(
         rules_map["CONC-FOOTING-DEPTH-MIN"]
         if norm_slab == "irc"
-        else rules_map["CONC-FOOTING-DEPTH-MIN-CMHC"]
+        else rules_map["CONC-FOOTING-DEPTH-MIN-CMHC"],
+        jur_entry,
+        skipped_rules,
     )
-    wall_rule = (
+    wall_rule = _rule_for_location(
         rules_map["CONC-FOUND-WALL-THICKNESS-REINF-MIN"]
         if norm_wall == "reinforced"
-        else rules_map["CONC-FOUND-WALL-THICKNESS-PLAIN-MIN"]
+        else rules_map["CONC-FOUND-WALL-THICKNESS-PLAIN-MIN"],
+        jur_entry,
+        skipped_rules,
     )
     cover_rule_id = {
         "earth_cast": "CONC-COVER-EARTH-CAST-MIN",
@@ -1700,7 +1955,7 @@ def check_concrete_elements(
         "formed_exposed_small": "CONC-COVER-EXPOSED-SMALL-MIN",
         "interior": "CONC-COVER-INTERIOR-MIN",
     }[norm_exp]
-    cover_rule = rules_map[cover_rule_id]
+    cover_rule = _rule_for_location(rules_map[cover_rule_id], jur_entry, skipped_rules)
 
     slabs: list[dict[str, Any]] = []
     footings: list[dict[str, Any]] = []
@@ -1722,7 +1977,7 @@ def check_concrete_elements(
     rules_checked: list[str] = []
 
     # 1. Concrete slabs — minimum thickness (dz)
-    if slabs:
+    if slabs and slab_rule is not None:
         rules_checked.append(slab_rule["rule_id"])
         slab_min = float(slab_rule["value"])
         for sl in slabs:
@@ -1742,14 +1997,16 @@ def check_concrete_elements(
 
     # 2. Concrete footings — minimum width min(dx, dy) and depth (dz)
     if footings:
-        rules_checked.extend([ftg_w_rule["rule_id"], ftg_d_rule["rule_id"]])
-        fw_min = float(ftg_w_rule["value"])
-        fd_min = float(ftg_d_rule["value"])
+        if ftg_w_rule is not None:
+            rules_checked.append(ftg_w_rule["rule_id"])
+        if ftg_d_rule is not None:
+            rules_checked.append(ftg_d_rule["rule_id"])
         for ftg in footings:
             dx, dy, dz = ftg["_dims"]
             width = round(min(dx, dy), 2)
             depth = round(dz, 2)
-            if width < fw_min - tolerance_mm:
+            if ftg_w_rule is not None and width < float(ftg_w_rule["value"]) - tolerance_mm:
+                fw_min = float(ftg_w_rule["value"])
                 warnings.append(
                     _make_warning(
                         ftg_w_rule,
@@ -1761,7 +2018,8 @@ def check_concrete_elements(
                         members=[ftg["path"]],
                     )
                 )
-            if depth < fd_min - tolerance_mm:
+            if ftg_d_rule is not None and depth < float(ftg_d_rule["value"]) - tolerance_mm:
+                fd_min = float(ftg_d_rule["value"])
                 warnings.append(
                     _make_warning(
                         ftg_d_rule,
@@ -1775,7 +2033,7 @@ def check_concrete_elements(
                 )
 
     # 3. Concrete foundation walls — minimum thickness min(dx, dy)
-    if walls:
+    if walls and wall_rule is not None:
         rules_checked.append(wall_rule["rule_id"])
         wt_min = float(wall_rule["value"])
         for w in walls:
@@ -1795,7 +2053,7 @@ def check_concrete_elements(
                 )
 
     # 4. Reinforcement clear cover — ONLY checked when rebar/mesh solids are modelled
-    if rebars:
+    if rebars and cover_rule is not None:
         rules_checked.append(cover_rule["rule_id"])
         cov_min = float(cover_rule["value"])
         concrete_hosts = slabs + footings + walls
@@ -1856,7 +2114,7 @@ def check_concrete_elements(
                 )
 
     total_checked = len(slabs) + len(footings) + len(walls) + len(rebars)
-    return {
+    result = {
         "status": "warnings" if warnings else "ok",
         "path": info["path"],
         "options": {
@@ -1876,6 +2134,9 @@ def check_concrete_elements(
         "warnings_count": len(warnings),
         "warnings": warnings,
     }
+    return _attach_location_meta(
+        result, loc_meta, jur_entry, rules_checked, skipped_rules, "concrete"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1962,6 +2223,7 @@ def check_masonry_elements(
     cavity: bool = False,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
     rules_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Check modelled masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing.
@@ -1986,22 +2248,41 @@ def check_masonry_elements(
     except Exception as exc:
         return {"error": f"Failed to load construction rule tables: {exc}"}
 
+    jur_entry, loc_meta, loc_err = _resolve_check_location(location, rules_dir=rules_dir)
+    if loc_err is not None:
+        return loc_err
+
     info, leaves, err = _load_leaf_members(path, include_hidden=include_hidden)
     if err is not None or info is None:
         return err or {"error": "Unable to inspect .skp file."}
 
-    ext_thick_rule = rules_map["MAS-EXT-WALL-THICKNESS-MIN"]
-    found_thick_rule = rules_map["MAS-FOUND-WALL-THICKNESS-MIN"]
-    leaf_rule = rules_map["MAS-CAVITY-LEAF-THICKNESS-MIN"]
-    cav_width_rule = rules_map["MAS-CAVITY-WIDTH-MIN"]
-    ht_rule = {
-        "bearing_solid": rules_map["MAS-HT-RATIO-BEARING-SOLID-MAX"],
-        "bearing_hollow": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
-        "nonbearing_exterior": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
-        "nonbearing_interior": rules_map["MAS-HT-RATIO-NONBEARING-INT-MAX"],
-    }[norm_wt]
-    lintel_short_rule = rules_map["MAS-LINTEL-BEARING-SHORT-MIN"]
-    lintel_long_rule = rules_map["MAS-LINTEL-BEARING-LONG-MIN"]
+    skipped_rules: list[str] = []
+    ext_thick_rule = _rule_for_location(
+        rules_map["MAS-EXT-WALL-THICKNESS-MIN"], jur_entry, skipped_rules
+    )
+    found_thick_rule = _rule_for_location(
+        rules_map["MAS-FOUND-WALL-THICKNESS-MIN"], jur_entry, skipped_rules
+    )
+    leaf_rule = _rule_for_location(
+        rules_map["MAS-CAVITY-LEAF-THICKNESS-MIN"], jur_entry, skipped_rules
+    )
+    cav_width_rule = _rule_for_location(rules_map["MAS-CAVITY-WIDTH-MIN"], jur_entry, skipped_rules)
+    ht_rule = _rule_for_location(
+        {
+            "bearing_solid": rules_map["MAS-HT-RATIO-BEARING-SOLID-MAX"],
+            "bearing_hollow": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
+            "nonbearing_exterior": rules_map["MAS-HT-RATIO-BEARING-HOLLOW-MAX"],
+            "nonbearing_interior": rules_map["MAS-HT-RATIO-NONBEARING-INT-MAX"],
+        }[norm_wt],
+        jur_entry,
+        skipped_rules,
+    )
+    lintel_short_rule = _rule_for_location(
+        rules_map["MAS-LINTEL-BEARING-SHORT-MIN"], jur_entry, skipped_rules
+    )
+    lintel_long_rule = _rule_for_location(
+        rules_map["MAS-LINTEL-BEARING-LONG-MIN"], jur_entry, skipped_rules
+    )
 
     walls: list[dict[str, Any]] = []
     lintels: list[dict[str, Any]] = []
@@ -2024,64 +2305,65 @@ def check_masonry_elements(
 
     # 1. Cavity wall pairs (auto-detected parallel leaves OR explicit cavity=True)
     cavity_pairs, paired_paths = _find_cavity_pairs(walls)
-    ht_max = float(ht_rule["value"])
+    ht_max = float(ht_rule["value"]) if ht_rule is not None else None
 
     for w_a, w_b, _ax, gap_mm in cavity_pairs:
-        _add_rule(leaf_rule["rule_id"])
-        _add_rule(cav_width_rule["rule_id"])
-        _add_rule(ht_rule["rule_id"])
-
-        leaf_min = float(leaf_rule["value"])
-        cav_min = float(cav_width_rule["value"])
-
         t_a = round(min(w_a["_dims"][0], w_a["_dims"][1]), 2)
         t_b = round(min(w_b["_dims"][0], w_b["_dims"][1]), 2)
-        for leaf, t_val in ((w_a, t_a), (w_b, t_b)):
-            if t_val < leaf_min - tolerance_mm:
+        if leaf_rule is not None:
+            _add_rule(leaf_rule["rule_id"])
+            leaf_min = float(leaf_rule["value"])
+            for leaf, t_val in ((w_a, t_a), (w_b, t_b)):
+                if t_val < leaf_min - tolerance_mm:
+                    warnings.append(
+                        _make_warning(
+                            leaf_rule,
+                            message=(
+                                f"Cavity wall leaf {leaf['path']!r} thickness {t_val} mm is below "
+                                f"minimum {leaf_min} mm."
+                            ),
+                            measured=t_val,
+                            members=[leaf["path"]],
+                        )
+                    )
+
+        if cav_width_rule is not None:
+            _add_rule(cav_width_rule["rule_id"])
+            cav_min = float(cav_width_rule["value"])
+            if gap_mm < cav_min - tolerance_mm:
                 warnings.append(
                     _make_warning(
-                        leaf_rule,
+                        cav_width_rule,
                         message=(
-                            f"Cavity wall leaf {leaf['path']!r} thickness {t_val} mm is below "
-                            f"minimum {leaf_min} mm."
+                            f"Clear cavity width {gap_mm} mm between {w_a['path']!r} and "
+                            f"{w_b['path']!r} is below minimum {cav_min} mm."
                         ),
-                        measured=t_val,
-                        members=[leaf["path"]],
+                        measured=gap_mm,
+                        members=[w_a["path"], w_b["path"]],
                     )
                 )
-
-        if gap_mm < cav_min - tolerance_mm:
-            warnings.append(
-                _make_warning(
-                    cav_width_rule,
-                    message=(
-                        f"Clear cavity width {gap_mm} mm between {w_a['path']!r} and "
-                        f"{w_b['path']!r} is below minimum {cav_min} mm."
-                    ),
-                    measured=gap_mm,
-                    members=[w_a["path"], w_b["path"]],
-                )
-            )
 
         # IRC Table R606.6.4 Note 1: effective thickness for cavity wall h/t is sum of leaf thicknesses
-        t_sum = t_a + t_b
-        h_max = round(max(w_a["_dims"][2], w_b["_dims"][2]), 2)
-        if t_sum > 0.0:
-            ht_ratio = round(h_max / t_sum, 2)
-            if ht_ratio > ht_max + 0.05:
-                warnings.append(
-                    _make_warning(
-                        ht_rule,
-                        message=(
-                            f"Cavity wall ({w_a['path']!r} + {w_b['path']!r}) height-to-thickness "
-                            f"ratio {ht_ratio} (h={h_max} mm, t_sum={t_sum} mm) exceeds "
-                            f"{norm_wt} limit {ht_max}."
-                        ),
-                        measured=ht_ratio,
-                        members=[w_a["path"], w_b["path"]],
-                        context={"height_mm": h_max, "effective_thickness_mm": t_sum},
+        if ht_rule is not None and ht_max is not None:
+            _add_rule(ht_rule["rule_id"])
+            t_sum = t_a + t_b
+            h_max = round(max(w_a["_dims"][2], w_b["_dims"][2]), 2)
+            if t_sum > 0.0:
+                ht_ratio = round(h_max / t_sum, 2)
+                if ht_ratio > ht_max + 0.05:
+                    warnings.append(
+                        _make_warning(
+                            ht_rule,
+                            message=(
+                                f"Cavity wall ({w_a['path']!r} + {w_b['path']!r}) height-to-thickness "
+                                f"ratio {ht_ratio} (h={h_max} mm, t_sum={t_sum} mm) exceeds "
+                                f"{norm_wt} limit {ht_max}."
+                            ),
+                            measured=ht_ratio,
+                            members=[w_a["path"], w_b["path"]],
+                            context={"height_mm": h_max, "effective_thickness_mm": t_sum},
+                        )
                     )
-                )
 
     # 2. Unpaired single-wythe masonry walls
     for w in walls:
@@ -2099,24 +2381,24 @@ def check_masonry_elements(
         else:
             t_rule = ext_thick_rule
 
-        _add_rule(t_rule["rule_id"])
-        _add_rule(ht_rule["rule_id"])
-
-        t_min = float(t_rule["value"])
-        if thick < t_min - tolerance_mm:
-            warnings.append(
-                _make_warning(
-                    t_rule,
-                    message=(
-                        f"Masonry wall {w['path']!r} thickness {thick} mm is below "
-                        f"prescriptive minimum {t_min} mm."
-                    ),
-                    measured=thick,
-                    members=[w["path"]],
+        if t_rule is not None:
+            _add_rule(t_rule["rule_id"])
+            t_min = float(t_rule["value"])
+            if thick < t_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        t_rule,
+                        message=(
+                            f"Masonry wall {w['path']!r} thickness {thick} mm is below "
+                            f"prescriptive minimum {t_min} mm."
+                        ),
+                        measured=thick,
+                        members=[w["path"]],
+                    )
                 )
-            )
 
-        if thick > 0.0:
+        if ht_rule is not None and ht_max is not None and thick > 0.0:
+            _add_rule(ht_rule["rule_id"])
             ht_ratio = round(height / thick, 2)
             if ht_ratio > ht_max + 0.05:
                 warnings.append(
@@ -2172,35 +2454,37 @@ def check_masonry_elements(
         clear_span = round(max(0.0, span_r - span_l), 2)
 
         b_rule = lintel_long_rule if clear_span > 1200.0 else lintel_short_rule
-        _add_rule(b_rule["rule_id"])
-        b_min = float(b_rule["value"])
+        b_min: float | None = None
+        if b_rule is not None:
+            _add_rule(b_rule["rule_id"])
+            b_min = float(b_rule["value"])
 
-        if left_b < b_min - tolerance_mm:
-            warnings.append(
-                _make_warning(
-                    b_rule,
-                    message=(
-                        f"Masonry lintel {lin['path']!r} left-end bearing {left_b} mm is below "
-                        f"minimum {b_min} mm (clear span {clear_span} mm)."
-                    ),
-                    measured=left_b,
-                    members=[lin["path"]],
-                    context={"side": "left", "clear_span_mm": clear_span},
+            if left_b < b_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        b_rule,
+                        message=(
+                            f"Masonry lintel {lin['path']!r} left-end bearing {left_b} mm is below "
+                            f"minimum {b_min} mm (clear span {clear_span} mm)."
+                        ),
+                        measured=left_b,
+                        members=[lin["path"]],
+                        context={"side": "left", "clear_span_mm": clear_span},
+                    )
                 )
-            )
-        if right_b < b_min - tolerance_mm:
-            warnings.append(
-                _make_warning(
-                    b_rule,
-                    message=(
-                        f"Masonry lintel {lin['path']!r} right-end bearing {right_b} mm is below "
-                        f"minimum {b_min} mm (clear span {clear_span} mm)."
-                    ),
-                    measured=right_b,
-                    members=[lin["path"]],
-                    context={"side": "right", "clear_span_mm": clear_span},
+            if right_b < b_min - tolerance_mm:
+                warnings.append(
+                    _make_warning(
+                        b_rule,
+                        message=(
+                            f"Masonry lintel {lin['path']!r} right-end bearing {right_b} mm is below "
+                            f"minimum {b_min} mm (clear span {clear_span} mm)."
+                        ),
+                        measured=right_b,
+                        members=[lin["path"]],
+                        context={"side": "right", "clear_span_mm": clear_span},
+                    )
                 )
-            )
 
         lintel_summaries.append(
             {
@@ -2232,4 +2516,6 @@ def check_masonry_elements(
     }
     if lintel_summaries:
         result["lintels"] = lintel_summaries
-    return result
+    return _attach_location_meta(
+        result, loc_meta, jur_entry, rules_checked, skipped_rules, "masonry"
+    )

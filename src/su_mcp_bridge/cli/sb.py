@@ -748,6 +748,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     chk_sub = p_chk.add_subparsers(dest="check_command")
 
+    p_c_std = chk_sub.add_parser(
+        "standards",
+        help="Look up building codes and structural standards for a country or state/province",
+    )
+    p_c_std.add_argument(
+        "location",
+        nargs="?",
+        default="",
+        help="Country or state/province (e.g. US, California, Canada, Ontario, Australia, NZ, UK, Scotland, EU)",
+    )
+    p_c_std.add_argument(
+        "--system",
+        default="all",
+        help="System filter: all (default), lgs, timber, concrete, or masonry",
+    )
+    p_c_std.add_argument("--json", action="store_true", help="Output raw JSON")
+
     p_c_rules = chk_sub.add_parser("rules", help="List sourced construction rule tables")
     p_c_rules.add_argument(
         "--system",
@@ -758,6 +775,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--category",
         default="all",
         help="Category filter: all, spacing, size, clearance, bearing, alignment, deflection, presence, ratio",
+    )
+    p_c_rules.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia) to filter by jurisdiction",
     )
     p_c_rules.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -794,6 +816,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Include hidden framing instances",
     )
+    p_c_stud.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia, NZ, EU)",
+    )
     p_c_stud.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_c_open = chk_sub.add_parser(
@@ -823,6 +850,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Include hidden framing instances",
     )
+    p_c_open.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia, NZ, EU)",
+    )
     p_c_open.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_c_mem = chk_sub.add_parser(
@@ -847,6 +879,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Include hidden framing instances",
     )
+    p_c_mem.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia, NZ, EU)",
+    )
     p_c_mem.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_c_conc = chk_sub.add_parser(
@@ -869,8 +906,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_c_conc.add_argument(
         "--slab-code",
         choices=["irc", "cmhc"],
-        default="irc",
-        help="Prescriptive slab/footing depth code: irc (default) or cmhc",
+        default=None,
+        help="Prescriptive slab/footing depth code: irc or cmhc (auto-chosen from --location when omitted)",
     )
     p_c_conc.add_argument(
         "--tolerance-mm",
@@ -883,6 +920,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Include hidden instances",
+    )
+    p_c_conc.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia, NZ, EU)",
     )
     p_c_conc.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -919,6 +961,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Include hidden instances",
+    )
+    p_c_mas.add_argument(
+        "--location",
+        default=None,
+        help="Optional project location (e.g. US, Canada, UK, Australia, NZ, EU)",
     )
     p_c_mas.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -1719,19 +1766,52 @@ def cmd_check(args):
         check_rules_list,
         check_stud_spacing,
     )
+    from su_mcp_bridge.core.jurisdictions import standards_lookup
 
     subcmd = getattr(args, "check_command", None)
     if not subcmd:
         print(
-            "Usage: saie check <rules|stud-spacing|opening-clearances|framing-members|concrete|masonry> ...",
+            "Usage: saie check <standards|rules|stud-spacing|opening-clearances|framing-members|concrete|masonry> ...",
             file=sys.stderr,
         )
         sys.exit(1)
 
     as_json = bool(getattr(args, "json", False))
 
+    if subcmd == "standards":
+        result = standards_lookup(location=args.location or None, system=args.system)
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        if not result.get("matched"):
+            print(result.get("message", "No project location specified."))
+            print(f"Note: {result.get('local_amendments_warning', '')}")
+            return
+        label = (
+            f"{result['subdivision']}, {result['country']}"
+            if result.get("subdivision")
+            else result["country"]
+        )
+        code_info = result["building_code_in_force"]
+        print(f"Jurisdiction: {result['jurisdiction_code']} ({label})")
+        print(f"Building Code: {code_info['name']} — {code_info['edition']}")
+        print(
+            f"  Free to read: {'yes' if code_info['free_to_read'] else 'no'}  ({code_info['url']})"
+        )
+        for sys_name, groups in result["standards"].items():
+            print(f"  [{sys_name.upper()}]")
+            for tier in ("residential", "structural"):
+                for std in groups.get(tier, []):
+                    access = "free" if std["free_to_read"] else "paid"
+                    print(f"    - ({tier}, {access}) {std['standard']} [{std['edition']}]")
+        print(f"SAIE bundled rules: {result['saie_bundled_rule_count']}")
+        print(f"Warning: {result['local_amendments_warning']}")
+        return
+
     if subcmd == "rules":
-        result = check_rules_list(system=args.system, category=args.category)
+        result = check_rules_list(
+            system=args.system, category=args.category, location=args.location
+        )
         _emit_file_result(result, as_json)
         if as_json:
             return
@@ -1739,9 +1819,12 @@ def cmd_check(args):
             f"Rules: {result['returned']}/{result['total_rules']} "
             f"(tables={', '.join(result['tables_loaded'])})"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         for r in result["rules"]:
+            jur = ",".join(r.get("jurisdiction", []))
             print(
-                f"  - [{r['rule_id']}] ({r['system']}/{r['category']}) "
+                f"  - [{r['rule_id']}] ({r['system']}/{r['category']}, {jur}) "
                 f"{r['parameter']} {r['comparison']} {r['value']} {r['unit']} "
                 f"— {r['edition']}, {r['section']}"
             )
@@ -1755,6 +1838,7 @@ def cmd_check(args):
             wall_axis=args.wall_axis,
             tolerance_mm=args.tolerance_mm,
             include_hidden=args.include_hidden,
+            location=args.location,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1767,6 +1851,8 @@ def cmd_check(args):
             f"(max={ss['max_mm']} mm, limit={ss['limit_mm']} mm), "
             f"{result['warnings_count']} warning(s)"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         for w in result["warnings"]:
             print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
         return
@@ -1789,6 +1875,7 @@ def cmd_check(args):
             openings=openings_data,
             tolerance_mm=args.tolerance_mm,
             include_hidden=args.include_hidden,
+            location=args.location,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1798,6 +1885,8 @@ def cmd_check(args):
             f"{result['openings_checked']} opening(s) checked, "
             f"{result['warnings_count']} warning(s)"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         for w in result["warnings"]:
             print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
         return
@@ -1808,6 +1897,7 @@ def cmd_check(args):
             system=args.system,
             tolerance_mm=args.tolerance_mm,
             include_hidden=args.include_hidden,
+            location=args.location,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1817,6 +1907,8 @@ def cmd_check(args):
             f"{result['members_checked']} member(s) checked, "
             f"{result['warnings_count']} warning(s)"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         if result.get("mirrored_instances"):
             print(f"  Mirrored instances (det < 0): {', '.join(result['mirrored_instances'])}")
         for w in result["warnings"]:
@@ -1831,6 +1923,7 @@ def cmd_check(args):
             slab_code=args.slab_code,
             tolerance_mm=args.tolerance_mm,
             include_hidden=args.include_hidden,
+            location=args.location,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1842,6 +1935,8 @@ def cmd_check(args):
             f"{c['concrete_walls']} wall(s), {c['rebar_elements']} rebar element(s), "
             f"{result['warnings_count']} warning(s)"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         for w in result["warnings"]:
             print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
         return
@@ -1853,6 +1948,7 @@ def cmd_check(args):
             cavity=args.cavity,
             tolerance_mm=args.tolerance_mm,
             include_hidden=args.include_hidden,
+            location=args.location,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1864,6 +1960,8 @@ def cmd_check(args):
             f"{c['lintels']} lintel(s), {c['bond_beams']} bond beam(s), "
             f"{result['warnings_count']} warning(s)"
         )
+        if result.get("location_notice"):
+            print(f"Notice: {result['location_notice']}")
         for w in result["warnings"]:
             print(f"  WARNING [{w['rule_id']}]: {w['message']} ({w['edition']}, {w['section']})")
         return

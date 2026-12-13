@@ -7,6 +7,9 @@
       "rule_id": "CONC-SLAB-THICKNESS-MIN-IRC",
       "system": "concrete_slab",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "slab_on_ground_thickness_min_mm",
       "description": "Minimum thickness for residential concrete slab-on-ground floors (3-1/2 in = 89 mm).",
@@ -14,7 +17,10 @@
       "value": 89.0,
       "unit": "mm",
       "imperial_equivalent": "3-1/2 in",
-      "standard_modules_mm": [89.0, 102.0],
+      "standard_modules_mm": [
+        89.0,
+        102.0
+      ],
       "condition": "Residential concrete slab-on-ground floors on non-expansive soils (expansive soils require engineered design per R403.1.8).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -25,6 +31,9 @@
       "rule_id": "CONC-SLAB-THICKNESS-MIN-CMHC",
       "system": "concrete_slab",
       "material_system": "concrete",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "size",
       "parameter": "basement_slab_thickness_min_mm",
       "description": "Minimum thickness for unreinforced residential concrete basement floor slabs (75 mm = 3 in) placed over granular fill and dampproofing.",
@@ -32,7 +41,10 @@
       "value": 75.0,
       "unit": "mm",
       "imperial_equivalent": "3 in",
-      "standard_modules_mm": [75.0, 100.0],
+      "standard_modules_mm": [
+        75.0,
+        100.0
+      ],
       "condition": "Unreinforced residential basement floor slabs over crushed stone/granular base and polyethylene barrier.",
       "source": "CMHC — Canadian Wood-Frame House Construction",
       "edition": "2014 Revised Edition (Metric)",
@@ -43,6 +55,9 @@
       "rule_id": "CONC-SLAB-THICKNESS-TYP-HUD",
       "system": "concrete_slab",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "slab_on_grade_nominal_thickness_mm",
       "description": "Typical nominal residential concrete slab-on-grade floor thickness (4 in = 102 mm) under standard residential loading.",
@@ -50,7 +65,9 @@
       "value": 102.0,
       "unit": "mm",
       "imperial_equivalent": "4 in",
-      "standard_modules_mm": [102.0],
+      "standard_modules_mm": [
+        102.0
+      ],
       "condition": "Orientation reference for standard residential slabs-on-grade; thickened sections required under interior bearing walls or columns.",
       "source": "HUD — Residential Structural Design Guide: A State-of-the-Art Review and Application of Engineering Information for Light-Frame Homes, Apartments, and Townhouses",
       "edition": "2017 Edition (Second Edition)",
@@ -61,6 +78,9 @@
       "rule_id": "CONC-SLAB-CONTROL-JOINT-MAX",
       "system": "concrete_slab",
       "material_system": "concrete",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "spacing",
       "parameter": "slab_control_joint_spacing_max_mm",
       "description": "Maximum typical control joint spacing in residential concrete basement floor slabs (6000 mm / ~20 ft) to manage shrinkage cracking.",
@@ -79,6 +99,9 @@
       "rule_id": "CONC-FOOTING-WIDTH-MIN",
       "system": "concrete_footing",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "footing_width_min_mm",
       "description": "Minimum width for prescriptive residential concrete continuous footings (12 in = 305 mm).",
@@ -86,7 +109,12 @@
       "value": 305.0,
       "unit": "mm",
       "imperial_equivalent": "12 in",
-      "standard_modules_mm": [305.0, 406.0, 457.0, 610.0],
+      "standard_modules_mm": [
+        305.0,
+        406.0,
+        457.0,
+        610.0
+      ],
       "condition": "Prescriptive residential footings on undisturbed natural soil or engineered fill; wider footings required for heavier loads or lower soil bearing capacity per Table R403.1(1).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -97,6 +125,9 @@
       "rule_id": "CONC-FOOTING-DEPTH-MIN",
       "system": "concrete_footing",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "footing_thickness_min_mm",
       "description": "Minimum thickness (depth) for prescriptive residential concrete footings (6 in = 152 mm).",
@@ -104,7 +135,12 @@
       "value": 152.0,
       "unit": "mm",
       "imperial_equivalent": "6 in",
-      "standard_modules_mm": [152.0, 203.0, 254.0, 305.0],
+      "standard_modules_mm": [
+        152.0,
+        203.0,
+        254.0,
+        305.0
+      ],
       "condition": "Prescriptive residential concrete footings; thickness must also be at least equal to the footing projection beyond the supported wall.",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -115,6 +151,9 @@
       "rule_id": "CONC-FOOTING-PROJECTION-MIN",
       "system": "concrete_footing",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "footing_projection_min_mm",
       "description": "Minimum horizontal footing projection beyond each face of the supported foundation wall (2 in = 51 mm; must not exceed footing thickness).",
@@ -133,6 +172,9 @@
       "rule_id": "CONC-FOOTING-DEPTH-MIN-CMHC",
       "system": "concrete_footing",
       "material_system": "concrete",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "size",
       "parameter": "strip_footing_thickness_min_mm",
       "description": "Minimum thickness for unreinforced concrete strip and column footings (100 mm = 4 in; never less than footing projection).",
@@ -140,7 +182,11 @@
       "value": 100.0,
       "unit": "mm",
       "imperial_equivalent": "4 in",
-      "standard_modules_mm": [100.0, 150.0, 200.0],
+      "standard_modules_mm": [
+        100.0,
+        150.0,
+        200.0
+      ],
       "condition": "Unreinforced residential strip and column footings on undisturbed soil.",
       "source": "CMHC — Canadian Wood-Frame House Construction",
       "edition": "2014 Revised Edition (Metric)",
@@ -151,6 +197,9 @@
       "rule_id": "CONC-FOUND-WALL-THICKNESS-REINF-MIN",
       "system": "concrete_wall",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "reinforced_foundation_wall_thickness_min_mm",
       "description": "Minimum nominal thickness for prescriptive reinforced flat concrete foundation walls (6 in = 152 mm).",
@@ -158,7 +207,11 @@
       "value": 152.0,
       "unit": "mm",
       "imperial_equivalent": "6 in",
-      "standard_modules_mm": [152.0, 203.0, 254.0],
+      "standard_modules_mm": [
+        152.0,
+        203.0,
+        254.0
+      ],
       "condition": "Reinforced concrete foundation walls laterally supported at top and bottom with reinforcement per Table R404.1.2(2) (or low plain stem walls per R404.1.4.2).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -169,6 +222,9 @@
       "rule_id": "CONC-FOUND-WALL-THICKNESS-PLAIN-MIN",
       "system": "concrete_wall",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "size",
       "parameter": "plain_foundation_wall_thickness_min_mm",
       "description": "Minimum nominal thickness for standard plain (unreinforced) concrete foundation walls (7.5 in = 191 mm; 8 in / 203 mm common).",
@@ -176,7 +232,11 @@
       "value": 191.0,
       "unit": "mm",
       "imperial_equivalent": "7-1/2 in",
-      "standard_modules_mm": [191.0, 203.0, 254.0],
+      "standard_modules_mm": [
+        191.0,
+        203.0,
+        254.0
+      ],
       "condition": "Plain concrete foundation walls up to 8 ft height with up to 4 ft unbalanced backfill (6-in exception applies only to lower walls per R404.1.4.2).",
       "source": "ICC — 2021 International Residential Code (IRC) (free read-only digital code)",
       "edition": "2021 Edition (IRC 2021)",
@@ -187,6 +247,9 @@
       "rule_id": "CONC-COVER-EARTH-CAST-MIN",
       "system": "concrete_rebar",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "clearance",
       "parameter": "rebar_cover_cast_against_earth_min_mm",
       "description": "Minimum concrete cover to steel reinforcement in concrete cast directly against earth (3 in = 75 mm).",
@@ -205,6 +268,9 @@
       "rule_id": "CONC-COVER-EXPOSED-LARGE-MIN",
       "system": "concrete_rebar",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "clearance",
       "parameter": "rebar_cover_formed_exposed_large_min_mm",
       "description": "Minimum concrete cover for No. 6 bars and larger in concrete cast in removable forms and exposed to earth or weather (2 in = 50 mm).",
@@ -223,6 +289,9 @@
       "rule_id": "CONC-COVER-EXPOSED-SMALL-MIN",
       "system": "concrete_rebar",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "clearance",
       "parameter": "rebar_cover_formed_exposed_small_min_mm",
       "description": "Minimum concrete cover for No. 5 bars and smaller in concrete cast in removable forms and exposed to earth or weather (1-1/2 in = 38 mm).",
@@ -241,6 +310,9 @@
       "rule_id": "CONC-COVER-INTERIOR-MIN",
       "system": "concrete_rebar",
       "material_system": "concrete",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "clearance",
       "parameter": "rebar_cover_interior_min_mm",
       "description": "Minimum concrete cover for reinforcement in formed concrete not exposed to earth or weather, or in stay-in-place forms (3/4 in = 19 mm).",

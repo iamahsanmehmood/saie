@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Jurisdiction Building Codes & Standards Lookup (`standards_lookup`, `rules/jurisdictions.json`) & Location-Aware `check_*` Tools
+- **New `rules/jurisdictions.json` lookup table & `core/jurisdictions.py` module (bundled into wheel under `_bundled_rules/`)**:
+  - Covers the **USA** (`US`, `US-CA`, `US-FL`, `US-NY`, `US-TX`), **Canada** (`CA`, `CA-ON`, `CA-BC`, `CA-QC`, `CA-AB`), **Australia** (`AU`, `AU-NSW`, `AU-QLD`, `AU-VIC`, `AU-WA`), **New Zealand** (`NZ`), the **United Kingdom** (`UK`, `UK-ENG`, `UK-WLS`, `UK-SCT`, `UK-NIR`), and the **European Union** (`EU` Eurocodes framework + `EU-DE`, `EU-FR`, `EU-IE`).
+  - Lists the governing model building code in force, residential and structural standards called up for **LGS**, **timber**, **concrete**, and **masonry**, whether each standard is free to read, official links, and explicit warnings that local adoption, code editions, and municipal/state/provincial amendments vary and must be confirmed with the Authority Having Jurisdiction (AHJ).
+- **New offline MCP tool `standards_lookup(location, system="all")` (bringing server total to 91 tools / 21 offline tools) and CLI subcommand `saie check standards [location] [--system ...]`**:
+  - Never guesses when `location` is omitted or unlisted; returns `status: "location_required"` or `"not_found"` with supported jurisdictions and AHJ confirmation guidance.
+- **Added `jurisdiction` field to all 53 rows across all 5 `rules/*.json` tables and `--location` / `location` support to every `check_*` tool**:
+  - When `location` is supplied, checks filter rule rows strictly to that jurisdiction (e.g., `US` uses 609.6 mm HUD timber spacing / 89 mm IRC slab; `Canada` uses 600 mm CMHC timber spacing / 75 mm CMHC slab; `UK` uses Approved Document A 90 mm cavity leaf / 50 mm cavity / 100–150 mm lintel bearing) and never silently substitute foreign codes when no local free-to-read rule row is bundled.
+  - When `location` is omitted, every check explicitly sets `location_specified: false` with a `location_notice` instead of guessing, and tags every warning with its rule's `jurisdiction`.
+- **Tests & skills**: Added `tests/unit/test_jurisdictions.py` covering all 6 regions, state/province variations, free-to-read flags, no-location refusal, location-filtered checks, MCP stdio, and CLI execution; updated `skills/construction-systems/SKILL.md` and `reference-assemblies-and-rules.md`.
+
 ### Added — Concrete & Masonry Construction Systems, Free-to-Read Rule Tables & Offline Checks
 - **Expanded `construction-systems` skill (`skills/construction-systems/SKILL.md` + `reference-assemblies-and-rules.md`)**:
   - Added full assembly explanations, reinforcement and joint vocabulary, damp-proofing/DPM/DPC terminology, drawing conventions (hatching, dashed footings, callouts), and SketchUp modelling conventions for cast-in-place slabs and footings, suspended slabs, cast/ICF walls, precast and tilt-up panels, single-wythe CMU/brick masonry, cavity walls, lintels, and bond beams.
