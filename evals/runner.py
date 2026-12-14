@@ -21,6 +21,8 @@ from typing import Any
 
 EVALS_DIR = pathlib.Path(__file__).resolve().parent
 AVAILABLE_BRIEFS: tuple[str, ...] = ("lgs_wall_panel", "single_room_house")
+INTAKE_BRIEFS: tuple[str, ...] = ("intake_extension_gaps", "intake_workshop_skp")
+ALL_BRIEFS: tuple[str, ...] = AVAILABLE_BRIEFS + INTAKE_BRIEFS
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,18 +135,29 @@ def _format_human(report: EvalReport) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run SAIE offline brief evaluations against a .skp file."
+        description="Run SAIE offline brief evaluations against a .skp model or intake first reply."
     )
-    parser.add_argument("brief", choices=AVAILABLE_BRIEFS, help="Brief name to evaluate")
+    parser.add_argument("brief", choices=ALL_BRIEFS, help="Brief name to evaluate")
     parser.add_argument(
-        "skp_path",
+        "target_path",
         nargs="?",
-        help="Path to candidate .skp file (omit when using --build-reference)",
+        help="Path to candidate .skp file (model briefs) or candidate reply .md/.txt (intake briefs)",
     )
     parser.add_argument(
         "--build-reference",
         metavar="OUT_SKP",
-        help="Build the brief's reference_plan.json to OUT_SKP via file_build, then grade it",
+        help="Model briefs: build reference_plan.json to OUT_SKP via file_build, then grade it",
+    )
+    parser.add_argument(
+        "--reference-reply",
+        action="store_true",
+        default=False,
+        help="Intake briefs: grade the brief's reference_first_reply.md offline",
+    )
+    parser.add_argument(
+        "--tool-calls",
+        default="",
+        help="Intake briefs: optional comma-separated list of MCP tool names invoked before the reply",
     )
     parser.add_argument(
         "--overwrite",
@@ -155,7 +168,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
     args = parser.parse_args(argv)
 
-    target_skp: str | None = args.skp_path
+    if args.brief in INTAKE_BRIEFS:
+        from evals.intake_checks import get_reference_first_reply_path, run_intake_eval
+
+        reply_path: str | pathlib.Path | None = (
+            get_reference_first_reply_path(args.brief) if args.reference_reply else args.target_path
+        )
+        if not reply_path:
+            parser.error("Provide path to candidate reply file or pass --reference-reply")
+        called = [t.strip() for t in args.tool_calls.split(",") if t.strip()]
+        report = run_intake_eval(args.brief, reply_path, tool_calls=called or None)
+        if args.json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(_format_human(report))
+        return 0 if report.passed else 1
+
+    target_skp: str | None = args.target_path
     if args.build_reference:
         build_res = build_reference_skp(args.brief, args.build_reference, overwrite=args.overwrite)
         if "error" in build_res:

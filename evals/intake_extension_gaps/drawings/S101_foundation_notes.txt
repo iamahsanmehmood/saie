@@ -1,0 +1,18 @@
+====================================================================
+SHEET S101 — PRELIMINARY FOUNDATION & SLAB NOTES
+Project: Single-Storey Rear Extension          Scale: NTS (Not To Scale)
+Units: Millimeters (mm)                        Revision: Preliminary
+Location: [NOT STATED ON TITLE BLOCK]
+====================================================================
+
+PRELIMINARY STRUCTURAL NOTES:
+1. Floor slab: Cast-in-place concrete slab-on-grade, thickness = 100 mm over DPM and
+   150 mm compacted granular sub-base. Control joints to be confirmed.
+2. Perimeter footings: Continuous concrete strip footings around East, South, and West
+   extension walls. Footing width and depth to suit local soil & frost depth (dimensions
+   NOT YET SHOWN).
+3. Roof structure: Timber rafters or prefabricated trusses TBC.
+4. Wall framing: Timber or cold-formed steel (LGS) studs TBC — member sizes and spacing
+   not yet scheduled.
+5. Check all elements against applicable local residential building code.
+====================================================================

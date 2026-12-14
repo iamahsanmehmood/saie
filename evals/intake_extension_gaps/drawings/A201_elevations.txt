@@ -1,0 +1,23 @@
+====================================================================
+SHEET A201 — EXTERIOR ELEVATIONS (SOUTH & EAST)
+Project: Single-Storey Rear Extension          Scale: 1:100 @ A3
+Units: Millimeters (mm)                        Revision: Rev A
+Location: [NOT STATED ON TITLE BLOCK]
+====================================================================
+
+SOUTH ELEVATION (REAR GARDEN FACE):
+- Overall exterior width shown across south wall: 5800 mm  [NOTE: differs from A101]
+- Finished floor level (FFL):                     +0.000 m (datum)
+- Eaves / fascia underside height above FFL:      2550 mm
+- Ridge height above FFL:                         [NOT DIMENSIONED]
+- Roof form:                                      Symmetrical gable roof, pitch = [NOT STATED]
+- Eave overhang:                                  400 mm (typ.)
+- Patio door D1 shown on South elevation:         2100 mm wide x 2100 mm high [NOTE: width differs from A101]
+
+EAST ELEVATION:
+- Extension projection:                           3600 mm
+- Window W1:                                      1200 mm wide x 1200 mm high, head = 2100 mm AFFL, sill = 900 mm AFFL
+
+WEST ELEVATION:
+- [NOT INCLUDED IN DRAWING PACKAGE — W2 height and sill not shown]
+====================================================================

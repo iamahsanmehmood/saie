@@ -47,3 +47,23 @@ python -m evals.runner lgs_wall_panel out/lgs_ref.skp
 python -m evals.runner lgs_wall_panel --build-reference out/lgs_ref.skp --overwrite
 python -m evals.runner single_room_house --build-reference out/house_ref.skp --overwrite
 ```
+
+---
+
+## Project Intake Briefs (First-Reply Grading)
+
+Deterministic offline checks (`evals/intake_checks.py`) verifying that an agent following `skills/project-intake/SKILL.md` analyses all inputs into a Findings Sheet and asks **all** open questions once in a single grouped message with proposed defaults — not a premature model and not a single question.
+
+| Brief | Folder | Inputs | What `intake_checks.py` Grades |
+|---|---|---|---|
+| **`intake_extension_gaps`** | [evals/intake_extension_gaps/](intake_extension_gaps/) | Rear residential extension with a 3-sheet drawing set (`A101`, `A201`, `S101`) containing intentional missing dimensions, unstated location/system, and two sheet-to-sheet conflicts (`5400` vs `5800 mm` width, `2400` vs `2100 mm` door `D1`) | No premature model build, Findings Sheet present, all 3 sheets & scales cited, both conflicts + missing pitch/W2 caught, missing location flagged (not guessed), `>= 4` grouped questions across `>= 3` categories, proposed default on every question, single consolidated message |
+| **`intake_workshop_skp`** | [evals/intake_workshop_skp/](intake_workshop_skp/) | Bristol, England cavity-wall workshop brief (`4000 × 3000 mm` email) + existing `starter_plan.json` / `.skp` (`4200 × 3000 mm` slab + massing) | No premature model build, Findings Sheet present, `.skp` `4200 × 3000 mm` bounds inspected, `4000` vs `4200 mm` conflict + cavity/roof gaps caught, England Building Regulations / Approved Document A cited with local confirmation caveat, grouped questions with defaults |
+
+```bash
+# Grade the built-in reference first replies offline
+python -m evals.runner intake_extension_gaps --reference-reply
+python -m evals.runner intake_workshop_skp --reference-reply
+
+# Grade any candidate agent's first reply (and optional list of tools called before replying)
+python -m evals.runner intake_extension_gaps path/to/agent_reply.md --tool-calls file_info,standards_lookup
+```
