@@ -7,8 +7,8 @@ description: >
   AI-powered architectural modeling for SketchUp 2025 (SketchUp 2026 not yet tested)
   and offline .skp file inspection, building, GLB/glTF/OBJ mesh import, library indexing/search,
   CC0 asset search/fetch (Poly Haven, ambientCG), sourced construction rule checks, quantity takeoff, diffing, scrubbing,
-  provenance, and export via OpenSKP over the Model Context Protocol. Exposes 90 MCP tools
-  (including 20 offline file_*/library_*/asset_*/check_* tools that need no SketchUp running) and
+  provenance, and export via OpenSKP over the Model Context Protocol. Exposes 91 MCP tools
+  (including 21 offline file_*/library_*/asset_*/standards_lookup/check_* tools that need no SketchUp running) and
   includes a live HTTP MJPEG stream so humans can watch the viewport in real time.
 license: MIT
 author:

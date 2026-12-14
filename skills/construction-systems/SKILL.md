@@ -168,15 +168,22 @@ Two parallel masonry **leaves (wythes)** separated by a continuous air/insulatio
 
 ---
 
-## 8. Auditing `.skp` Models with SAIE's Sourced `check_*` Tools
+## 8. Jurisdictions, `standards_lookup`, and Location-Aware `check_*` Tools
 
-SAIE ships machine-readable sourced rule tables in `rules/` (`lgs_framing.json`, `timber_framing.json`, `openings_and_clearances.json`, `concrete.json`, `masonry.json`) and **six offline, check-only** tools (no SketchUp needed; never modifies or generates geometry):
+Building codes and referenced structural standards depend on **where** the project is built. SAIE ships:
 
-1. **`check_rules_list(system="all", category="all")`** — Inspect the sourced rule rows, limits, conditions, editions, and sections across all five tables.
-2. **`check_stud_spacing(path, system="lgs_wall", max_spacing_mm=None, wall_axis="auto", tolerance_mm=15.0)`** — Checks wall stud center-to-center spacing per wall run (skipping built-up pairs and header-bridged opening bays) and LGS prescriptive wall height.
-3. **`check_opening_clearances(path, system="lgs_wall", openings=None, tolerance_mm=1.0)`** — Checks rough opening clear apertures, header presence, flanking king studs, and header end bearing.
-4. **`check_framing_members(path, system="lgs_wall", tolerance_mm=1.0)`** — Checks stud minimum cross-section dimensions, floor joist / roof rafter spacing limits, and mirrored instances (`det < 0`).
-5. **`check_concrete_elements(path, exposure="formed_exposed_small", wall_type="reinforced", slab_code="irc", tolerance_mm=1.0)`** — Checks modelled concrete slabs (minimum thickness), footings (minimum width and depth), concrete foundation walls (minimum thickness), and reinforcement clear cover **only when rebar solids are modelled inside concrete pours**.
-6. **`check_masonry_elements(path, wall_type="bearing_hollow", cavity=False, tolerance_mm=1.0)`** — Checks modelled masonry wall thickness (or individual cavity leaves and clear cavity width when cavity walls are modelled), height-to-thickness (`h/t`) slenderness ratio, and masonry lintel end bearing when lintels and jambs are modelled.
+- **`rules/jurisdictions.json`** + **`standards_lookup(location, system="all")`** — offline lookup of the building code in force and the residential & structural standards called up for **LGS**, **timber**, **concrete**, and **masonry** across the **USA** (plus CA, FL, NY, TX), **Canada** (plus ON, BC, QC, AB), **Australia** (plus NSW, QLD, VIC, WA), **New Zealand**, the **UK** (England, Wales, Scotland, Northern Ireland), and the **EU** (Eurocodes framework plus Germany, France, Ireland). Reports whether each standard is free to read, links to the official source, and warns that local adoption, code editions, and municipal/state amendments vary and must be confirmed with the Authority Having Jurisdiction (AHJ).
+- **Five machine-readable rule tables** in `rules/` (`lgs_framing.json`, `timber_framing.json`, `openings_and_clearances.json`, `concrete.json`, `masonry.json`), where **every row carries a `jurisdiction` array** (e.g. `["US"]`, `["US", "CA"]`, `["CA"]`, `["UK", "UK-ENG", "UK-WLS"]`, `["AU"]`).
+- **Seven offline, check-only tools** (no SketchUp needed; never modifies or generates geometry):
 
-Every finding is returned as an advisory **`warning`** citing `rule_id`, `source`, `edition`, `section`, measured value, limit, and offending instance `path`. Never present a passing check as structural engineering sign-off.
+1. **`standards_lookup(location=None, system="all")`** — Look up the governing building code, residential & structural standards, free-to-read access, links, and matching SAIE rule IDs for the project's country/state/province. If `location` is omitted, refuses to guess and asks for a location.
+2. **`check_rules_list(system="all", category="all", location=None)`** — Inspect the sourced rule rows, limits, jurisdictions, conditions, editions, and sections across all five tables.
+3. **`check_stud_spacing(path, system="lgs_wall", max_spacing_mm=None, wall_axis="auto", tolerance_mm=15.0, location=None)`** — Checks wall stud center-to-center spacing per wall run (skipping built-up pairs and header-bridged opening bays) and LGS prescriptive wall height.
+4. **`check_opening_clearances(path, system="lgs_wall", openings=None, tolerance_mm=1.0, location=None)`** — Checks rough opening clear apertures, header presence, flanking king studs, and header end bearing.
+5. **`check_framing_members(path, system="lgs_wall", tolerance_mm=1.0, location=None)`** — Checks stud minimum cross-section dimensions, floor joist / roof rafter spacing limits, and mirrored instances (`det < 0`).
+6. **`check_concrete_elements(path, exposure="formed_exposed_small", wall_type="reinforced", slab_code=None, tolerance_mm=1.0, location=None)`** — Checks modelled concrete slabs (minimum thickness), footings (minimum width and depth), concrete foundation walls (minimum thickness), and reinforcement clear cover **only when rebar solids are modelled inside concrete pours**.
+7. **`check_masonry_elements(path, wall_type="bearing_hollow", cavity=False, tolerance_mm=1.0, location=None)`** — Checks modelled masonry wall thickness (or individual cavity leaves and clear cavity width when cavity walls are modelled), height-to-thickness (`h/t`) slenderness ratio, and masonry lintel end bearing when lintels and jambs are modelled.
+
+**No-guessing rule for locations:** Always pass `location` when you know the project country/state/province. When `location` is supplied, `check_*` tools run only rule rows matching that jurisdiction (and explicitly report when SAIE bundles no free-to-read rows for that location rather than substituting another country's code). When `location` is omitted, every tool explicitly sets `location_specified: false` with a `location_notice` instead of guessing, and tags every warning with its rule's `jurisdiction`.
+
+Every finding is returned as an advisory **`warning`** citing `rule_id`, `jurisdiction`, `source`, `edition`, `section`, measured value, limit, and offending instance `path`. Never present a passing check as structural engineering sign-off.

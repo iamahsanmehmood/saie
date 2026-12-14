@@ -1,0 +1,1130 @@
+{
+  "table_id": "jurisdictions",
+  "title": "Building Codes and Structural Standards by Jurisdiction",
+  "scope": "Reference lookup of model building codes and residential/structural standards for LGS, timber, concrete, and masonry across the USA, Canada, Australia, New Zealand, the UK, and the EU (Eurocodes). Lookup and vocabulary only; local adoption, code cycle, and amendments vary by authority having jurisdiction (AHJ) and must always be confirmed by the user or engineer of record.",
+  "local_amendments_notice": "Local adoption, code edition, state/provincial/municipal amendments, climatic/seismic/wind maps, and National Annexes vary significantly by authority having jurisdiction (AHJ). Always confirm the exact governing edition and local amendments with the local building department or structural engineer of record before relying on any standard.",
+  "jurisdictions": [
+    {
+      "code": "US",
+      "country": "United States",
+      "country_code": "US",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["us", "usa", "u.s.", "u.s.a.", "united states", "united states of america", "america"],
+      "rule_table_jurisdictions": ["US"],
+      "building_code_in_force": {
+        "name": "ICC International Residential Code (IRC) & International Building Code (IBC)",
+        "edition": "2024 model editions (2021 / 2024 widely adopted; exact edition in force varies by state and municipality)",
+        "free_to_read": true,
+        "access_note": "Free read-only digital viewing on ICC Digital Codes (downloads/PDFs paid)",
+        "url": "https://codes.iccsafe.org/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "The United States has no single federal building code; adoption of the IRC/IBC edition and state or municipal amendments (wind, seismic, energy, wildfire) vary by state, county, and city. Confirm the adopted code edition and local amendments with the Authority Having Jurisdiction (AHJ).",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
+              "edition": "2019 Edition (AISI S230-19; referenced by IRC)",
+              "scope": "Prescriptive cold-formed steel framing for one- and two-family dwellings within applicability limits.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from AISI / BuildUsingSteel",
+              "url": "https://www.buildusingsteel.org/standards"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AISI S100 — North American Specification for the Design of Cold-Formed Steel Structural Members",
+              "edition": "2016 (Reaffirmed 2020) / 2024",
+              "scope": "Engineered cold-formed steel structural member design.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from AISI / BuildUsingSteel",
+              "url": "https://www.buildusingsteel.org/standards"
+            },
+            {
+              "standard": "AISI S240 — North American Standard for Cold-Formed Steel Structural Framing",
+              "edition": "2020 Edition (AISI S240-20)",
+              "scope": "General provisions for structural cold-formed steel framing, walls, floors, and trusses.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from AISI / BuildUsingSteel",
+              "url": "https://www.buildusingsteel.org/standards"
+            },
+            {
+              "standard": "AISI S400 — North American Standard for Seismic Design of Cold-Formed Steel Structural Systems",
+              "edition": "2020 Edition (AISI S400-20)",
+              "scope": "Seismic lateral force-resisting systems in cold-formed steel.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from AISI / BuildUsingSteel",
+              "url": "https://www.buildusingsteel.org/standards"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "ICC International Residential Code (IRC) Chapters 5, 6, and 8",
+              "edition": "2021 / 2024",
+              "scope": "Prescriptive conventional light-frame wood floor, wall, and roof construction.",
+              "free_to_read": true,
+              "access_note": "Free read-only digital viewing on ICC Digital Codes",
+              "url": "https://codes.iccsafe.org/content/IRC2021P2"
+            },
+            {
+              "standard": "AWC WFCM — Wood Frame Construction Manual for One- and Two-Family Dwellings",
+              "edition": "2018 / 2024",
+              "scope": "Engineered and prescriptive provisions for wood-frame residential structures under wind, snow, and seismic loads.",
+              "free_to_read": true,
+              "access_note": "Free read-only digital view on AWC website (PDF/print paid)",
+              "url": "https://awc.org/codes-standards/publications/"
+            },
+            {
+              "standard": "HUD Residential Structural Design Guide (2nd Edition)",
+              "edition": "2017 Edition",
+              "scope": "Public engineering guide for residential light-frame wood construction.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from HUD User",
+              "url": "https://www.huduser.gov/portal/publications/Residential-Structural-Design-Guide.html"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AWC NDS — National Design Specification for Wood Construction",
+              "edition": "2018 / 2024",
+              "scope": "Engineered structural wood design (sawn lumber, glulam, I-joists, SCL, connections).",
+              "free_to_read": true,
+              "access_note": "Free read-only digital view on AWC website (PDF/print paid)",
+              "url": "https://awc.org/codes-standards/publications/"
+            },
+            {
+              "standard": "AWC SDPWS — Special Design Provisions for Wind and Seismic",
+              "edition": "2021",
+              "scope": "Lateral shear walls and diaphragms in wood-frame structures.",
+              "free_to_read": true,
+              "access_note": "Free read-only digital view on AWC website (PDF/print paid)",
+              "url": "https://awc.org/codes-standards/publications/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "ICC International Residential Code (IRC) Chapters 4 and 5",
+              "edition": "2021 / 2024",
+              "scope": "Prescriptive residential concrete footings, foundation walls, rebar cover, and slabs-on-ground.",
+              "free_to_read": true,
+              "access_note": "Free read-only digital viewing on ICC Digital Codes",
+              "url": "https://codes.iccsafe.org/content/IRC2021P2"
+            },
+            {
+              "standard": "ACI 332 — Residential Code Requirements for Structural Concrete",
+              "edition": "2020 (ACI 332-20)",
+              "scope": "Cast-in-place residential concrete footings, foundation walls, and slabs.",
+              "free_to_read": false,
+              "access_note": "Paid standard from American Concrete Institute (ACI)",
+              "url": "https://www.concrete.org/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "ACI 318 — Building Code Requirements for Structural Concrete",
+              "edition": "2019 (ACI 318-19) / 2025",
+              "scope": "Engineered structural concrete design and detailing.",
+              "free_to_read": false,
+              "access_note": "Paid standard from American Concrete Institute (ACI)",
+              "url": "https://www.concrete.org/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "ICC International Residential Code (IRC) Chapter 4 (R404.1.1) and Section R606",
+              "edition": "2021 / 2024",
+              "scope": "Prescriptive residential concrete masonry (CMU) and brick foundation and exterior walls.",
+              "free_to_read": true,
+              "access_note": "Free read-only digital viewing on ICC Digital Codes",
+              "url": "https://codes.iccsafe.org/content/IRC2021P2"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "TMS 402/602 — Building Code Requirements and Specification for Masonry Structures",
+              "edition": "2016 / 2022",
+              "scope": "Engineered unreinforced, reinforced, and veneer masonry design and construction.",
+              "free_to_read": false,
+              "access_note": "Paid standard from The Masonry Society (TMS)",
+              "url": "https://masonrysociety.org/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "US-CA",
+      "country": "United States",
+      "country_code": "US",
+      "subdivision": "California",
+      "subdivision_code": "CA",
+      "parent_code": "US",
+      "aliases": ["us-ca", "california", "ca, usa", "ca, us", "california, usa", "california, us"],
+      "rule_table_jurisdictions": ["US"],
+      "building_code_in_force": {
+        "name": "California Building Standards Code (Title 24: CBC Part 2 & CRC Part 2.5)",
+        "edition": "2025 Edition (in force since 1 January 2026; supersedes 2022 Title 24; based on 2024 IBC/IRC with extensive state amendments)",
+        "free_to_read": true,
+        "access_note": "Free read-only digital viewing via ICC Digital Codes / California Building Standards Commission",
+        "url": "https://www.dgs.ca.gov/BSC/Codes",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "California adds extensive statewide seismic (SDC D0-E), wildfire (Chapter 7A), and energy (Title 24 Part 6) amendments, and cities/counties (e.g., Los Angeles, San Francisco) adopt further local ordinances. Confirm exact Title 24 edition, intervening supplements, and local amendments with the local building department.",
+      "inherits_systems_from": "US"
+    },
+    {
+      "code": "US-FL",
+      "country": "United States",
+      "country_code": "US",
+      "subdivision": "Florida",
+      "subdivision_code": "FL",
+      "parent_code": "US",
+      "aliases": ["us-fl", "florida", "fl", "fl, usa", "fl, us", "florida, usa"],
+      "rule_table_jurisdictions": ["US"],
+      "building_code_in_force": {
+        "name": "Florida Building Code (FBC — Building & Residential)",
+        "edition": "8th Edition (2023, effective 31 December 2023) currently in force; 9th Edition (2026) takes effect 31 December 2026",
+        "free_to_read": true,
+        "access_note": "Free read-only digital viewing via ICC Digital Codes / Florida Building Commission",
+        "url": "https://www.floridabuilding.org/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Florida enforces strict hurricane wind-load and High-Velocity Hurricane Zone (HVHZ — Miami-Dade and Broward counties) rules that override standard prescriptive IRC limits for framing, masonry tie-beams, and openings. Confirm whether the permit falls under 8th Edition (2023) or 9th Edition (effective 31 December 2026) with the AHJ.",
+      "inherits_systems_from": "US"
+    },
+    {
+      "code": "US-NY",
+      "country": "United States",
+      "country_code": "US",
+      "subdivision": "New York",
+      "subdivision_code": "NY",
+      "parent_code": "US",
+      "aliases": ["us-ny", "new york", "ny", "nyc", "new york state", "new york city"],
+      "rule_table_jurisdictions": ["US"],
+      "building_code_in_force": {
+        "name": "New York State Uniform Fire Prevention and Building Code (and separate NYC Construction Codes inside New York City)",
+        "edition": "2025 Uniform Code (in force statewide since 31 December 2025; supersedes 2020 edition); 2022 NYC Construction Codes inside the 5 boroughs",
+        "free_to_read": true,
+        "access_note": "Free read-only digital viewing via ICC Digital Codes / NYS Department of State",
+        "url": "https://codes.iccsafe.org/codes/new-york",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "New York City enforces its own NYC Building Code separately from the 2025 New York State Uniform Code. Confirm whether the project is under NYC DOB or NY State Uniform Code plus local municipal amendments.",
+      "inherits_systems_from": "US"
+    },
+    {
+      "code": "US-TX",
+      "country": "United States",
+      "country_code": "US",
+      "subdivision": "Texas",
+      "subdivision_code": "TX",
+      "parent_code": "US",
+      "aliases": ["us-tx", "texas", "tx", "tx, usa", "tx, us", "texas, usa"],
+      "rule_table_jurisdictions": ["US"],
+      "building_code_in_force": {
+        "name": "Municipal-adopted ICC IRC & IBC (Texas Local Government Code Ch. 214 baseline, plus coastal TDI windstorm rules)",
+        "edition": "Varies by city (typically 2018, 2021, or 2024 IRC/IBC with municipal amendments)",
+        "free_to_read": true,
+        "access_note": "Free read-only digital viewing via ICC Digital Codes; check city ordinance pages for local amendments",
+        "url": "https://codes.iccsafe.org/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Texas code editions and amendments are adopted city-by-city (e.g., Austin, Houston, Dallas), coastal counties have Texas Department of Insurance (TDI) Windstorm requirements, and unincorporated counties have limited oversight. Confirm exact municipal code and expansive-clay foundation rules with the AHJ.",
+      "inherits_systems_from": "US"
+    },
+    {
+      "code": "CA",
+      "country": "Canada",
+      "country_code": "CA",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["ca", "can", "canada"],
+      "rule_table_jurisdictions": ["CA"],
+      "building_code_in_force": {
+        "name": "National Building Code of Canada (NBC — Part 9 Housing & Small Buildings, Part 4 Structural Design)",
+        "edition": "NBC 2025 is the current national model edition (published by NRC, free online since January 2026); each province/territory adopts it on its own schedule (most provincial codes currently in force are still based on NBC 2020)",
+        "free_to_read": true,
+        "access_note": "Free electronic PDF download via NRC Publications Archive / Codes Canada",
+        "url": "https://nrc.canada.ca/en/certifications-evaluations-standards/codes-canada/codes-canada-publications",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "In Canada, building regulation is provincial/territorial. While NBC 2025 is the current national model code, provinces adopt it on independent dates and publish their own provincial codes or editions (Ontario, BC, Alberta, and Quebec currently enforce NBC 2020-based codes). Confirm the governing provincial code edition and local climatic/seismic data.",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "National Building Code of Canada (NBC) Part 9 & AISI S230 (Prescriptive Method for One- and Two-Family Dwellings)",
+              "edition": "NBC 2025 model (NBC 2020 provincial base) / AISI S230-19",
+              "scope": "Housing and small building cold-formed steel framing provisions and North American prescriptive guide.",
+              "free_to_read": true,
+              "access_note": "NBC free PDF via NRC Canada; AISI S230 free PDF via BuildUsingSteel",
+              "url": "https://www.buildusingsteel.org/standards"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "CSA S136 — North American Specification for the Design of Cold-Formed Steel Structural Members (harmonized with AISI S100)",
+              "edition": "CSA S136-16 (Reaffirmed 2021) / AISI S100",
+              "scope": "Engineered cold-formed steel structural design referenced by NBC Part 4.",
+              "free_to_read": false,
+              "access_note": "CSA S136 is a paid CSA Group standard (harmonized AISI S100 text is free via BuildUsingSteel)",
+              "url": "https://www.csagroup.org/"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "National Building Code of Canada (NBC) Part 9 (Section 9.23 Wood-Frame Construction)",
+              "edition": "NBC 2025 model (NBC 2020 provincial base)",
+              "scope": "Prescriptive wood-frame housing walls, floors, roofs, lintels, and span tables.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from NRC Canada",
+              "url": "https://nrc.canada.ca/en/certifications-evaluations-standards/codes-canada/codes-canada-publications"
+            },
+            {
+              "standard": "CMHC — Canadian Wood-Frame House Construction",
+              "edition": "2014 Revised Edition (Metric)",
+              "scope": "Public plain-language guide to metric wood-frame residential construction aligned with NBC Part 9.",
+              "free_to_read": true,
+              "access_note": "Free PDF from Canada Mortgage and Housing Corporation (CMHC)",
+              "url": "https://www.cmhc-schl.gc.ca/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "CSA O86 — Engineering Design in Wood",
+              "edition": "CSA O86:19 / O86:24",
+              "scope": "Engineered structural wood design referenced by NBC Part 4.",
+              "free_to_read": false,
+              "access_note": "Paid standard from CSA Group",
+              "url": "https://www.csagroup.org/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "National Building Code of Canada (NBC) Part 9 (Sections 9.15 Footings & Foundations, 9.16 Floors-on-Ground)",
+              "edition": "NBC 2025 model (NBC 2020 provincial base)",
+              "scope": "Prescriptive residential concrete footings, foundation walls, and basement slabs.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from NRC Canada",
+              "url": "https://nrc.canada.ca/en/certifications-evaluations-standards/codes-canada/codes-canada-publications"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "CSA A23.3 — Design of Concrete Structures (and CSA A23.1/A23.2 Concrete Materials)",
+              "edition": "CSA A23.3:19 / A23.3:24",
+              "scope": "Engineered structural concrete design referenced by NBC Part 4.",
+              "free_to_read": false,
+              "access_note": "Paid standard from CSA Group",
+              "url": "https://www.csagroup.org/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "National Building Code of Canada (NBC) Part 9 (Section 9.20 Masonry)",
+              "edition": "NBC 2025 model (NBC 2020 provincial base)",
+              "scope": "Prescriptive residential masonry walls, cavity walls, lintels, and lateral support.",
+              "free_to_read": true,
+              "access_note": "Free PDF download from NRC Canada",
+              "url": "https://nrc.canada.ca/en/certifications-evaluations-standards/codes-canada/codes-canada-publications"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "CSA S304 — Design of Masonry Structures",
+              "edition": "CSA S304-14 (Reaffirmed 2024)",
+              "scope": "Engineered reinforced and unreinforced masonry design referenced by NBC Part 4.",
+              "free_to_read": false,
+              "access_note": "Paid standard from CSA Group",
+              "url": "https://www.csagroup.org/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "CA-ON",
+      "country": "Canada",
+      "country_code": "CA",
+      "subdivision": "Ontario",
+      "subdivision_code": "ON",
+      "parent_code": "CA",
+      "aliases": ["ca-on", "ontario", "on, canada", "ontario, canada"],
+      "rule_table_jurisdictions": ["CA"],
+      "building_code_in_force": {
+        "name": "Ontario Building Code (OBC, O. Reg. 163/24)",
+        "edition": "2024 Edition (in force since 1 January 2025; adopted base is NBC 2020 with Ontario Amendment Document; NBC 2025 not yet adopted)",
+        "free_to_read": true,
+        "access_note": "Regulation text and Ontario amendments free via Ontario.ca / e-Laws Ontario (bound compendium paid)",
+        "url": "https://www.ontario.ca/page/ontarios-building-code",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Ontario enforces the 2024 Ontario Building Code (O. Reg. 163/24, based on NBC 2020 plus Ontario amendments) rather than raw NBC 2025; supplementary standards (SB-series) and municipal bylaws apply. Confirm current OBC amendments and local climatic values.",
+      "inherits_systems_from": "CA"
+    },
+    {
+      "code": "CA-BC",
+      "country": "Canada",
+      "country_code": "CA",
+      "subdivision": "British Columbia",
+      "subdivision_code": "BC",
+      "parent_code": "CA",
+      "aliases": ["ca-bc", "british columbia", "bc", "bc, canada", "vancouver"],
+      "rule_table_jurisdictions": ["CA"],
+      "building_code_in_force": {
+        "name": "British Columbia Building Code (BCBC; City of Vancouver maintains separate Vancouver Building By-law)",
+        "edition": "2024 Edition (adopted base is NBC 2020 with BC seismic and BC Energy Step Code variations; NBC 2025 not yet adopted)",
+        "free_to_read": true,
+        "access_note": "Free online access via Government of British Columbia",
+        "url": "https://www2.gov.bc.ca/gov/content/industry/construction-industry/building-codes-standards/bc-codes",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "British Columbia enforces BCBC 2024 (based on NBC 2020) with high-seismic coastal zones and the BC Energy Step Code, and the City of Vancouver enforces its own Vancouver Building By-law. Confirm applicable seismic zone, provincial updates, and local bylaws with the AHJ.",
+      "inherits_systems_from": "CA"
+    },
+    {
+      "code": "CA-QC",
+      "country": "Canada",
+      "country_code": "CA",
+      "subdivision": "Quebec",
+      "subdivision_code": "QC",
+      "parent_code": "CA",
+      "aliases": ["ca-qc", "quebec", "québec", "qc", "qc, canada"],
+      "rule_table_jurisdictions": ["CA"],
+      "building_code_in_force": {
+        "name": "Quebec Construction Code (Chapter I — Building)",
+        "edition": "NBC 2020 (Quebec amended) in force since 17 April 2025 (transition allowing NBC 2015 amended until 17 October 2027; NBC 2025 not yet adopted)",
+        "free_to_read": true,
+        "access_note": "Free PDF / online via NRC Canada and Régie du bâtiment du Québec (RBQ)",
+        "url": "https://www.rbq.gouv.qc.ca/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Quebec enforces Chapter I — Building (based on NBC 2020 amended, in force since 17 April 2025 with transition to 17 October 2027), and municipalities (including Montreal) administer residential small-building bylaws separately. Confirm RBQ and municipal requirements.",
+      "inherits_systems_from": "CA"
+    },
+    {
+      "code": "CA-AB",
+      "country": "Canada",
+      "country_code": "CA",
+      "subdivision": "Alberta",
+      "subdivision_code": "AB",
+      "parent_code": "CA",
+      "aliases": ["ca-ab", "alberta", "ab", "ab, canada"],
+      "rule_table_jurisdictions": ["CA"],
+      "building_code_in_force": {
+        "name": "National Building Code — Alberta Edition (NBC(AE))",
+        "edition": "2023 Alberta Edition (adopted base is NBC 2020 with Alberta variations; NBC 2025 not yet adopted)",
+        "free_to_read": true,
+        "access_note": "Free PDF download from NRC Canada",
+        "url": "https://nrc.canada.ca/en/certifications-evaluations-standards/codes-canada/codes-canada-publications",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Alberta enforces the National Building Code — 2023 Alberta Edition (based on NBC 2020) with Alberta-specific variations and local municipal permitting rules. Confirm active edition and amendments with the AHJ.",
+      "inherits_systems_from": "CA"
+    },
+    {
+      "code": "AU",
+      "country": "Australia",
+      "country_code": "AU",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["au", "aus", "australia"],
+      "rule_table_jurisdictions": ["AU"],
+      "building_code_in_force": {
+        "name": "National Construction Code (NCC — Volume One, Volume Two, and ABCB Housing Provisions Standard)",
+        "edition": "NCC 2025 released by ABCB on 1 May 2026; adoption differs by state (Victoria in force from 1 May 2026; WA 1 May 2026 with NCC 2022 choice window to 30 April 2027; NSW and Queensland remain on NCC 2022 until 1 May 2027)",
+        "free_to_read": true,
+        "access_note": "Free online and PDF download from the Australian Building Codes Board (ABCB)",
+        "url": "https://ncc.abcb.gov.au/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Each Australian state and territory adopts the NCC on its own timetable with State/Territory Appendices (pass 'AU-VIC', 'AU-NSW', 'AU-QLD', or 'AU-WA' for state adoption dates), plus wind region (N1-N6 non-cyclonic / C1-C4 cyclonic), bushfire (BAL), and soil reactivity rules. Confirm state edition, transition rules, and site classification with your building surveyor/certifier.",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "NCC ABCB Housing Provisions Standard — Part 6.3 (Steel Framing)",
+              "edition": "NCC 2025 / NCC 2022 (depending on state adoption date)",
+              "scope": "Deemed-to-Satisfy pathway referencing NASH and AS/NZS 4600 for Class 1 & 10 steel-framed dwellings.",
+              "free_to_read": true,
+              "access_note": "Free online at ncc.abcb.gov.au",
+              "url": "https://ncc.abcb.gov.au/"
+            },
+            {
+              "standard": "NASH Standard — Residential and Low-Rise Steel Framing (Part 1: Design Criteria & Part 2: Design Solutions)",
+              "edition": "Part 1:2005 (Amdt) / Part 2:2014",
+              "scope": "Prescriptive and design-criteria steel framing solutions for Australian housing.",
+              "free_to_read": false,
+              "access_note": "Paid standard from National Association of Steel-Framed Housing (NASH Australia)",
+              "url": "https://www.nash.asn.au/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AS/NZS 4600 — Cold-Formed Steel Structures",
+              "edition": "2018 Edition",
+              "scope": "Engineered cold-formed steel structural design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "NCC ABCB Housing Provisions Standard — Part 6.2 (Timber Framing)",
+              "edition": "NCC 2025 / NCC 2022 (depending on state adoption date)",
+              "scope": "Deemed-to-Satisfy residential timber framing pathway.",
+              "free_to_read": true,
+              "access_note": "Free online at ncc.abcb.gov.au",
+              "url": "https://ncc.abcb.gov.au/"
+            },
+            {
+              "standard": "AS 1684 — Residential Timber-Framed Construction (Parts 1–4)",
+              "edition": "AS 1684.2 / .3 / .4:2010–2021",
+              "scope": "Prescriptive span tables, bracing, and tie-down schedules for non-cyclonic and cyclonic timber housing.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AS 1720.1 — Timber Structures: Design Methods",
+              "edition": "2010 (Amdt 1-3)",
+              "scope": "Engineered structural timber design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "NCC ABCB Housing Provisions Standard — Part 4 (Footings and Slabs)",
+              "edition": "NCC 2025 / NCC 2022 (depending on state adoption date)",
+              "scope": "Deemed-to-Satisfy residential slab and footing provisions (site preparation, edge damp-proofing, slab detailing).",
+              "free_to_read": true,
+              "access_note": "Free online at ncc.abcb.gov.au",
+              "url": "https://ncc.abcb.gov.au/"
+            },
+            {
+              "standard": "AS 2870 — Residential Slabs and Footings",
+              "edition": "2011",
+              "scope": "Site reactivity classification (A, S, M, H1, H2, E, P) and residential slab/footing design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AS 3600 — Concrete Structures",
+              "edition": "2018 (Amdt 1-2)",
+              "scope": "Engineered concrete structures design and reinforcement detailing.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "NCC ABCB Housing Provisions Standard — Part 5 (Masonry)",
+              "edition": "NCC 2025 / NCC 2022 (depending on state adoption date)",
+              "scope": "Deemed-to-Satisfy residential masonry veneer, cavity masonry, DPC, wall ties, and articulation joints (Clause 5.6.8).",
+              "free_to_read": true,
+              "access_note": "Free online at ncc.abcb.gov.au",
+              "url": "https://ncc.abcb.gov.au/"
+            },
+            {
+              "standard": "AS 4773 — Masonry in Small Buildings (Part 1: Design & Part 2: Construction)",
+              "edition": "2015",
+              "scope": "Small residential masonry design and construction.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AS 3700 — Masonry Structures",
+              "edition": "2018",
+              "scope": "Engineered reinforced and unreinforced masonry structural design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards Australia",
+              "url": "https://www.standards.org.au/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "AU-NSW",
+      "country": "Australia",
+      "country_code": "AU",
+      "subdivision": "New South Wales",
+      "subdivision_code": "NSW",
+      "parent_code": "AU",
+      "aliases": ["au-nsw", "nsw", "new south wales", "sydney"],
+      "rule_table_jurisdictions": ["AU"],
+      "building_code_in_force": {
+        "name": "NCC + NSW Variations & BASIX",
+        "edition": "NCC 2022 (Amendment 2) currently in force until 30 April 2027; NSW adopts NCC 2025 mandatory from 1 May 2027",
+        "free_to_read": true,
+        "access_note": "Free online via ABCB NCC portal",
+        "url": "https://ncc.abcb.gov.au/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "New South Wales remains on NCC 2022 (Amendment 2) until 30 April 2027 before mandatory NCC 2025 adoption on 1 May 2027, alongside NSW-specific NCC variations, BASIX sustainability commitments, and Planning for Bush Fire Protection rules. Confirm NSW appendices and local council DCP requirements.",
+      "inherits_systems_from": "AU"
+    },
+    {
+      "code": "AU-QLD",
+      "country": "Australia",
+      "country_code": "AU",
+      "subdivision": "Queensland",
+      "subdivision_code": "QLD",
+      "parent_code": "AU",
+      "aliases": ["au-qld", "qld", "queensland", "brisbane"],
+      "rule_table_jurisdictions": ["AU"],
+      "building_code_in_force": {
+        "name": "NCC + Queensland Development Code (QDC)",
+        "edition": "NCC 2022 currently in force until 30 April 2027; Queensland adopts NCC 2025 mandatory from 1 May 2027",
+        "free_to_read": true,
+        "access_note": "Free online via ABCB NCC portal and Queensland Government",
+        "url": "https://ncc.abcb.gov.au/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Queensland remains on NCC 2022 until 30 April 2027 before mandatory NCC 2025 adoption on 1 May 2027, and includes both non-cyclonic (southeast) and cyclonic (Regions C & D north) wind zones plus Queensland Development Code (QDC) siting/livable housing variations. Confirm wind classification and QDC rules.",
+      "inherits_systems_from": "AU"
+    },
+    {
+      "code": "AU-VIC",
+      "country": "Australia",
+      "country_code": "AU",
+      "subdivision": "Victoria",
+      "subdivision_code": "VIC",
+      "parent_code": "AU",
+      "aliases": ["au-vic", "vic", "victoria", "melbourne"],
+      "rule_table_jurisdictions": ["AU"],
+      "building_code_in_force": {
+        "name": "NCC 2025 + Victorian Building Regulations 2018",
+        "edition": "NCC 2025 in force since 1 May 2026 (no general state-wide deferral; legacy Section 10 Building Act transitional rules may apply to substantially commenced designs)",
+        "free_to_read": true,
+        "access_note": "Free online via ABCB NCC portal and Victorian Building Authority",
+        "url": "https://www.vba.vic.gov.au/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Victoria enforces NCC 2025 (from 1 May 2026) with Victorian NCC variations, Victorian Building Regulations 2018 siting rules, and reactive-clay soil classifications common around Melbourne. Confirm VIC appendices, any legacy Section 10 transition eligibility, and site soil report.",
+      "inherits_systems_from": "AU"
+    },
+    {
+      "code": "AU-WA",
+      "country": "Australia",
+      "country_code": "AU",
+      "subdivision": "Western Australia",
+      "subdivision_code": "WA",
+      "parent_code": "AU",
+      "aliases": ["au-wa", "wa", "western australia", "perth"],
+      "rule_table_jurisdictions": ["AU"],
+      "building_code_in_force": {
+        "name": "NCC + Western Australia Building Regulations 2012",
+        "edition": "NCC 2025 adopted from 1 May 2026 with a 12-month transition choice window (either NCC 2022 Amendment 2 or NCC 2025 permitted until 30 April 2027; NCC 2025 strictly mandatory from 1 May 2027)",
+        "free_to_read": true,
+        "access_note": "Free online via ABCB NCC portal and WA Building and Energy",
+        "url": "https://www.commerce.wa.gov.au/building-and-energy",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Western Australia allows permit applicants to choose NCC 2022 (Amendment 2) or NCC 2025 until 30 April 2027 (mandatory NCC 2025 from 1 May 2027), with WA-specific appendices and extreme cyclonic wind regions (Regions C & D) in the north. Confirm WA variations and wind region with the permit authority.",
+      "inherits_systems_from": "AU"
+    },
+    {
+      "code": "NZ",
+      "country": "New Zealand",
+      "country_code": "NZ",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["nz", "nzl", "new zealand", "aotearoa"],
+      "rule_table_jurisdictions": ["NZ"],
+      "building_code_in_force": {
+        "name": "New Zealand Building Code (NZBC — Schedule 1 of the Building Regulations 1992; Clause B1 Structure, B2 Durability, E2 External Moisture)",
+        "edition": "Current statutory clauses + MBIE Acceptable Solutions (B1/AS1, E2/AS1) and Verification Methods (B1/VM1)",
+        "free_to_read": true,
+        "access_note": "Free PDF/online via Ministry of Business, Innovation & Employment (Building Performance NZ)",
+        "url": "https://www.building.govt.nz/building-code-compliance",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "New Zealand compliance depends heavily on site-specific wind zones (Low to Extra High), earthquake zones (1–4), corrosion/exposure zones (B–D), and snow zones under NZS 3604 / B1/AS1, plus regional council geotechnical requirements. Confirm active Acceptable Solution amendments with the Building Consent Authority (BCA).",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "NASH Standard Part 2:2019 — Light Steel-Framed Buildings (cited by B1/AS1)",
+              "edition": "2019 Edition",
+              "scope": "Non-specific-design light steel framed residential buildings in New Zealand.",
+              "free_to_read": true,
+              "access_note": "Free digital PDF download via NASH NZ (registration form on nashnz.org.nz; also archived at National Library of NZ)",
+              "url": "https://nashnz.org.nz/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "AS/NZS 4600 — Cold-Formed Steel Structures",
+              "edition": "2018 Edition",
+              "scope": "Specific Engineering Design (SED) for cold-formed steel structures.",
+              "free_to_read": false,
+              "access_note": "Paid joint AS/NZS standard from Standards New Zealand (excluded from MBIE free sponsorship due to joint copyright)",
+              "url": "https://www.standards.govt.nz/"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "NZS 3604:2011 — Timber-Framed Buildings (cited by B1/AS1)",
+              "edition": "2011 Edition (with B1/AS1 modifications)",
+              "scope": "Prescriptive timber-framed buildings not requiring specific engineering design (wind, seismic, foundations, walls, floors, roofs).",
+              "free_to_read": true,
+              "access_note": "MBIE-sponsored free PDF download via Standards New Zealand",
+              "url": "https://www.standards.govt.nz/get-standards/sponsored-standards/building-related-standards/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "NZS AS 1720.1:2022 — Timber Structures: Design Methods (superseding NZS 3603)",
+              "edition": "2022 Edition",
+              "scope": "Specific Engineering Design (SED) for structural timber.",
+              "free_to_read": false,
+              "access_note": "Paid standard from Standards New Zealand (joint AS/NZS copyright)",
+              "url": "https://www.standards.govt.nz/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "NZS 3604:2011 Sections 6 and 7 (Foundations and Slabs-on-Ground) + B1/AS1 Modifications",
+              "edition": "2011 Edition + B1/AS1 amendments",
+              "scope": "Prescriptive residential concrete footings, foundation walls, and slabs on good ground.",
+              "free_to_read": true,
+              "access_note": "MBIE-sponsored free PDF download via Standards New Zealand & Building Performance NZ",
+              "url": "https://www.standards.govt.nz/get-standards/sponsored-standards/building-related-standards/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "NZS 3101:2006 — Concrete Structures Standard (Parts 1 & 2, Amdt 1–3)",
+              "edition": "2006 (with Amendments 1–3)",
+              "scope": "Specific Engineering Design (SED) for structural concrete.",
+              "free_to_read": true,
+              "access_note": "MBIE-sponsored free PDF download via Standards New Zealand",
+              "url": "https://www.standards.govt.nz/get-standards/sponsored-standards/building-related-standards/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "NZS 4229:2013 — Concrete Masonry Buildings Not Requiring Specific Engineering Design",
+              "edition": "2013 Edition",
+              "scope": "Prescriptive residential concrete masonry construction under NZBC B1/AS1.",
+              "free_to_read": true,
+              "access_note": "MBIE-sponsored free PDF download via Standards New Zealand",
+              "url": "https://www.standards.govt.nz/get-standards/sponsored-standards/building-related-standards/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "NZS 4230:2004 — Design of Reinforced Concrete Masonry Structures (cited by B1/VM1)",
+              "edition": "2004 (Amdt 1)",
+              "scope": "Specific Engineering Design (SED) for reinforced concrete masonry.",
+              "free_to_read": true,
+              "access_note": "MBIE-sponsored free PDF download via Standards New Zealand / Building CodeHub",
+              "url": "https://www.standards.govt.nz/get-standards/sponsored-standards/building-related-standards/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "UK",
+      "country": "United Kingdom",
+      "country_code": "UK",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["uk", "gb", "gbr", "united kingdom", "great britain", "britain"],
+      "rule_table_jurisdictions": ["UK"],
+      "building_code_in_force": {
+        "name": "Building Regulations (devolved: Approved Documents in England & Wales; Technical Handbooks in Scotland; Technical Booklets in Northern Ireland)",
+        "edition": "England & Wales: Approved Document A (2004 ed. w/ 2004, 2010 & 2013 amdts); Scotland: Technical Handbooks April 2026 ed.; Northern Ireland: Technical Booklet D October 2012 ed.",
+        "free_to_read": true,
+        "access_note": "Free PDFs on gov.uk (England), gov.wales (Wales), gov.scot (Scotland), and finance-ni.gov.uk (Northern Ireland)",
+        "url": "https://www.gov.uk/government/publications/structure-approved-document-a",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Building regulations in the UK are devolved across England, Wales, Scotland, and Northern Ireland — pass 'England', 'Wales', 'Scotland', or 'Northern Ireland' for the exact regional regulations. Structural calculations rely on BS EN Eurocodes with UK National Annexes (paid BSI standards). Confirm governing nation and local Building Control requirements.",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "Approved Document A: Structure (England & Wales) / Scottish Technical Handbook Section 1",
+              "edition": "Approved Doc A 2004 ed. (2010/2013 amdts) / Scotland April 2026 ed.",
+              "scope": "Functional structural stability requirements; light-gauge steel residential frames normally require engineered design to BS EN 1993-1-3.",
+              "free_to_read": true,
+              "access_note": "Free PDF on gov.uk / gov.scot (design guides such as SCI P301/P402 are paid)",
+              "url": "https://www.gov.uk/government/publications/structure-approved-document-a"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "BS EN 1993-1-3 — Eurocode 3: Design of Steel Structures — Cold-Formed Members and Sheeting (with UK National Annex)",
+              "edition": "BS EN 1993-1-3:2006 (2nd generation Eurocodes in transition)",
+              "scope": "Engineered cold-formed steel structural design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from BSI (British Standards Institution)",
+              "url": "https://knowledge.bsigroup.com/"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "Approved Document A: Structure — Section 2B (Timber Floor/Ceiling/Roof Members; references TRADA Span Tables)",
+              "edition": "2004 ed. (2010/2013 amdts)",
+              "scope": "Prescriptive small-building timber guidance (TRADA Eurocode 5 span tables are published separately as paid tables).",
+              "free_to_read": true,
+              "access_note": "Approved Document A is free on gov.uk; TRADA span tables are paid",
+              "url": "https://www.gov.uk/government/publications/structure-approved-document-a"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "BS EN 1995-1-1 — Eurocode 5: Design of Timber Structures (with UK National Annex)",
+              "edition": "BS EN 1995-1-1:2004+A2:2014",
+              "scope": "Engineered structural timber design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from BSI",
+              "url": "https://knowledge.bsigroup.com/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "Approved Document A: Structure — Section 2E (Foundations of Plain Concrete)",
+              "edition": "2004 ed. (2010/2013 amdts)",
+              "scope": "Prescriptive plain concrete strip foundations for small residential buildings on stable soils.",
+              "free_to_read": true,
+              "access_note": "Free PDF on gov.uk",
+              "url": "https://www.gov.uk/government/publications/structure-approved-document-a"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "BS EN 1992-1-1 — Eurocode 2: Design of Concrete Structures (with UK National Annex)",
+              "edition": "BS EN 1992-1-1:2004+A1:2014 (2023 2nd generation in transition)",
+              "scope": "Engineered reinforced and prestressed concrete design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from BSI",
+              "url": "https://knowledge.bsigroup.com/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "Approved Document A: Structure — Section 2C (Thickness of Walls in Certain Small Buildings)",
+              "edition": "2004 ed. (2010/2013 amdts)",
+              "scope": "Prescriptive residential brick/block cavity walls (90 mm min leaf, 50 mm min cavity, lintel bearing 100/150 mm, wall height/length limits).",
+              "free_to_read": true,
+              "access_note": "Free PDF on gov.uk",
+              "url": "https://www.gov.uk/government/publications/structure-approved-document-a"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "BS EN 1996-1-1 — Eurocode 6: Design of Masonry Structures (with UK National Annex)",
+              "edition": "BS EN 1996-1-1:2005+A1:2012",
+              "scope": "Engineered reinforced and unreinforced masonry design.",
+              "free_to_read": false,
+              "access_note": "Paid standard from BSI",
+              "url": "https://knowledge.bsigroup.com/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "UK-ENG",
+      "country": "United Kingdom",
+      "country_code": "UK",
+      "subdivision": "England",
+      "subdivision_code": "ENG",
+      "parent_code": "UK",
+      "aliases": ["uk-eng", "england", "london"],
+      "rule_table_jurisdictions": ["UK", "UK-ENG"],
+      "building_code_in_force": {
+        "name": "Building Regulations 2010 (England) & Approved Documents (Approved Document A: Structure)",
+        "edition": "Approved Document A: 2004 Edition (incorporating 2004, 2010 & 2013 amendments; Building Safety Act updates apply)",
+        "free_to_read": true,
+        "access_note": "Free PDF download on gov.uk",
+        "url": "https://www.gov.uk/government/publications/structure-approved-document-a",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Applies to England only (Wales, Scotland, and Northern Ireland have devolved building regulations). Confirm latest Approved Document amendments and Building Safety Regulator / local Building Control guidance.",
+      "inherits_systems_from": "UK"
+    },
+    {
+      "code": "UK-WLS",
+      "country": "United Kingdom",
+      "country_code": "UK",
+      "subdivision": "Wales",
+      "subdivision_code": "WLS",
+      "parent_code": "UK",
+      "aliases": ["uk-wls", "wales", "cymru"],
+      "rule_table_jurisdictions": ["UK", "UK-WLS"],
+      "building_code_in_force": {
+        "name": "Building Regulations 2010 (Wales) & Welsh Approved Documents (Approved Document A: Structure)",
+        "edition": "Approved Document A: 2004 Edition (incorporating 2004, 2010 & 2013 amendments, Welsh Government editions)",
+        "free_to_read": true,
+        "access_note": "Free PDF download on gov.wales",
+        "url": "https://www.gov.wales/building-regulations-approved-documents",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Wales maintains devolved Approved Documents (notably Parts B, F, L, O diverge from England). Confirm current Welsh Approved Documents with local Building Control.",
+      "inherits_systems_from": "UK"
+    },
+    {
+      "code": "UK-SCT",
+      "country": "United Kingdom",
+      "country_code": "UK",
+      "subdivision": "Scotland",
+      "subdivision_code": "SCT",
+      "parent_code": "UK",
+      "aliases": ["uk-sct", "scotland", "edinburgh", "glasgow"],
+      "rule_table_jurisdictions": ["UK-SCT"],
+      "building_code_in_force": {
+        "name": "Building (Scotland) Regulations 2004 & Building Standards Technical Handbooks (Section 1: Structure)",
+        "edition": "April 2026 Edition (Domestic & Non-Domestic, in force from 6 April 2026; supersedes January 2025 edition)",
+        "free_to_read": true,
+        "access_note": "Free PDF/online on gov.scot (Small Buildings Structural Guidance also free)",
+        "url": "https://www.gov.scot/collections/building-standards-technical-handbooks/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Scotland does NOT use England's Approved Documents; it enforces the Building (Scotland) Regulations 2004, Technical Handbooks (April 2026 edition for warrants submitted on or after 6 April 2026), Small Buildings Structural Guidance, and SER structural certification. Confirm current Scottish Technical Handbook edition.",
+      "inherits_systems_from": "UK"
+    },
+    {
+      "code": "UK-NIR",
+      "country": "United Kingdom",
+      "country_code": "UK",
+      "subdivision": "Northern Ireland",
+      "subdivision_code": "NIR",
+      "parent_code": "UK",
+      "aliases": ["uk-nir", "northern ireland", "belfast"],
+      "rule_table_jurisdictions": ["UK-NIR"],
+      "building_code_in_force": {
+        "name": "Building Regulations (Northern Ireland) 2012 & Technical Booklet D (Structure)",
+        "edition": "Technical Booklet D: October 2012 Edition (no subsequent amendments listed as of December 2026)",
+        "free_to_read": true,
+        "access_note": "Free PDF on finance-ni.gov.uk",
+        "url": "https://www.finance-ni.gov.uk/articles/building-regulations-technical-booklets",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Northern Ireland enforces the Building Regulations (Northern Ireland) 2012 and Technical Booklets (Technical Booklet D October 2012 edition, not England's Approved Documents). Confirm current Technical Booklet D status with district council Building Control.",
+      "inherits_systems_from": "UK"
+    },
+    {
+      "code": "EU",
+      "country": "European Union (Eurocodes Framework)",
+      "country_code": "EU",
+      "subdivision": null,
+      "subdivision_code": null,
+      "parent_code": null,
+      "aliases": ["eu", "europe", "european union", "eurocodes", "eea"],
+      "rule_table_jurisdictions": ["EU"],
+      "building_code_in_force": {
+        "name": "Structural Eurocodes (EN 1990–EN 1999) + Member State National Annexes & National Building Codes",
+        "edition": "1st Generation EN 1990–1999 (2nd Generation Eurocodes published 2023–2027, national adoption phasing through 2028)",
+        "free_to_read": false,
+        "access_note": "Eurocodes and National Annexes are paid standards sold by national standards bodies (DIN, AFNOR, NEN, UNI, UNE, NSAI, etc.); JRC Eurocodes overview and background guidance are free online",
+        "url": "https://eurocodes.jrc.ec.europa.eu/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "The EU has no single harmonized residential building code: every Eurocode part MUST be used together with the project country's National Annex (NA) for Nationally Determined Parameters (wind, snow, seismic, partial safety factors), plus national/regional building regulations. Always confirm the exact country National Annex and local building code.",
+      "systems": {
+        "lgs": {
+          "residential": [
+            {
+              "standard": "EN 1993-1-3 — Eurocode 3: Design of Steel Structures — Part 1-3: Cold-Formed Members and Sheeting (+ National Annex)",
+              "edition": "EN 1993-1-3:2006 (2nd generation in transition)",
+              "scope": "Cold-formed steel framing and sheeting design across EU member states (used with National Annex).",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard (JRC Eurocodes portal provides free overview)",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "EN 1993-1-1 & EN 1993-1-3 — Eurocode 3: Steel Structures & Cold-Formed Members (+ National Annex)",
+              "edition": "1st / 2nd Generation",
+              "scope": "Engineered steel and cold-formed steel structural design.",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ]
+        },
+        "timber": {
+          "residential": [
+            {
+              "standard": "EN 1995-1-1 — Eurocode 5: Design of Timber Structures — General Rules and Rules for Buildings (+ National Annex)",
+              "edition": "EN 1995-1-1:2004+A2:2014",
+              "scope": "Structural timber framing, floors, and roofs (paired with national residential guidelines where applicable).",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "EN 1995-1-1 & EN 1995-1-2 — Eurocode 5: Timber Structures (+ National Annex)",
+              "edition": "EN 1995-1-1:2004+A2:2014",
+              "scope": "Engineered timber structural and fire design.",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ]
+        },
+        "concrete": {
+          "residential": [
+            {
+              "standard": "EN 1992-1-1 — Eurocode 2: Design of Concrete Structures — General Rules and Rules for Buildings (+ National Annex)",
+              "edition": "EN 1992-1-1:2004 (EN 1992-1-1:2023 2nd generation in national transition)",
+              "scope": "Concrete slabs, footings, walls, and minimum reinforcement cover (varies by exposure class and National Annex).",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "EN 1992-1-1 & EN 1992-1-2 — Eurocode 2: Concrete Structures (+ National Annex)",
+              "edition": "2004 / 2023",
+              "scope": "Engineered concrete structures and fire design.",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ]
+        },
+        "masonry": {
+          "residential": [
+            {
+              "standard": "EN 1996-3 — Eurocode 6: Simplified Calculation Methods for Unreinforced Masonry Structures (+ National Annex)",
+              "edition": "EN 1996-3:2006 (2023 2nd generation in transition)",
+              "scope": "Simplified methods for common residential unreinforced masonry walls.",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ],
+          "structural": [
+            {
+              "standard": "EN 1996-1-1 — Eurocode 6: Design of Masonry Structures (+ National Annex)",
+              "edition": "EN 1996-1-1:2005+A1:2012 (2022 2nd generation in transition)",
+              "scope": "Engineered unreinforced, reinforced, and confined masonry design.",
+              "free_to_read": false,
+              "access_note": "Paid CEN / national standard",
+              "url": "https://eurocodes.jrc.ec.europa.eu/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "EU-DE",
+      "country": "Germany",
+      "country_code": "EU",
+      "subdivision": "Germany (EU Member State)",
+      "subdivision_code": "DE",
+      "parent_code": "EU",
+      "aliases": ["eu-de", "de", "germany", "deutschland"],
+      "rule_table_jurisdictions": ["EU", "EU-DE"],
+      "building_code_in_force": {
+        "name": "Musterbauordnung (MBO) / State Landesbauordnungen (LBO) + MVV TB + DIN EN Eurocodes with DIN National Annexes",
+        "edition": "State-specific LBO + current MVV TB + DIN EN 1990–1999/NA",
+        "free_to_read": false,
+        "access_note": "State building codes (LBO) and MVV TB are free online; DIN EN Eurocodes and DIN National Annexes are paid via DIN Media",
+        "url": "https://www.dibt.de/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Germany regulates building law across 16 federal states (Landesbauordnungen) referencing the technical rules list (MVV TB) and DIN EN Eurocode National Annexes. Confirm the applicable federal state LBO and current DIN EN/NA editions.",
+      "inherits_systems_from": "EU"
+    },
+    {
+      "code": "EU-FR",
+      "country": "France",
+      "country_code": "EU",
+      "subdivision": "France (EU Member State)",
+      "subdivision_code": "FR",
+      "parent_code": "EU",
+      "aliases": ["eu-fr", "fr", "france"],
+      "rule_table_jurisdictions": ["EU", "EU-FR"],
+      "building_code_in_force": {
+        "name": "Code de la construction et de l'habitation (CCH) + NF EN Eurocodes with French National Annexes & NF DTU",
+        "edition": "Current CCH + NF EN 1990–1999/NA + NF DTU construction standards",
+        "free_to_read": false,
+        "access_note": "CCH statute is free on Légifrance; NF EN Eurocodes, French National Annexes, and NF DTU standards are paid via AFNOR",
+        "url": "https://www.legifrance.gouv.fr/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "France requires NF EN Eurocodes with French National Annexes alongside NF DTU execution standards and seismic zoning (Eurocode 8 / Decree rules). Confirm applicable NF DTU and seismic zone with the project engineer.",
+      "inherits_systems_from": "EU"
+    },
+    {
+      "code": "EU-IE",
+      "country": "Ireland",
+      "country_code": "EU",
+      "subdivision": "Ireland (EU Member State)",
+      "subdivision_code": "IE",
+      "parent_code": "EU",
+      "aliases": ["eu-ie", "ie", "ireland", "republic of ireland"],
+      "rule_table_jurisdictions": ["EU", "EU-IE"],
+      "building_code_in_force": {
+        "name": "Building Regulations (Ireland) & Technical Guidance Document A (Structure) + I.S. EN Eurocodes with Irish National Annexes",
+        "edition": "Technical Guidance Document A: 2012 Edition (current statutory guidance for Part A Structure) + I.S. EN 1990–1999/NA",
+        "free_to_read": true,
+        "access_note": "Technical Guidance Document A (2012) is free PDF on gov.ie; I.S. EN Eurocodes and Irish National Annexes are paid via NSAI",
+        "url": "https://www.gov.ie/en/collection/d9729-technical-guidance-documents/",
+        "checked": "2026-12"
+      },
+      "local_amendments_warning": "Ireland's Technical Guidance Document A (2012) provides free prescriptive guidance for small buildings alongside I.S. EN Eurocodes (with Irish National Annexes). Confirm current TGD A edition and local Building Control Authority requirements.",
+      "inherits_systems_from": "EU"
+    }
+  ]
+}

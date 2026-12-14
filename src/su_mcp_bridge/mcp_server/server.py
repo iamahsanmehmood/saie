@@ -2298,18 +2298,48 @@ def asset_fetch(
 
 
 @mcp.tool()
+def standards_lookup(
+    location: str | None = None,
+    system: str = "all",
+) -> str:
+    """Look up building codes and residential/structural standards for a project location.
+
+    Reads SAIE's bundled ``rules/jurisdictions.json`` table offline (no SketchUp needed)
+    for the USA (plus CA, FL, NY, TX), Canada (plus ON, BC, QC, AB), Australia (plus NSW,
+    QLD, VIC, WA), New Zealand, the UK (England, Wales, Scotland, Northern Ireland), and
+    the EU (Eurocodes framework plus Germany, France, Ireland). Reports the building code
+    in force, residential and structural standards called up for LGS, timber, concrete,
+    and masonry, whether each standard is free to read, official links, and which SAIE
+    ``rules/*.json`` rows match that jurisdiction. Always reminds that local adoption and
+    amendments vary and must be confirmed with the AHJ. Never guesses if location is omitted.
+
+    Args:
+        location: Country, state, province, or devolved nation (e.g. ``"US"``,
+            ``"California"``, ``"Canada"``, ``"Ontario"``, ``"Australia"``,
+            ``"New Zealand"``, ``"UK"``, ``"Scotland"``, ``"EU"``, ``"Germany"``).
+            If omitted/empty, returns an explicit no-location notice instead of guessing.
+        system: ``"all"`` (default), ``"lgs"``, ``"timber"``, ``"concrete"``, or ``"masonry"``.
+    """
+    from su_mcp_bridge.core.jurisdictions import standards_lookup as _standards_lookup
+
+    result = _standards_lookup(location=location, system=system)
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
 def check_rules_list(
     system: str = "all",
     category: str = "all",
+    location: str | None = None,
 ) -> str:
     """List SAIE's sourced public construction rule tables (``rules/*.json``).
 
-    Returns every rule row with its limit, unit, applicability condition, and free-to-read
-    public source citation (AISI S230-19, AISI S240-20, HUD Residential Structural Design
-    Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction 2014 Revised Edition,
-    ICC 2021 IRC free read-only digital code, UK Approved Document A, and Australia
-    NCC 2022 Housing Provisions). Needs no SketchUp instance running. Checks and
-    vocabulary only; never generates framing or designs structure.
+    Returns every rule row with its limit, unit, jurisdiction, applicability condition,
+    and free-to-read public source citation (AISI S230-19, AISI S240-20, HUD Residential
+    Structural Design Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction
+    2014 Revised Edition, ICC 2021 IRC free read-only digital code, UK Approved Document A,
+    and Australia NCC 2022 Housing Provisions). Needs no SketchUp instance running. Checks
+    and vocabulary only; never generates framing or designs structure.
 
     Args:
         system: ``"all"`` (default), ``"lgs_wall"``, ``"timber_wall"``, ``"floor"``,
@@ -2318,10 +2348,13 @@ def check_rules_list(
             ``"concrete_rebar"``, ``"masonry"``, ``"masonry_wall"``, or ``"masonry_openings"``.
         category: ``"all"`` (default), ``"spacing"``, ``"size"``, ``"clearance"``,
             ``"bearing"``, ``"alignment"``, ``"deflection"``, ``"presence"``, or ``"ratio"``.
+        location: Optional country or state/province (e.g. ``"US"``, ``"Canada"``,
+            ``"UK"``, ``"Australia"``) to filter rules to that jurisdiction. When omitted,
+            reports ``location_specified: false`` instead of guessing.
     """
     from su_mcp_bridge.core.construction_checks import check_rules_list as _check_rules_list
 
-    result = _check_rules_list(system=system, category=category)
+    result = _check_rules_list(system=system, category=category, location=location)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
@@ -2333,6 +2366,7 @@ def check_stud_spacing(
     wall_axis: str = "auto",
     tolerance_mm: float = 15.0,
     include_hidden: bool = False,
+    location: str | None = None,
 ) -> str:
     """Check wall stud on-center spacing (and LGS height limit) on a ``.skp`` file offline.
 
@@ -2345,12 +2379,15 @@ def check_stud_spacing(
     Args:
         path: Path to the ``.skp`` file on disk.
         system: ``"lgs_wall"`` (default, AISI S230-19 609.6 mm / 24 in),
-            ``"timber_wall"`` (CMHC 2014 metric 600.0 mm), or
-            ``"timber_wall_us"`` (HUD 2017 609.6 mm / 24 in).
+            ``"timber_wall"`` (CMHC 2014 metric 600.0 mm, or HUD 609.6 mm when location is US),
+            or ``"timber_wall_us"`` (HUD 2017 609.6 mm / 24 in).
         max_spacing_mm: Optional override for max stud spacing in mm (default: sourced rule limit).
         wall_axis: ``"auto"`` (default), ``"x"``, or ``"y"``.
         tolerance_mm: Comparison tolerance in mm (default 15.0).
         include_hidden: Include hidden framing instances (default False).
+        location: Optional project location (e.g. ``"US"``, ``"Canada"``, ``"UK"``,
+            ``"Australia"``, ``"New Zealand"``, ``"EU"``) to select jurisdiction-matching
+            rule rows. When omitted, states no location was given instead of guessing.
     """
     from su_mcp_bridge.core.construction_checks import check_stud_spacing as _check_stud_spacing
 
@@ -2361,6 +2398,7 @@ def check_stud_spacing(
         wall_axis=wall_axis,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
+        location=location,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -2372,6 +2410,7 @@ def check_opening_clearances(
     openings: list[dict[str, Any]] | None = None,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
 ) -> str:
     """Check rough-opening clearances, headers, king studs, and header end bearing offline.
 
@@ -2390,6 +2429,8 @@ def check_opening_clearances(
             ``{name, min_mm: [x,y,z], max_mm: [x,y,z]}``. If omitted, auto-detects from model.
         tolerance_mm: Geometric intersection/bearing tolerance in mm (default 1.0).
         include_hidden: Include hidden framing instances (default False).
+        location: Optional project location (e.g. ``"US"``, ``"Canada"``) to apply
+            jurisdiction-matching rows. When omitted, states no location was given.
     """
     from su_mcp_bridge.core.construction_checks import (
         check_opening_clearances as _check_opening_clearances,
@@ -2401,6 +2442,7 @@ def check_opening_clearances(
         openings=openings,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
+        location=location,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -2411,6 +2453,7 @@ def check_framing_members(
     system: str = "lgs_wall",
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
 ) -> str:
     """Check stud minimum cross-section sizes, floor/roof member spacings, and mirrored transforms.
 
@@ -2426,6 +2469,8 @@ def check_framing_members(
             ``"lgs_roof"`` (or ``"roof"``), or ``"timber_roof"``.
         tolerance_mm: Comparison tolerance in mm (default 1.0).
         include_hidden: Include hidden framing instances (default False).
+        location: Optional project location (e.g. ``"US"``, ``"Canada"``) to apply
+            jurisdiction-matching rows. When omitted, states no location was given.
     """
     from su_mcp_bridge.core.construction_checks import (
         check_framing_members as _check_framing_members,
@@ -2436,6 +2481,7 @@ def check_framing_members(
         system=system,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
+        location=location,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -2445,9 +2491,10 @@ def check_concrete_elements(
     path: str,
     exposure: str = "formed_exposed_small",
     wall_type: str = "reinforced",
-    slab_code: str = "irc",
+    slab_code: str | None = None,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
 ) -> str:
     """Check modelled concrete slabs, footings, foundation walls, and rebar cover offline.
 
@@ -2465,10 +2512,13 @@ def check_concrete_elements(
             ``"formed_exposed_small"`` (38 mm, default), or ``"interior"`` (19 mm).
         wall_type: Concrete foundation wall type: ``"reinforced"`` (152 mm min, default)
             or ``"plain"`` (191 mm min).
-        slab_code: Prescriptive slab/footing depth reference: ``"irc"`` (default: 89 mm slab,
+        slab_code: Prescriptive slab/footing depth reference: ``"irc"`` (89 mm slab,
             152 mm footing) or ``"cmhc"`` (75 mm basement slab, 100 mm strip footing).
+            When omitted, defaults to ``"cmhc"`` for Canada or ``"irc"`` otherwise.
         tolerance_mm: Comparison tolerance in mm (default 1.0).
         include_hidden: Include hidden concrete instances (default False).
+        location: Optional project location (e.g. ``"US"``, ``"Canada"``) to apply
+            jurisdiction-matching rows. When omitted, states no location was given.
     """
     from su_mcp_bridge.core.construction_checks import (
         check_concrete_elements as _check_concrete_elements,
@@ -2481,6 +2531,7 @@ def check_concrete_elements(
         slab_code=slab_code,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
+        location=location,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -2492,6 +2543,7 @@ def check_masonry_elements(
     cavity: bool = False,
     tolerance_mm: float = 1.0,
     include_hidden: bool = False,
+    location: str | None = None,
 ) -> str:
     """Check modelled masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing.
 
@@ -2511,6 +2563,8 @@ def check_masonry_elements(
             auto-paired regardless (default False).
         tolerance_mm: Comparison tolerance in mm (default 1.0).
         include_hidden: Include hidden masonry instances (default False).
+        location: Optional project location (e.g. ``"US"``, ``"UK"``, ``"Australia"``)
+            to apply jurisdiction-matching rows. When omitted, states no location was given.
     """
     from su_mcp_bridge.core.construction_checks import (
         check_masonry_elements as _check_masonry_elements,
@@ -2522,6 +2576,7 @@ def check_masonry_elements(
         cavity=cavity,
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
+        location=location,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 

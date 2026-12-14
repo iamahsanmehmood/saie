@@ -1958,7 +1958,6 @@ def test_file_build_features_holes_materials_tags_transforms_and_classic(tmp_pat
                 # Loose root floor face: 2000 x 1000 mm = 2.0 m2 on Layer0
                 "points": [[0, 0, 0], [2000, 0, 0], [2000, 1000, 0], [0, 1000, 0]],
                 "material": "BackCoat",
-                "tag": "Shell",
             }
         ],
         "instances": [

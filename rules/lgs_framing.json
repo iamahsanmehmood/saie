@@ -7,6 +7,10 @@
       "rule_id": "LGS-WALL-SPACING-MAX",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "spacing",
       "parameter": "stud_spacing_oc_max_mm",
       "description": "Maximum prescriptive on-center wall stud spacing for cold-formed steel light-frame dwellings (standard modules 16 in / 406.4 mm and 24 in / 609.6 mm o.c.).",
@@ -14,7 +18,10 @@
       "value": 609.6,
       "unit": "mm",
       "imperial_equivalent": "24 in",
-      "standard_modules_mm": [406.4, 609.6],
+      "standard_modules_mm": [
+        406.4,
+        609.6
+      ],
       "condition": "Prescriptive one- and two-family residential framing; actual spacing depends on wind speed, building width, and storey count.",
       "source": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
       "edition": "2019 Edition (AISI S230-19)",
@@ -25,6 +32,10 @@
       "rule_id": "LGS-WALL-STUD-DEPTH-MIN",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "size",
       "parameter": "stud_web_depth_min_mm",
       "description": "Minimum prescriptive structural cold-formed steel wall stud web depth (350S designation = 3.50 in).",
@@ -32,7 +43,11 @@
       "value": 88.9,
       "unit": "mm",
       "imperial_equivalent": "3.50 in (350S)",
-      "standard_modules_mm": [88.9, 139.7, 152.4],
+      "standard_modules_mm": [
+        88.9,
+        139.7,
+        152.4
+      ],
       "condition": "Load-bearing and exterior residential steel framing walls under prescriptive tables.",
       "source": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
       "edition": "2019 Edition (AISI S230-19)",
@@ -43,6 +58,10 @@
       "rule_id": "LGS-WALL-STUD-FLANGE-MIN",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "size",
       "parameter": "stud_flange_width_min_mm",
       "description": "Minimum prescriptive structural wall stud flange width (350S162 designation = 1.625 in).",
@@ -50,7 +69,9 @@
       "value": 41.3,
       "unit": "mm",
       "imperial_equivalent": "1.625 in (S162)",
-      "standard_modules_mm": [41.3],
+      "standard_modules_mm": [
+        41.3
+      ],
       "condition": "Prescriptive structural C-section studs (note: regional metric profiles such as 40 mm flange are governed by local standards).",
       "source": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
       "edition": "2019 Edition (AISI S230-19)",
@@ -61,6 +82,10 @@
       "rule_id": "LGS-WALL-STUD-THICKNESS-MIN",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "size",
       "parameter": "base_steel_thickness_min_mm",
       "description": "Minimum structural cold-formed steel base metal thickness (33 mil designation = 0.0329 in minimum bare steel thickness, 0.0346 in / 0.88 mm design thickness).",
@@ -68,7 +93,13 @@
       "value": 0.84,
       "unit": "mm",
       "imperial_equivalent": "33 mil (0.0329 in min)",
-      "standard_modules_mm": [0.84, 1.09, 1.37, 1.72, 2.45],
+      "standard_modules_mm": [
+        0.84,
+        1.09,
+        1.37,
+        1.72,
+        2.45
+      ],
       "condition": "Structural load-bearing cold-formed steel framing members (excluding protective metallic coating).",
       "source": "AISI S240 — North American Standard for Cold-Formed Steel Structural Framing",
       "edition": "2020 Edition (AISI S240-20)",
@@ -79,6 +110,10 @@
       "rule_id": "LGS-WALL-HEIGHT-MAX",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "size",
       "parameter": "wall_stud_height_max_mm",
       "description": "Maximum prescriptive residential cold-formed steel wall stud height (10 ft) without site-specific structural engineering.",
@@ -97,6 +132,10 @@
       "rule_id": "LGS-INLINE-TOLERANCE-MAX",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "alignment",
       "parameter": "inline_framing_offset_max_mm",
       "description": "Maximum centerline-to-centerline alignment offset between load-bearing wall studs and joists, rafters, or trusses directly above or below in in-line framing without a load-distribution member.",
@@ -115,6 +154,10 @@
       "rule_id": "LGS-WEB-PUNCHOUT-END-MIN",
       "system": "lgs_wall",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "clearance",
       "parameter": "web_punchout_end_distance_min_mm",
       "description": "Minimum clear distance from the end of a structural stud or joist to the near edge of a factory web punchout to preserve web crippling and shear capacity.",
@@ -133,6 +176,10 @@
       "rule_id": "LGS-FLOOR-JOIST-SPACING-MAX",
       "system": "floor",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "spacing",
       "parameter": "floor_joist_spacing_oc_max_mm",
       "description": "Maximum prescriptive on-center spacing for cold-formed steel floor joists (standard modules 12, 16, 19.2, and 24 in o.c.).",
@@ -140,7 +187,12 @@
       "value": 609.6,
       "unit": "mm",
       "imperial_equivalent": "24 in",
-      "standard_modules_mm": [304.8, 406.4, 487.7, 609.6],
+      "standard_modules_mm": [
+        304.8,
+        406.4,
+        487.7,
+        609.6
+      ],
       "condition": "Prescriptive residential floor joist spans under 30 or 40 psf live load.",
       "source": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
       "edition": "2019 Edition (AISI S230-19)",
@@ -151,6 +203,10 @@
       "rule_id": "LGS-FLOOR-BEARING-EXT-MIN",
       "system": "floor",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "bearing",
       "parameter": "floor_joist_exterior_bearing_min_mm",
       "description": "Minimum end bearing length for cold-formed steel floor joists supported on exterior load-bearing walls.",
@@ -169,6 +225,10 @@
       "rule_id": "LGS-FLOOR-BEARING-INT-MIN",
       "system": "floor",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "bearing",
       "parameter": "floor_joist_interior_bearing_min_mm",
       "description": "Minimum bearing length for cold-formed steel floor joists supported on interior load-bearing walls or beams.",
@@ -187,6 +247,10 @@
       "rule_id": "LGS-ROOF-SPACING-MAX",
       "system": "roof",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "spacing",
       "parameter": "roof_framing_spacing_oc_max_mm",
       "description": "Maximum prescriptive on-center spacing for cold-formed steel roof rafters and ceiling joists (standard modules 12, 16, 19.2, and 24 in o.c.).",
@@ -194,7 +258,12 @@
       "value": 609.6,
       "unit": "mm",
       "imperial_equivalent": "24 in",
-      "standard_modules_mm": [304.8, 406.4, 487.7, 609.6],
+      "standard_modules_mm": [
+        304.8,
+        406.4,
+        487.7,
+        609.6
+      ],
       "condition": "Prescriptive residential roof framing under snow/roof live loads.",
       "source": "AISI S230 — North American Standard for Cold-Formed Steel Framing: Prescriptive Method for One- and Two-Family Dwellings",
       "edition": "2019 Edition (AISI S230-19)",

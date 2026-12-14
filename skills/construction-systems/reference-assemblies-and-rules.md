@@ -101,23 +101,25 @@ Every row below is loaded directly by `check_rules_list` and the offline `check_
 
 ---
 
-## 3. Quick Audit Workflow with `check_*` Tools
+## 3. Jurisdiction Lookup & Quick Audit Workflow (`standards_lookup` + `check_*`)
 
 ```text
-1. check_rules_list(system="concrete")                       # Review sourced concrete rules
-2. check_stud_spacing("wall.skp", system="lgs_wall")         # LGS/timber stud spacing & height
-3. check_opening_clearances("wall.skp", system="lgs_wall")   # Apertures, headers, kings, bearing
-4. check_framing_members("wall.skp", system="lgs_wall")      # Stud sizes, floor/roof spacing, det < 0
-5. check_concrete_elements("foundations.skp")                # Slab thickness, footings, wall thickness, rebar cover
-6. check_masonry_elements("masonry.skp", cavity=True)        # Wall/leaf thickness, cavity gap, h/t ratio, lintel bearing
+0. standards_lookup("California", system="concrete")                     # Governing code, standards, free/paid, AHJ notice
+1. check_rules_list(system="concrete", location="US")                    # Review sourced US concrete rules
+2. check_stud_spacing("wall.skp", system="lgs_wall", location="US")      # LGS/timber stud spacing & height
+3. check_opening_clearances("wall.skp", system="lgs_wall", location="US")# Apertures, headers, kings, bearing
+4. check_framing_members("wall.skp", system="lgs_wall", location="US")   # Stud sizes, floor/roof spacing, det < 0
+5. check_concrete_elements("foundations.skp", location="US")             # Slab thickness, footings, wall thickness, rebar cover
+6. check_masonry_elements("masonry.skp", cavity=True, location="UK")     # Cavity leaf thickness, cavity gap, lintel bearing
 ```
 
 CLI equivalents (no SketchUp running):
 ```bash
-saie check rules --system concrete
-saie check stud-spacing wall.skp --system lgs_wall
-saie check opening-clearances wall.skp --system lgs_wall
-saie check framing-members wall.skp --system lgs_wall
-saie check concrete foundations.skp --exposure formed_exposed_small --wall-type reinforced
-saie check masonry masonry.skp --wall-type bearing_hollow --cavity
+saie check standards "California" --system concrete
+saie check rules --system concrete --location US
+saie check stud-spacing wall.skp --system lgs_wall --location US
+saie check opening-clearances wall.skp --system lgs_wall --location US
+saie check framing-members wall.skp --system lgs_wall --location US
+saie check concrete foundations.skp --exposure formed_exposed_small --wall-type reinforced --location US
+saie check masonry masonry.skp --wall-type bearing_hollow --cavity --location UK
 ```

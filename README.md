@@ -23,7 +23,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **90** MCP tools over stdio (or SSE / streamable HTTP), including 20 offline/non-bridge `.skp` file-mode, component-library, CC0 asset-fetch, and construction-rule-check tools that need no SketchUp running, plus 6 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Python MCP server** (`saie-mcp`) — registers **91** MCP tools over stdio (or SSE / streamable HTTP), including 21 offline/non-bridge `.skp` file-mode, component-library, CC0 asset-fetch, jurisdiction-standards, and construction-rule-check tools that need no SketchUp running, plus 6 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 67 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 26 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
@@ -222,7 +222,8 @@ Both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files are support
 | `library_search` | `saie library search [query] --folder <folder>` | Search an indexed `.skp` library by keywords (names, definitions, tags, materials) and width/depth/height size ranges in mm |
 | `asset_search` | `saie asset search [query]` | Search CC0 public 3D models and PBR materials on Poly Haven and ambientCG via their official public JSON APIs (never scrapes; refuses 3D Warehouse and non-CC0 sources) |
 | `asset_fetch` | `saie asset fetch <id> --source <src> --folder <dir>` | Download a CC0 asset from Poly Haven or ambientCG into a user-specified folder, convert meshes (or PBR material swatches) to `.skp` with `source_url`, `author`, and `licence` in `saie_asset` component attributes, and write `manifest.json` next to the files |
-| `check_rules_list` | `saie check rules [--system ...]` | List SAIE's sourced public construction rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, Australia NCC 2022 Housing Provisions); checks and vocabulary only |
+| `standards_lookup` | `saie check standards <location> [--system ...]` | Look up the building code in force and residential/structural standards (LGS, timber, concrete, masonry), free-to-read status, and official links by country or state/province (`rules/jurisdictions.json`: USA, Canada, Australia, New Zealand, UK, EU Eurocodes); never guesses when location is omitted |
+| `check_rules_list` | `saie check rules [--system ...] [--location ...]` | List SAIE's sourced public construction rule tables (`rules/*.json`, each row tagged with `jurisdiction`, citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, Australia NCC 2022 Housing Provisions); checks and vocabulary only |
 | `check_stud_spacing` | `saie check stud-spacing <path>` | Check wall stud on-center spacing (and LGS height limit) on a `.skp` model, reporting broken rule rows as advisory warnings citing exact standard, edition, and section |
 | `check_opening_clearances` | `saie check opening-clearances <path>` | Check door/window rough opening clearances, header presence, flanking king studs, and header end bearing on a `.skp` model, reporting broken rule rows as warnings |
 | `check_framing_members` | `saie check framing-members <path>` | Check wall stud minimum cross-section sizes, floor joist / roof rafter spacing limits, and negatively scaled (mirrored) framing instances |
@@ -271,7 +272,7 @@ Selected commands from the 26 `saie` subcommands (full reference in [docs/CLI_RE
 | `saie file info\|tree\|inspect\|quantities\|export\|provenance\|compare\|scrub\|build\|import-mesh ...` | Offline `.skp` file mode via OpenSKP (no SketchUp needed) |
 | `saie library index\|search ...` | Offline `.skp` component library index and search |
 | `saie asset search\|fetch ...` | CC0 public asset search & fetch (Poly Haven, ambientCG) |
-| `saie check rules\|stud-spacing\|opening-clearances\|framing-members\|concrete\|masonry ...` | Offline construction rule checks against sourced `rules/*.json` tables |
+| `saie check standards\|rules\|stud-spacing\|opening-clearances\|framing-members\|concrete\|masonry ...` | Offline jurisdiction standards lookup and construction rule checks against sourced `rules/*.json` tables |
 | `saie sketchup start\|stop\|restart` | Windows SketchUp process lifecycle |
 | `saie house [prompt]` | Template house generator |
 | `saie agent "<prompt>"` | Anthropic or Ollama (`--provider ollama`) agent |
@@ -281,9 +282,9 @@ Selected commands from the 26 `saie` subcommands (full reference in [docs/CLI_RE
 
 ---
 
-## MCP Tools (90)
+## MCP Tools (91)
 
-The MCP server registers **90** tools:
+The MCP server registers **91** tools:
 
 **Scene queries**
 `ping` `hello` `scene_summary` `deep_scan` `model_info` `get_selection` `inspect_entity` `export_model_json` `verify_model` `verify_saved`
@@ -324,8 +325,8 @@ The MCP server registers **90** tools:
 **CC0 public assets (no SketchUp needed)**
 `asset_search` `asset_fetch`
 
-**Construction rule checks (offline .skp)**
-`check_rules_list` `check_stud_spacing` `check_opening_clearances` `check_framing_members` `check_concrete_elements` `check_masonry_elements`
+**Construction rule checks & standards lookup (offline .skp)**
+`standards_lookup` `check_rules_list` `check_stud_spacing` `check_opening_clearances` `check_framing_members` `check_concrete_elements` `check_masonry_elements`
 
 > `execute_ruby` is **disabled by default** (`[experimental].enable_raw_ruby_exec = false`). Enable it explicitly in `saie.toml` or via `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true` if you need raw Ruby evaluation.
 
@@ -368,7 +369,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | [AGENTS.md](AGENTS.md) | Agent skill index: when to read `sketchup-modelling`, `reading-drawings`, `construction-basics`, `construction-systems`, `lgs-framing`, and `takeoff-and-quantities` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
-| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 90 MCP tools with parameters and defaults |
+| [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 91 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder (library → native tools → generate) and optional external generator boundaries (Sculta, `manifold3d`, `build123d`) |
 | [evals/README.md](evals/README.md) | Offline Stage 3 brief evaluations (`lgs_wall_panel`, `single_room_house`), `file_*` grading checks, and explicit reference plans |

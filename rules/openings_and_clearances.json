@@ -7,6 +7,10 @@
       "rule_id": "OPENING-CLEAR-APERTURE",
       "system": "openings",
       "material_system": "both",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "clearance",
       "parameter": "opening_intrusion_max_mm",
       "description": "Rough opening clear aperture must remain free of framing members (0 mm permitted intrusion by common studs, tracks, noggins, or cripples inside the framed void).",
@@ -25,6 +29,9 @@
       "rule_id": "OPENING-HEADER-REQUIRED",
       "system": "openings",
       "material_system": "both",
+      "jurisdiction": [
+        "US"
+      ],
       "category": "presence",
       "parameter": "header_count_min",
       "description": "Framed wall openings in load-bearing walls require a structural header (lintel) spanning across the top of the opening to transfer vertical loads to the jambs.",
@@ -43,6 +50,10 @@
       "rule_id": "OPENING-LGS-KING-STUDS-MIN",
       "system": "openings",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "presence",
       "parameter": "king_studs_per_side_min",
       "description": "Minimum full-height king studs required on each side of a framed opening in a cold-formed steel wall.",
@@ -61,6 +72,10 @@
       "rule_id": "OPENING-LGS-HEADER-BEARING-MIN",
       "system": "openings",
       "material_system": "lgs",
+      "jurisdiction": [
+        "US",
+        "CA"
+      ],
       "category": "bearing",
       "parameter": "header_end_bearing_min_mm",
       "description": "Minimum header end bearing / jack-stud support width at each side of a cold-formed steel wall opening (1.5 in = 38.1 mm, or engineered clip connection to jamb studs).",
@@ -79,6 +94,9 @@
       "rule_id": "OPENING-TIMBER-KING-STUDS-MIN",
       "system": "openings",
       "material_system": "timber",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "presence",
       "parameter": "king_studs_per_side_min",
       "description": "Minimum full-height king studs required immediately outside the jack studs on each side of a framed opening in a timber stud wall.",
@@ -97,6 +115,9 @@
       "rule_id": "OPENING-TIMBER-LINTEL-BEARING-SHORT",
       "system": "openings",
       "material_system": "timber",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "bearing",
       "parameter": "lintel_end_bearing_min_mm_span_le_3000",
       "description": "Minimum wood lintel (header) end bearing per side for opening spans up to 3000 mm (10 ft): 38 mm (single jack stud thickness).",
@@ -115,6 +136,9 @@
       "rule_id": "OPENING-TIMBER-LINTEL-BEARING-LONG",
       "system": "openings",
       "material_system": "timber",
+      "jurisdiction": [
+        "CA"
+      ],
       "category": "bearing",
       "parameter": "lintel_end_bearing_min_mm_span_gt_3000",
       "description": "Minimum wood lintel (header) end bearing per side for opening spans greater than 3000 mm (10 ft): 76 mm (doubled jack stud thickness).",

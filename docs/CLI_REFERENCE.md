@@ -213,26 +213,29 @@ Download a CC0 asset into `<dir>/<asset_id>/` (streaming in chunks under `--max-
 
 ---
 
-## Construction Rule Check Commands (no SketchUp needed)
+## Construction Rule Check & Jurisdiction Standards Commands (no SketchUp needed)
 
-Offline advisory construction checks (`core/construction_checks.py`) against SAIE's sourced free-to-read public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, and Australia NCC 2022 Housing Provisions). Checks and vocabulary only; never modifies models or generates framing.
+Offline jurisdiction lookup (`core/jurisdictions.py`, `rules/jurisdictions.json`) and advisory construction checks (`core/construction_checks.py`) against SAIE's sourced free-to-read public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, and Australia NCC 2022 Housing Provisions). Pass `--location` on any check command to filter to the project's jurisdiction; without `--location`, tools explicitly report `location_specified: false` instead of guessing. Checks and vocabulary only; never modifies models or generates framing.
 
-### `saie check rules [--system all] [--category all] [--json]`
-List the sourced public construction rule tables and thresholds.
+### `saie check standards [location] [--system all|lgs|timber|concrete|masonry] [--json]`
+Look up the building code in force and residential/structural standards (LGS, timber, concrete, masonry), free-to-read access, and official links for a country or state/province (`US`, `California`, `Canada`, `Ontario`, `Australia`, `New Zealand`, `UK`, `Scotland`, `EU`, `Germany`, etc.).
 
-### `saie check stud-spacing <path> [--system lgs_wall|timber_wall|timber_wall_us] [--max-spacing-mm N] [--wall-axis auto|x|y] [--tolerance-mm 15.0] [--include-hidden] [--json]`
+### `saie check rules [--system all] [--category all] [--location LOC] [--json]`
+List the sourced public construction rule tables and thresholds (optionally filtered by `--location`).
+
+### `saie check stud-spacing <path> [--system lgs_wall|timber_wall|timber_wall_us] [--max-spacing-mm N] [--wall-axis auto|x|y] [--tolerance-mm 15.0] [--location LOC] [--include-hidden] [--json]`
 Check wall stud on-center spacing (and LGS prescriptive height limit) per wall run, reporting broken rule rows as advisory warnings.
 
-### `saie check opening-clearances <path> [--system lgs_wall|timber_wall|timber_wall_us] [--openings-json PATH] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+### `saie check opening-clearances <path> [--system lgs_wall|timber_wall|timber_wall_us] [--openings-json PATH] [--tolerance-mm 1.0] [--location LOC] [--include-hidden] [--json]`
 Check rough-opening clear apertures, header presence, flanking king studs, and header end bearing against sourced rules.
 
-### `saie check framing-members <path> [--system lgs_wall|timber_wall|lgs_floor|timber_floor|lgs_roof|timber_roof] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+### `saie check framing-members <path> [--system lgs_wall|timber_wall|lgs_floor|timber_floor|lgs_roof|timber_roof] [--tolerance-mm 1.0] [--location LOC] [--include-hidden] [--json]`
 Check stud minimum cross-section dimensions, floor joist / roof framing spacing limits, and negatively scaled (mirrored) instances.
 
-### `saie check concrete <path> [--exposure formed_exposed_small|formed_exposed_large|earth|interior] [--wall-type reinforced|plain] [--slab-code irc|cmhc] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+### `saie check concrete <path> [--exposure formed_exposed_small|formed_exposed_large|earth_cast|interior] [--wall-type reinforced|plain] [--slab-code irc|cmhc] [--tolerance-mm 1.0] [--location LOC] [--include-hidden] [--json]`
 Check concrete slab thickness, footing width/depth, concrete wall thickness, and rebar clear cover (only when rebar is modelled inside concrete pours) against `rules/concrete.json`.
 
-### `saie check masonry <path> [--wall-type bearing_hollow|bearing_solid|nonbearing_exterior|nonbearing_interior] [--cavity] [--tolerance-mm 1.0] [--include-hidden] [--json]`
+### `saie check masonry <path> [--wall-type bearing_hollow|bearing_solid|nonbearing_exterior|nonbearing_interior] [--cavity] [--tolerance-mm 1.0] [--location LOC] [--include-hidden] [--json]`
 Check masonry wall/leaf thickness, cavity width, wall height-to-thickness (`h/t`) slenderness ratio, and lintel end bearing (when lintels are modelled) against `rules/masonry.json`.
 
 ---
