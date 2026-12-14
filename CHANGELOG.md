@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Project Intake Skill (`project-intake`), MCP Server Instructions & Offline Intake Evals
+- **New `project-intake` domain skill (`skills/project-intake/SKILL.md` + `reference-findings-and-questions.md`, exposed as MCP prompt #7 and MCP resources #13–#14)**:
+  - Codifies SAIE's three-step project intake rule: (1) **analyse everything first** (brief, drawings, `.skp` files, photos, `standards_lookup`) and write a concise Findings Sheet; (2) **ask all open questions once** in a single grouped message (Location & Code, System & Sizes, Scope, Missing Dimensions, Conflicts) with a concrete proposed default on every question; (3) **work end-to-end without stopping for small things**, pausing again only for genuinely new blocking issues and stating why.
+- **Same intake rule embedded in both `mcp.instructions` (`src/su_mcp_bridge/mcp_server/server.py`) and `AGENTS.md`**:
+  - Ensures every MCP client (Claude Desktop, Claude Code, Cursor, Cline, etc.) receives the analyse-first / ask-once-grouped-with-defaults / work-without-stopping rule at connection time.
+- **Two intake evaluation briefs + deterministic offline first-reply checker (`evals/intake_checks.py`, integrated into `evals/runner.py`)**:
+  - `evals/intake_extension_gaps/`: Rear residential extension with a 3-sheet drawing set (`A101`, `A201`, `S101`) containing intentional missing dimensions, unstated location/system, and two sheet-to-sheet conflicts (`5,400` vs `5,800 mm` width, `2,400` vs `2,100 mm` door `D1`).
+  - `evals/intake_workshop_skp/`: Bristol, England cavity-wall workshop brief with a starter `.skp` plan (`4,200 × 3,000 mm` vs brief's `4,000 × 3,000 mm`), UK Approved Document A lookup, and open build-up/roof/scope questions.
+  - `tests/unit/test_project_intake.py` proves both reference replies pass 8/8 checks offline and verifies the checker rejects premature model builds, single-question replies, ungrouped lists, missing defaults, drip-feeding, skipped Findings Sheets, missed conflicts, and silent jurisdiction guessing.
+
 ### Added — Jurisdiction Building Codes & Standards Lookup (`standards_lookup`, `rules/jurisdictions.json`) & Location-Aware `check_*` Tools
 - **New `rules/jurisdictions.json` lookup table & `core/jurisdictions.py` module (bundled into wheel under `_bundled_rules/`)**:
   - Covers the **USA** (`US`, `US-CA`, `US-FL`, `US-NY`, `US-TX`), **Canada** (`CA`, `CA-ON`, `CA-BC`, `CA-QC`, `CA-AB`), **Australia** (`AU`, `AU-NSW`, `AU-QLD`, `AU-VIC`, `AU-WA`), **New Zealand** (`NZ`), the **United Kingdom** (`UK`, `UK-ENG`, `UK-WLS`, `UK-SCT`, `UK-NIR`), and the **European Union** (`EU` Eurocodes framework + `EU-DE`, `EU-FR`, `EU-IE`).

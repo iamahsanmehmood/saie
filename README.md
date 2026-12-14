@@ -23,7 +23,7 @@ SAIE lets **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and other MCP cl
 
 It ships:
 
-- A **Python MCP server** (`saie-mcp`) — registers **91** MCP tools over stdio (or SSE / streamable HTTP), including 21 offline/non-bridge `.skp` file-mode, component-library, CC0 asset-fetch, jurisdiction-standards, and construction-rule-check tools that need no SketchUp running, plus 6 built-in domain skills exposed as MCP prompts and MCP resources.
+- A **Python MCP server** (`saie-mcp`) — registers **91** MCP tools over stdio (or SSE / streamable HTTP), including 21 offline/non-bridge `.skp` file-mode, component-library, CC0 asset-fetch, jurisdiction-standards, and construction-rule-check tools that need no SketchUp running, plus 7 built-in domain skills exposed as MCP prompts and MCP resources.
 - A **Ruby SketchUp plugin** — runs inside SketchUp 2025, listens on a local WebSocket (`127.0.0.1:9876`), and dispatches 67 JSON-RPC methods.
 - A **CLI** (`saie`, with legacy alias `sb`) — 26 subcommands for terminal control without an MCP host.
 - A **live MJPEG stream** — watch the SketchUp viewport in a local browser while an agent works.
@@ -366,13 +366,13 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for which keys are currently 
 | Document | What it covers |
 |---|---|
 | [INSTALL.md](docs/INSTALL.md) | Source install, SketchUp plugin setup, uninstall |
-| [AGENTS.md](AGENTS.md) | Agent skill index: when to read `sketchup-modelling`, `reading-drawings`, `construction-basics`, `construction-systems`, `lgs-framing`, and `takeoff-and-quantities` |
+| [AGENTS.md](AGENTS.md) | Agent skill index & mandatory project-intake rule: `project-intake`, `sketchup-modelling`, `reading-drawings`, `construction-basics`, `construction-systems`, `lgs-framing`, and `takeoff-and-quantities` |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every `saie.toml` field and env var |
 | [PORTS.md](docs/PORTS.md) | Local TCP ports and port-discovery files |
 | [MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 91 MCP tools with parameters and defaults |
 | [FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder (library → native tools → generate) and optional external generator boundaries (Sculta, `manifold3d`, `build123d`) |
-| [evals/README.md](evals/README.md) | Offline Stage 3 brief evaluations (`lgs_wall_panel`, `single_room_house`), `file_*` grading checks, and explicit reference plans |
+| [evals/README.md](evals/README.md) | Offline brief evaluations (`lgs_wall_panel`, `single_room_house`, `intake_extension_gaps`, `intake_workshop_skp`), `file_*` & intake grading checks, and explicit reference plans/replies |
 | [MCP_CLIENTS.md](docs/MCP_CLIENTS.md) | Claude Desktop, Claude Code, Cursor, Cline, and HTTP transport wiring |
 | [CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 26 `saie` / `sb` subcommands |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bridge design and 67 JSON-RPC handlers |

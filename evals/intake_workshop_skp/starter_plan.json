@@ -1,0 +1,47 @@
+{
+  "units": "mm",
+  "format": "vff",
+  "tags": ["Concrete_Slab", "Starter_Massing"],
+  "materials": [
+    {"name": "Concrete", "color": [180, 180, 175]},
+    {"name": "Massing_Grey", "color": [205, 195, 185]}
+  ],
+  "definitions": [
+    {
+      "name": "Existing_Slab_4200x3000x100",
+      "faces": [
+        {"points": [[0, 0, 0], [0, 3000, 0], [4200, 3000, 0], [4200, 0, 0]], "material": "Concrete"},
+        {"points": [[0, 0, 100], [4200, 0, 100], [4200, 3000, 100], [0, 3000, 100]], "material": "Concrete"},
+        {"points": [[0, 0, 0], [4200, 0, 0], [4200, 0, 100], [0, 0, 100]], "material": "Concrete"},
+        {"points": [[0, 3000, 0], [0, 3000, 100], [4200, 3000, 100], [4200, 3000, 0]], "material": "Concrete"},
+        {"points": [[0, 0, 0], [0, 0, 100], [0, 3000, 100], [0, 3000, 0]], "material": "Concrete"},
+        {"points": [[4200, 0, 0], [4200, 3000, 0], [4200, 3000, 100], [4200, 0, 100]], "material": "Concrete"}
+      ]
+    },
+    {
+      "name": "Starter_Wall_Shell_4200x3000x2400",
+      "faces": [
+        {"points": [[0, 0, 0], [0, 3000, 0], [4200, 3000, 0], [4200, 0, 0]], "material": "Massing_Grey"},
+        {"points": [[0, 0, 2400], [4200, 0, 2400], [4200, 3000, 2400], [0, 3000, 2400]], "material": "Massing_Grey"},
+        {"points": [[0, 0, 0], [4200, 0, 0], [4200, 0, 2400], [0, 0, 2400]], "material": "Massing_Grey"},
+        {"points": [[0, 3000, 0], [0, 3000, 2400], [4200, 3000, 2400], [4200, 3000, 0]], "material": "Massing_Grey"},
+        {"points": [[0, 0, 0], [0, 0, 2400], [0, 3000, 2400], [0, 3000, 0]], "material": "Massing_Grey"},
+        {"points": [[4200, 0, 0], [4200, 3000, 0], [4200, 3000, 2400], [4200, 0, 2400]], "material": "Massing_Grey"}
+      ]
+    }
+  ],
+  "instances": [
+    {
+      "definition": "Existing_Slab_4200x3000x100",
+      "name": "Existing_Concrete_Slab",
+      "tag": "Concrete_Slab",
+      "translation": [0, 0, 0]
+    },
+    {
+      "definition": "Starter_Wall_Shell_4200x3000x2400",
+      "name": "Starter_Massing_Block",
+      "tag": "Starter_Massing",
+      "translation": [0, 0, 100]
+    }
+  ]
+}

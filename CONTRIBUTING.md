@@ -99,9 +99,9 @@ saie/
 │       ├── cli/                 # saie / sb CLI (26 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
-├── skills/                      # Domain knowledge skills (sketchup-modelling, reading-drawings, construction-basics, construction-systems, lgs-framing, takeoff-and-quantities)
+├── skills/                      # Domain knowledge skills (project-intake, sketchup-modelling, reading-drawings, construction-basics, construction-systems, lgs-framing, takeoff-and-quantities)
 ├── rules/                       # Sourced public construction rule tables & jurisdiction lookup (jurisdictions.json, lgs_framing.json, timber_framing.json, openings_and_clearances.json, concrete.json, masonry.json)
-├── evals/                       # Offline brief evaluations (lgs_wall_panel, single_room_house) + file_* checkers & reference plans
+├── evals/                       # Offline brief evaluations (lgs_wall_panel, single_room_house, intake_extension_gaps, intake_workshop_skp) + file_* & intake checkers
 ├── AGENTS.md                    # Agent skill index and operating rules
 ├── examples/                    # Runnable examples (mcp_client_demo.py)
 ├── scripts/                     # Plugin installers (PowerShell + bash)

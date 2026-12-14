@@ -1,0 +1,24 @@
+====================================================================
+SHEET A101 — GROUND FLOOR EXTENSION PLAN
+Project: Single-Storey Rear Extension          Scale: 1:100 @ A3
+Units: Millimeters (mm)                        Revision: Rev A
+Location: [NOT STATED ON TITLE BLOCK]
+====================================================================
+
+PLAN DIMENSIONS (OVERALL EXTERNAL FOOTPRINT):
+- Overall extension width (East-West, along existing rear wall): 5400 mm
+- Extension projection (North-South, out from existing house):   3600 mm
+- Exterior wall thickness shown in plan:                         200 mm (nominal)
+
+OPENINGS SHOWN IN PLAN:
+- D1 (South exterior wall, centered): Sliding patio door, rough opening width = 2400 mm
+- W1 (East exterior wall):            Casement window, rough opening width = 1200 mm
+- W2 (West exterior wall):            Kitchen window, rough opening width = 900 mm
+- Existing opening (North wall):      3000 mm wide knock-through into existing kitchen
+
+GENERAL PLAN NOTES:
+1. Exterior walls: Framed stud wall (timber or LGS TBC), insulated cavity + cladding.
+2. Floor-to-ceiling height: See elevations/sections (not printed on A101).
+3. Window sill heights: W1 sill = 900 mm AFFL; W2 sill = [NOT SHOWN].
+4. All dimensions in mm unless noted otherwise. Comply with local residential code.
+====================================================================

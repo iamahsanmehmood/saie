@@ -39,6 +39,7 @@ EXPECTED_SKILLS = (
     "construction-basics",
     "construction-systems",
     "lgs-framing",
+    "project-intake",
     "reading-drawings",
     "sketchup-modelling",
     "takeoff-and-quantities",
