@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **91** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **92** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `drawing_read`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -459,6 +459,22 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 | `skp_format` | str | `"vff"` | Output `.skp` format: `"vff"` (SketchUp 2021+) or `"classic"` |
 | `max_mb` | float | `500.0` | Maximum cumulative download / uncompressed ZIP size in MB (checked before and during streaming) |
 | `overwrite` | bool | `False` | Allow replacing an existing downloaded asset (refused by default) |
+
+---
+
+## Drawing File Reader (no SketchUp needed) (1)
+
+Offline architectural and structural drawing reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only extraction; never modifies files or generates geometry.
+
+### `drawing_read(path, pages=None, include_vectors=True, max_entities=500)`
+Read a `.pdf` or `.dxf` drawing file directly instead of relying only on screenshots/images. On PDFs, extracts per-page text, dimension strings, scale notes, title-block fields, sheet index entries, paper size, and vector line segments in mm (flagging `is_likely_scanned: true` if neither text nor vectors are present). On DXFs, extracts units, layouts, extents, layers, lines, polylines, `DIMENSION` measurements/overrides, block definitions & placed `INSERT` attributes, `TEXT`/`MTEXT`, title-block fields, scale notes, and dimension strings.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a `.pdf` or `.dxf` drawing file on disk |
+| `pages` | list[int] \| None | `None` | PDF only: optional list of 1-based page numbers (omit to read all pages) |
+| `include_vectors` | bool | `True` | PDF only: extract vector line segments (in mm) when present |
+| `max_entities` | int | `500` | Cap on returned entity arrays per category/page (total counts are always exact) |
 
 ---
 

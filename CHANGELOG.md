@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Offline PDF & DXF Drawing Reader (`drawing_read`)
+- **New `src/su_mcp_bridge/core/drawing_read.py` module, MCP tool `drawing_read(path)` (92 MCP tools total / 22 offline), and CLI `saie drawing read <path>` (27 subcommands)**:
+  - **PDF support (via `pypdf>=4.0.0`, pure-Python BSD-3-Clause):** extracts per-page text, dimension strings (metric, imperial, pairs, spacing, levels, pitch), scale notes, title-block fields (sheet number, title, project, scale, revision, date), sheet index entries, paper size, and vector line segments in mm from PDF path operators (`q`/`Q`/`cm`/`m`/`l`/`re`/`h`), flagging raster-only PDFs with `is_likely_scanned: true`.
+  - **DXF support (via existing `ezdxf>=1.1.0`, MIT):** extracts `$INSUNITS` units, layouts, extents, layers with per-layer entity counts, `LINE` segments, `LWPOLYLINE`/`POLYLINE` vertices & perimeters, `DIMENSION` overrides & actual measurements, named block definitions and placed `INSERT` references with `ATTRIB` tags, `TEXT`/`MTEXT` annotations, title-block fields, scale notes, and dimension strings.
+  - Written fresh; read-only extraction only (refuses `.dwg` cleanly with export guidance).
+- **Updated `reading-drawings` skill, `AGENTS.md`, and `mcp.instructions`** to instruct agents to call `drawing_read(path)` on `.pdf` and `.dxf` files during intake before asking questions.
+- **Self-drawn PDF & DXF proof suite (`tests/unit/test_drawing_read.py`)**: programmatically draws two complete drawing sets (an LGS wall panel and a small single-room house, in both multi-sheet vector PDF and DXF) and reads back expected dimensions, sheet lists, title blocks, scales, vector lines, layers, polylines, blocks, and attributes offline (direct Python, MCP stdio, and CLI).
+
 ### Added — Project Intake Skill (`project-intake`), MCP Server Instructions & Offline Intake Evals
 - **New `project-intake` domain skill (`skills/project-intake/SKILL.md` + `reference-findings-and-questions.md`, exposed as MCP prompt #7 and MCP resources #13–#14)**:
   - Codifies SAIE's three-step project intake rule: (1) **analyse everything first** (brief, drawings, `.skp` files, photos, `standards_lookup`) and write a concise Findings Sheet; (2) **ask all open questions once** in a single grouped message (Location & Code, System & Sizes, Scope, Missing Dimensions, Conflicts) with a concrete proposed default on every question; (3) **work end-to-end without stopping for small things**, pausing again only for genuinely new blocking issues and stating why.
