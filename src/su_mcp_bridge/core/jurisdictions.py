@@ -103,6 +103,11 @@ def load_jurisdictions_table(rules_dir: pathlib.Path | None = None) -> dict[str,
             item["systems"] = merged_systems
         if not isinstance(item.get("systems"), dict):
             raise ValueError(f"Jurisdiction {item['code']!r} is missing 'systems'")
+        bc = item.get("building_code_in_force")
+        if not isinstance(bc, dict) or not str(bc.get("checked") or "").strip():
+            raise ValueError(
+                f"Jurisdiction {item['code']!r} building_code_in_force is missing 'checked' month"
+            )
         for sys_key in ("lgs", "timber", "concrete", "masonry"):
             if sys_key not in item["systems"]:
                 raise ValueError(f"Jurisdiction {item['code']!r} missing system {sys_key!r}")

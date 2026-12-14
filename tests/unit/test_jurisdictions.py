@@ -83,6 +83,7 @@ def test_jurisdictions_table_schema_covers_six_regions_and_subdivisions():
         assert bc["name"].strip()
         assert isinstance(bc["free_to_read"], bool)
         assert bc["url"].startswith("https://")
+        assert bc.get("checked") == "2026-12", f"Missing/stale checked date on {entry['code']}"
         for sys_name in ("lgs", "timber", "concrete", "masonry"):
             sys_block = entry["systems"][sys_name]
             assert sys_block["residential"], f"{entry['code']}/{sys_name} missing residential"
@@ -169,6 +170,29 @@ def test_standards_lookup_disambiguates_ca_and_filters_by_system():
     assert list(nz["standards"].keys()) == ["concrete"]
     assert nz["saie_bundled_rule_count"] == 0
     assert "bundled_rules_note" in nz
+
+
+def test_dec_2026_editions_verified_across_updated_jurisdictions():
+    assert "2025 Edition" in standards_lookup("US-CA")["building_code_in_force"]["edition"]
+    assert "1 January 2026" in standards_lookup("US-CA")["building_code_in_force"]["edition"]
+    assert "9th Edition" in standards_lookup("US-FL")["building_code_in_force"]["edition"]
+    assert "2025 Uniform Code" in standards_lookup("US-NY")["building_code_in_force"]["edition"]
+    assert "NBC 2025" in standards_lookup("CA")["building_code_in_force"]["edition"]
+    assert "NBC 2020" in standards_lookup("CA-ON")["building_code_in_force"]["edition"]
+    assert "NBC 2020" in standards_lookup("CA-BC")["building_code_in_force"]["edition"]
+    assert "NBC 2020" in standards_lookup("CA-AB")["building_code_in_force"]["edition"]
+    assert "17 April 2025" in standards_lookup("CA-QC")["building_code_in_force"]["edition"]
+    assert "NCC 2025" in standards_lookup("AU")["building_code_in_force"]["edition"]
+    assert "1 May 2026" in standards_lookup("AU-VIC")["building_code_in_force"]["edition"]
+    assert "1 May 2027" in standards_lookup("AU-NSW")["building_code_in_force"]["edition"]
+    assert "1 May 2027" in standards_lookup("AU-QLD")["building_code_in_force"]["edition"]
+    assert "30 April 2027" in standards_lookup("AU-WA")["building_code_in_force"]["edition"]
+    assert "April 2026" in standards_lookup("UK-SCT")["building_code_in_force"]["edition"]
+    assert "October 2012" in standards_lookup("UK-NIR")["building_code_in_force"]["edition"]
+    assert "2012 Edition" in standards_lookup("EU-IE")["building_code_in_force"]["edition"]
+    nz_lgs = standards_lookup("NZ", system="lgs")["standards"]["lgs"]["residential"][0]
+    assert nz_lgs["free_to_read"] is True
+    assert "nashnz.org.nz" in nz_lgs["url"]
 
 
 def test_check_rules_list_location_filtering_and_no_location_notice():
