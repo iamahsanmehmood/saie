@@ -969,6 +969,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_c_mas.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_drw = sub.add_parser(
+        "drawing",
+        help="Offline PDF and DXF drawing file reader (no SketchUp needed)",
+    )
+    drw_sub = p_drw.add_subparsers(dest="drawing_command")
+
+    p_d_read = drw_sub.add_parser(
+        "read",
+        help="Read text, dimensions, title blocks, sheet index, layers, and vectors from PDF/DXF",
+    )
+    p_d_read.add_argument("path", help="Path to .pdf or .dxf drawing file")
+    p_d_read.add_argument(
+        "--pages",
+        default="",
+        help="PDF only: comma-separated 1-based page numbers (e.g. 1,2,3)",
+    )
+    p_d_read.add_argument(
+        "--no-vectors",
+        action="store_true",
+        default=False,
+        help="PDF only: skip extracting vector line segments",
+    )
+    p_d_read.add_argument(
+        "--max-entities",
+        type=int,
+        default=500,
+        help="Cap on returned entity arrays per category/page (default: 500)",
+    )
+    p_d_read.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -1967,6 +1997,60 @@ def cmd_check(args):
         return
 
 
+def cmd_drawing(args):
+    """Offline PDF and DXF drawing file reader (no SketchUp needed)."""
+    from su_mcp_bridge.core.drawing_read import drawing_read
+
+    subcmd = getattr(args, "drawing_command", None)
+    if not subcmd:
+        print(
+            "Usage: saie drawing read <path> [--pages 1,2] [--no-vectors] [--json]", file=sys.stderr
+        )
+        sys.exit(1)
+
+    as_json = bool(getattr(args, "json", False))
+    if subcmd == "read":
+        pages_list: list[int] | None = None
+        if args.pages:
+            try:
+                pages_list = [int(tok.strip()) for tok in args.pages.split(",") if tok.strip()]
+            except ValueError:
+                _emit_file_result(
+                    {
+                        "error": f"Invalid --pages value {args.pages!r}; expected comma-separated integers."
+                    },
+                    as_json,
+                )
+        result = drawing_read(
+            args.path,
+            pages=pages_list,
+            include_vectors=not args.no_vectors,
+            max_entities=args.max_entities,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        if result["format"] == "pdf":
+            print(
+                f"PDF Drawing: {result['path']} — {result['pages_read']}/{result['page_count']} page(s), "
+                f"{len(result['all_dimension_strings'])} dimension string(s), "
+                f"{result['total_vector_lines']} vector line(s)"
+            )
+            for s in result["sheet_index"]:
+                print(
+                    f"  Page {s['page']}: {s.get('sheet_number') or '?'} — "
+                    f"{s.get('sheet_title') or '(untitled)'} (scale={s.get('scale') or '?'})"
+                )
+        else:
+            c = result["counts"]
+            print(
+                f"DXF Drawing: {result['path']} ({result['dxf_version']}, units={result['units']}) — "
+                f"{c['layers']} layers, {c['lines']} lines, {c['polylines']} polylines, "
+                f"{c['dimensions']} dims, {c['block_inserts']} inserts, {c['texts']} texts"
+            )
+        return
+
+
 DISPATCH = {
     "ping": cmd_ping,
     "status": cmd_status,
@@ -1994,6 +2078,7 @@ DISPATCH = {
     "library": cmd_library,
     "asset": cmd_asset,
     "check": cmd_check,
+    "drawing": cmd_drawing,
 }
 
 

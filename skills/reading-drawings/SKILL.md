@@ -7,6 +7,11 @@ description: How a construction drawing set is organised (title blocks, revision
 
 Read this skill before interpreting, measuring, verifying, or modelling from any architectural or structural drawing set. Companion lookup tables (discipline prefixes, abbreviations, metric/imperial scales, line-type and hatch glossary, cross-sheet audit checklist) live in [reference-symbols-and-checklists.md](reference-symbols-and-checklists.md) (MCP resource `saie://skills/reading-drawings/reference-symbols-and-checklists.md`).
 
+> **Use `drawing_read(path)` on PDF and DXF files first:** When the user provides `.pdf` or `.dxf` drawing files, call SAIE's offline `drawing_read(path)` tool (CLI: `saie drawing read <path>`) instead of relying only on screenshots or rendered images.
+> - On **PDF** files, `drawing_read` extracts per-page text, dimension strings, scale notes, title-block fields, sheet index entries, paper size, and vector line segments (in mm) when CAD vectors exist — and flags `is_likely_scanned: true` when the PDF is a raster scan requiring visual inspection.
+> - On **DXF** files, `drawing_read` extracts units (`$INSUNITS`), layers, lines, polylines, `DIMENSION` measurements/overrides, blocks & placed `INSERT` attributes (title blocks, door/window tags), `TEXT`/`MTEXT`, layouts, and extents directly from the CAD data.
+> - Combine `drawing_read` output with `project-intake` to build your Findings Sheet before asking your grouped intake questions.
+
 ---
 
 ## 1. Five Non-Negotiable Method Rules

@@ -64,8 +64,8 @@ mcp = MCPServer(
         ".skp files directly on disk using file_* tools with no SketchUp running. "
         "MANDATORY PROJECT INTAKE (analyse first, ask once, then work): "
         "1) Before creating or modifying any model geometry, read everything the user gave "
-        "(brief, drawings, .skp files, photos) with SAIE's read-only tools (file_info, "
-        "file_tree, file_quantities, standards_lookup, etc.) and write a short Findings Sheet "
+        "(brief, drawings, .skp files, photos) with SAIE's read-only tools (drawing_read, "
+        "file_info, file_tree, file_quantities, standards_lookup, etc.) and write a short Findings Sheet "
         "covering what each drawing/file shows, scales, construction system, project location "
         "and its standards (or Not Known — never guess), clear quantities/dimensions, and "
         "every gap or conflict. "
@@ -2592,6 +2592,46 @@ def check_masonry_elements(
         tolerance_mm=tolerance_mm,
         include_hidden=include_hidden,
         location=location,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def drawing_read(
+    path: str,
+    pages: list[int] | None = None,
+    include_vectors: bool = True,
+    max_entities: int = 500,
+) -> str:
+    """Read a PDF or DXF architectural/structural drawing file offline (no SketchUp needed).
+
+    Reads drawing files directly instead of relying only on screenshots/images:
+    - For **PDF** (via ``pypdf``): extracts per-page text, dimension strings, scale notes,
+      title-block fields (sheet number, title, project, scale, revision, date), sheet index
+      entries, paper size, and vector line segments (in mm) where the PDF has vector CAD
+      paths (flagging ``is_likely_scanned: true`` when a PDF has no text or vectors).
+    - For **DXF** (via ``ezdxf``): extracts units, layouts, extents, layers, lines,
+      polylines (``LWPOLYLINE``/``POLYLINE``), ``DIMENSION`` entities (overrides + actual
+      measurements), block definitions and placed ``INSERT`` references (with ``ATTRIB``
+      fields), ``TEXT``/``MTEXT`` annotations, title-block fields, scale notes, and
+      dimension strings.
+
+    Read-only extraction only; never modifies files or generates geometry.
+
+    Args:
+        path: Path to a ``.pdf`` or ``.dxf`` drawing file on disk.
+        pages: Optional list of 1-based page numbers to read (PDF only; omit for all pages).
+        include_vectors: PDF only — extract vector line segments in mm (default True).
+        max_entities: Cap on returned entity arrays per category/page (default 500;
+            total counts are always exact).
+    """
+    from su_mcp_bridge.core.drawing_read import drawing_read as _drawing_read
+
+    result = _drawing_read(
+        path=path,
+        pages=pages,
+        include_vectors=include_vectors,
+        max_entities=max_entities,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
