@@ -1,6 +1,6 @@
 # MCP Tools Reference
 
-Complete reference for all **92** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **93** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
@@ -287,9 +287,9 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (10)
+## File mode (no SketchUp needed) (11)
 
-These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all ten tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
+These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -396,6 +396,25 @@ Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or W
 | `format` | str | `"vff"` | Output `.skp` container format: `"vff"` (SketchUp 2021+) or `"classic"` |
 | `overwrite` | bool | `False` | Allow replacing an existing `out_skp` (refused by default) |
 | `attributes` | dict \| None | `None` | Optional `{dict_name: {key: value}}` attributes attached to the component definition and placed instance |
+
+### `file_view(path, view="iso_se", width=1024, height=768, out_path="", target=None, tag=None, include_hidden=False, cut_z_mm=None, cut_plane=None, show_edges=True, show_dimensions=True, background="#f4f6f8", max_triangles=250000)`
+Render an offline parallel-projection PNG of a `.skp` file directly from `openskp.SkpFile.parse()` using NumPy and Pillow (no SketchUp, no GPU). Uses a per-pixel depth buffer for occlusion, front/back material colours (handling mirrored components with negative determinant), back-to-front alpha blending for transparent faces, simple two-light shading, and depth-tested model edges on top. Returns the PNG inline (like `view_snapshot`) alongside JSON metadata containing the exact `overall_dimensions_mm` (`width_mm`, `depth_mm`, `height_mm` — matching the HUD bar drawn on the image), `bounds_mm`, `camera`, `counts`, `cut`, and `render_ms`. Refuses files exceeding `max_triangles` with a clear error.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a VFF or classic `.skp` file on disk |
+| `view` | str | `"iso_se"` | Parallel view preset: `"top"`/`"plan"`, `"bottom"`, `"front"`, `"back"`, `"left"`, `"right"`, `"iso"`/`"iso_se"`, `"iso_sw"`, `"iso_ne"`, `"iso_nw"`, `"iso_se_bottom"`, `"iso_sw_bottom"`, `"iso_ne_bottom"`, `"iso_nw_bottom"` |
+| `width` / `height` | int | `1024` / `768` | Output PNG dimensions in pixels (`64..4096`) |
+| `out_path` | str | `""` | Optional disk path to also write the rendered PNG |
+| `target` | str \| None | `None` | Optional instance path/name/GUID, definition name/GUID, or `"root"` to isolate and zoom to |
+| `tag` | str \| None | `None` | Optional tag/layer name (case-insensitive) to isolate and zoom to |
+| `include_hidden` | bool | `False` | Include hidden entities and hidden tags |
+| `cut_z_mm` | float \| None | `None` | Optional horizontal section-cut height in mm (keeps `z <= cut_z_mm`) |
+| `cut_plane` | dict \| None | `None` | Optional general section plane (`{"normal": [nx,ny,nz], "offset_mm": d}` or `"point_mm"` or `{"axis": "x"\|"y"\|"z", "value_mm": v, "keep": "below"\|"above"}`) |
+| `show_edges` | bool | `True` | Draw depth-tested hard model edges (and cut edges) on top |
+| `show_dimensions` | bool | `True` | Draw top header with overall `W x D x H mm`, bottom scale bar, and XYZ axis triad |
+| `background` | str | `"#f4f6f8"` | Background hex colour |
+| `max_triangles` | int | `250000` | Triangle ceiling before refusing oversized files |
 
 ---
 

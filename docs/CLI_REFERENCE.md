@@ -187,6 +187,9 @@ Validate a declarative JSON geometry plan (see [docs/FILE_BUILD_SCHEMA.md](FILE_
 ### `saie file import-mesh <mesh_path> <out_skp> [options]`
 Import a `.glb` or `.obj` (+ `.mtl`) mesh into a single-component `.skp` file via OpenSKP without SketchUp. Scales coordinates to mm (assumes meters by default; override with `--input-units mm|cm|m|in|ft`), converts up-axis (`--up-axis auto|y|z`), places origin at bottom centre (disable with `--no-center-bottom`), merges coplanar same-material triangles (`--no-merge-coplanar`, `--coplanar-angle-deg 0.5`), softens shared edges up to `--soften-angle-deg 20.0`, keeps materials/colours, and refuses to overwrite an existing `<out_skp>` unless `--overwrite` is passed. Supports `--name`, `--format vff|classic`, and `--json`.
 
+### `saie file view <path> [--view iso_se] [--out out.png] [--width 1024] [--height 768] [--target NAME] [--tag TAG] [--include-hidden] [--cut-z MM] [--cut-plane NX,NY,NZ,OFFSET] [--no-edges] [--no-dimensions] [--background #HEX] [--max-triangles 250000] [--json]`
+Render an offline parallel-projection PNG of `<path>` via NumPy and Pillow without SketchUp or GPU. Writes `<out>` (default `<stem>_<view>.png` next to `<path>`) with a depth buffer, front/back materials, transparency, shading, depth-tested edges, optional section cut, and overall `W x D x H mm` HUD bar, and prints the exact dimensions and geometry counts.
+
 ---
 
 ## Component Library Commands (no SketchUp needed)

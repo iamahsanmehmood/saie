@@ -14,7 +14,7 @@ Before creating or modifying any model geometry, follow this three-step intake l
 Read **every** input the user gave you using SAIE's read-only tools before writing a single geometry call:
 - **Brief & emails/notes:** Extract stated dimensions, construction system, deliverables, location, and constraints.
 - **Drawings & schedules:** Read every sheet carefully (plan, elevation, section, detail, framing layout, door/window schedule). Note printed scales, unit system, and title-block dates/revisions. Cross-check overall dimensions against chains and sheet-to-sheet matches (see `reading-drawings`).
-- **Existing `.skp` files:** Inspect them offline with `file_info`, `file_tree`, `file_inspect`, and `file_quantities` (or `scene_summary` / `deep_scan` if live) to record actual modelled bounds, counts, tags, and discrepancies against the brief.
+- **Existing `.skp` files:** Inspect them offline with `file_info`, `file_tree`, `file_inspect`, `file_quantities`, and `file_view` (or `scene_summary` / `deep_scan` / `view_snapshot` if live) to record actual modelled bounds, visual layout, counts, tags, and discrepancies against the brief.
 - **Photos / reference images:** Note visible system cues (e.g., cavity brick, timber stud, LGS track, gable vs hip roof, slab edge) without inventing unseen dimensions.
 - **Project location & standards:** If the user named a country, state, or province, call `standards_lookup(location, system)` to identify the governing model building code, residential/structural standards, free-to-read access, and AHJ local-amendment caveat. If no location was given, record **Location: Not Known** — never guess a jurisdiction.
 
@@ -50,7 +50,7 @@ Immediately after the Findings Sheet — in the **same single message** — ask 
 
 Once the user confirms defaults or answers your grouped questions:
 - **Execute end-to-end** without pausing for minor, non-blocking decisions (tag naming conventions, helper geometry order, camera presets, export subfolder names, minor styling).
-- **Verify as you build** using SAIE's offline `file_*` / `check_*` tools (passing `location` when known) or live `verify_model` / `view_snapshot` tools.
+- **Verify as you build** using SAIE's offline `file_*` / `check_*` tools (passing `location` when known) and visually inspect the finished `.skp` with `file_view` (e.g. `iso_se`, `front`, and `top` with `cut_z_mm`), or live `verify_model` / `view_snapshot` tools.
 - **Ask again ONLY when something new and blocking appears** (for example, a newly discovered geometric impossibility, a damaged/unreadable file, or a newly introduced contradiction that cannot be resolved from the confirmed answers). When you must pause, state clearly **why it blocks continuing** and propose a concrete default fix.
 
 ---

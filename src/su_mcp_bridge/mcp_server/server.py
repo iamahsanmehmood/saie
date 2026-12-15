@@ -65,7 +65,7 @@ mcp = MCPServer(
         "MANDATORY PROJECT INTAKE (analyse first, ask once, then work): "
         "1) Before creating or modifying any model geometry, read everything the user gave "
         "(brief, drawings, .skp files, photos) with SAIE's read-only tools (drawing_read, "
-        "file_info, file_tree, file_quantities, standards_lookup, etc.) and write a short Findings Sheet "
+        "file_info, file_tree, file_quantities, file_view, standards_lookup, etc.) and write a short Findings Sheet "
         "covering what each drawing/file shows, scales, construction system, project location "
         "and its standards (or Not Known — never guess), clear quantities/dimensions, and "
         "every gap or conflict. "
@@ -74,8 +74,9 @@ mcp = MCPServer(
         "concrete proposed default on every question so the user can accept in one reply. "
         "Never start modelling before intake when gaps or conflicts exist, and never ask "
         "one question at a time. "
-        "3) Once confirmed, work end-to-end without stopping for small things; ask again "
-        "only when something new and blocking appears, and explain why it blocks continuing. "
+        "3) Once confirmed, work end-to-end without stopping for small things; visually inspect "
+        "every .skp you build offline with file_view (e.g. iso_se, front, top with cut_z_mm) "
+        "and run checks; ask again only when something new and blocking appears, and explain why it blocks continuing. "
         "Before calling tools, read the relevant domain skill via MCP prompts or "
         "MCP resources (see AGENTS.md at the repo root for when to read each): "
         "'project-intake' (saie://skills/project-intake), "
@@ -2119,6 +2120,89 @@ def file_import_mesh(
         attributes=attributes,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_view(
+    path: str,
+    view: str = "iso_se",
+    width: int = 1024,
+    height: int = 768,
+    out_path: str = "",
+    target: str | None = None,
+    tag: str | None = None,
+    include_hidden: bool = False,
+    cut_z_mm: float | None = None,
+    cut_plane: dict[str, Any] | None = None,
+    show_edges: bool = True,
+    show_dimensions: bool = True,
+    background: str = "#f4f6f8",
+    max_triangles: int = 250_000,
+):
+    """Render an offline parallel-projection PNG of a .skp file (no SketchUp, no GPU).
+
+    Draws the model directly from ``openskp.SkpFile.parse()`` using NumPy and Pillow
+    with a per-pixel depth buffer, front/back material colours, alpha-blended
+    transparency, simple two-light shading, and depth-tested model edges on top.
+    Returns the rendered PNG inline (like ``view_snapshot``) alongside JSON metadata
+    containing the exact overall width, depth, and height in mm (matching the HUD bar
+    drawn on the image).
+
+    Use this after ``file_build`` or ``file_import_mesh`` — or during project intake
+    on an existing ``.skp`` — so you can visually verify proportions, openings,
+    orientation, and section cuts without running SketchUp.
+
+    Args:
+        path: Path to a VFF or classic ``.skp`` file on disk.
+        view: Camera preset (parallel projection): ``"top"`` (or ``"plan"``),
+            ``"bottom"``, ``"front"``, ``"back"``, ``"left"``, ``"right"``, or
+            isometric from any corner (``"iso"``/``"iso_se"``, ``"iso_sw"``,
+            ``"iso_ne"``, ``"iso_nw"``, ``"iso_se_bottom"``, ``"iso_sw_bottom"``,
+            ``"iso_ne_bottom"``, ``"iso_nw_bottom"``).
+        width: Output image width in pixels (64..4096, default 1024).
+        height: Output image height in pixels (64..4096, default 768).
+        out_path: Optional file path to also save the PNG on disk.
+        target: Optional component/group instance path, name, GUID, definition name,
+            or ``"root"`` to isolate and zoom to.
+        tag: Optional tag/layer name (case-insensitive) to isolate and zoom to.
+        include_hidden: Include hidden entities and hidden tags (default False).
+        cut_z_mm: Optional horizontal section-cut height in mm (keeps geometry with
+            ``z <= cut_z_mm`` so a ``"top"`` plan view reveals walls and openings).
+        cut_plane: Optional general section plane — either
+            ``{"normal": [nx, ny, nz], "offset_mm": d}`` (or ``"point_mm": [x, y, z]``)
+            or ``{"axis": "x"|"y"|"z", "value_mm": v, "keep": "below"|"above"}``.
+        show_edges: Draw depth-tested hard model edges on top (default True).
+        show_dimensions: Draw header bar with overall W x D x H mm, scale bar, and
+            XYZ triad (default True).
+        background: Background hex colour (default ``"#f4f6f8"``).
+        max_triangles: Triangle ceiling before refusing oversized files (default 250000).
+    """
+    from su_mcp_bridge.core.file_view import file_view as _file_view
+
+    result = _file_view(
+        path,
+        view=view,
+        width=width,
+        height=height,
+        out_path=out_path,
+        target=target,
+        tag=tag,
+        include_hidden=include_hidden,
+        cut_z_mm=cut_z_mm,
+        cut_plane=cut_plane,
+        show_edges=show_edges,
+        show_dimensions=show_dimensions,
+        background=background,
+        max_triangles=max_triangles,
+        return_bytes=True,
+    )
+    if "error" in result:
+        return json.dumps(result, indent=2, ensure_ascii=False)
+    png_bytes = result.pop("png_bytes")
+    return [
+        MCPImage(data=png_bytes, format="png"),
+        json.dumps(result, indent=2, ensure_ascii=False),
+    ]
 
 
 # ===========================================================================

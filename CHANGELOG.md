@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Offline `.skp` Software Renderer (`file_view`, `saie file view`)
+- **New `src/su_mcp_bridge/core/file_view.py` module, MCP tool `file_view` (93 MCP tools total / 23 offline), and CLI `saie file view <path>`:**
+  - Renders parallel-projection PNG images directly from `openskp.SkpFile.parse()` using only existing dependencies (`openskp`, `numpy`, `Pillow`, `mapbox_earcut`) — no SketchUp, no GPU, and immune to openskp #903 (`build_scene()` shifting nested parts under far-away components).
+  - Supports `top`/`plan`, `bottom`, `front`, `back`, `left`, `right`, and isometric views from all 8 corners (`iso`/`iso_se`, `iso_sw`, `iso_ne`, `iso_nw`, `iso_*_bottom`), optional `target` (component/instance/definition/`root`) and `tag` isolation/zoom, and `include_hidden` toggle.
+  - Uses a per-pixel float32 depth buffer for opaque occlusion, deterministic coplanar front-over-back tie-breaking, correct front/back material colours (including mirrored components with `det(M) < 0`), depth-tested back-to-front alpha blending for transparent faces, simple two-light architectural shading, and depth-tested hard model edges drawn on top.
+  - Supports exact Sutherland-Hodgman section-plane clipping (`cut_z_mm` or general `cut_plane`) with cut-section edges drawn cleanly so plan views reveal walls and openings.
+  - Draws overall `W x D x H mm`, scale bar, and XYZ axis triad on the PNG, and returns the exact same dimensions in the text reply alongside the inline PNG image in MCP (like `view_snapshot`).
+  - Enforces an explicit `max_triangles` limit (default `250,000`) refusing oversized files cleanly.
+- **Updated `sketchup-modelling`, `project-intake`, `AGENTS.md`, and `mcp.instructions`** to visually inspect built/existing `.skp` models offline via `file_view`.
+- **Proof test suite (`tests/unit/test_file_view.py`)**: verifies exact corner pixel positions across cardinal and iso views, depth-buffer occlusion (including interlocking boxes), front/back colours, transparency blending & hiding behind opaque geometry, mirrored components (`det < 0`), section-cut opening visibility (`cut_z_mm` and `cut_plane`), hidden entity/tag filtering, `target`/`tag` zoom, far-away nested component regression (`openskp #903`), triangle-limit refusal, MCP stdio inline PNG + text return, and `saie file view` CLI.
+
 ### Changed — Portable Relative Thumbnail Paths in `library_index`
 - Stored extracted thumbnail paths (`thumbnail.path`) in `.saie_library_index.json` relative to the index file's directory (e.g. `.saie_library_thumbs/<hash>.png`) instead of absolute paths, returned resolved `thumbnail.abs_path` in `library_index` and `library_search` responses so callers/agents can open thumbnails directly regardless of working directory, and resolved moved `file_path` entries cleanly so relocating a library folder preserves thumbnails and cache hits.
 - Documented in `docs/MCP_TOOLS.md` and the `library_index` / `library_search` docstrings that both the index JSON and `.saie_library_thumbs/` folder are written inside `folder` unless `index_path` is given, and that callers should open `thumbnail.abs_path`.
