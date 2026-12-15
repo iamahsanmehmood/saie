@@ -2144,10 +2144,13 @@ def library_index(
     (``<folder>/.saie_library_index.json``) and the thumbnail folder
     (``<folder>/.saie_library_thumbs/``) are written inside ``folder`` (when
     ``index_path`` is given, ``.saie_library_thumbs/`` is written next to
-    ``index_path``). Thumbnail paths are stored relative to the index file's
-    directory so moving the library folder keeps references valid. A per-file
-    cache key ``(path, size_bytes, mtime_ns)`` ensures subsequent runs only
-    re-parse new or changed files. Never indexes any default directory.
+    ``index_path``). On disk, ``thumbnail.path`` is stored relative to the
+    index file's directory so moving the library folder keeps references valid;
+    returned entries also include ``thumbnail.abs_path`` (resolved against the
+    index directory) — open ``thumbnail.abs_path`` directly when reading an
+    image. A per-file cache key ``(path, size_bytes, mtime_ns)`` ensures
+    subsequent runs only re-parse new or changed files. Never indexes any
+    default directory.
 
     Args:
         folder: Path to a folder containing ``.skp`` files (required).
@@ -2185,8 +2188,10 @@ def library_search(
 
     Matches all query words (case-insensitive) against component names,
     file names, definitions, tags, and materials, and supports width (X),
-    depth (Y), and height (Z) size range filters in mm. Run ``library_index``
-    on ``folder`` first; never searches a default directory.
+    depth (Y), and height (Z) size range filters in mm. Returned matches with
+    thumbnails include both the portable relative ``thumbnail.path`` and the
+    resolved ``thumbnail.abs_path`` (open ``thumbnail.abs_path`` directly). Run
+    ``library_index`` on ``folder`` first; never searches a default directory.
 
     Args:
         query: Space-separated keywords to match against names, definitions, tags, materials.

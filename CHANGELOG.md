@@ -7,9 +7,9 @@ All notable changes to this project will be documented in this file.
 ## [1.0.0] - Unreleased
 
 ### Changed — Portable Relative Thumbnail Paths in `library_index`
-- Stored extracted thumbnail paths in `.saie_library_index.json` relative to the index file's directory (e.g. `.saie_library_thumbs/<hash>.png`) instead of absolute paths, resolved relative thumbnail paths during cache validation, and resolved moved `file_path` entries cleanly in `library_search` and cached `library_index` runs so relocating a library folder preserves thumbnails and cache hits.
-- Documented in `docs/MCP_TOOLS.md` and the `library_index` docstring that both the index JSON and `.saie_library_thumbs/` folder are written inside `folder` unless `index_path` is given.
-- Added a moved-folder test in `tests/unit/test_library.py` verifying thumbnail path portability, search results, and zero-reparse cache hits after moving an indexed library folder.
+- Stored extracted thumbnail paths (`thumbnail.path`) in `.saie_library_index.json` relative to the index file's directory (e.g. `.saie_library_thumbs/<hash>.png`) instead of absolute paths, returned resolved `thumbnail.abs_path` in `library_index` and `library_search` responses so callers/agents can open thumbnails directly regardless of working directory, and resolved moved `file_path` entries cleanly so relocating a library folder preserves thumbnails and cache hits.
+- Documented in `docs/MCP_TOOLS.md` and the `library_index` / `library_search` docstrings that both the index JSON and `.saie_library_thumbs/` folder are written inside `folder` unless `index_path` is given, and that callers should open `thumbnail.abs_path`.
+- Added a moved-folder test in `tests/unit/test_library.py` verifying on-disk relative `thumbnail.path`, direct opening of returned `thumbnail.abs_path` after moving the folder, search results, and zero-reparse cache hits.
 
 ### Added — Offline PDF & DXF Drawing Reader (`drawing_read`)
 - **New `src/su_mcp_bridge/core/drawing_read.py` module, MCP tool `drawing_read(path)` (92 MCP tools total / 22 offline), and CLI `saie drawing read <path>` (27 subcommands)**:

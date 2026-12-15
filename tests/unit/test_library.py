@@ -596,25 +596,45 @@ def test_moved_library_folder_keeps_relative_thumbnail_paths_and_cache_valid(
     rel_thumb = chair_raw["thumbnail"]["path"]
     assert not pathlib.Path(rel_thumb).is_absolute()
     assert rel_thumb.startswith(".saie_library_thumbs/")
+    assert "abs_path" not in chair_raw["thumbnail"]
     assert (orig_dir / rel_thumb).is_file()
+
+    # Returned library_index entry includes resolved abs_path that opens directly
+    chair_res1 = next(e for e in res1["entries"] if e["rel_path"] == "Oak_Dining_Chair.skp")
+    assert chair_res1["thumbnail"]["path"] == rel_thumb
+    assert pathlib.Path(chair_res1["thumbnail"]["abs_path"]).resolve() == (
+        orig_dir / rel_thumb
+    ).resolve()
+    with Image.open(chair_res1["thumbnail"]["abs_path"]) as img1:
+        assert img1.size == (128, 102)
 
     # Move the entire library folder (including .saie_library_index.json and .saie_library_thumbs/)
     moved_dir = tmp_path / "relocated_lib"
     shutil.move(str(orig_dir), str(moved_dir))
     assert not orig_dir.exists()
 
-    # 1. Search immediately after moving (without re-indexing): thumbnail & file_path stay valid
+    # Run from an unrelated working directory so opening relative thumbnail.path directly would fail
+    other_cwd = tmp_path / "unrelated_cwd"
+    other_cwd.mkdir()
+    monkeypatch.chdir(other_cwd)
+    assert not pathlib.Path(rel_thumb).exists()
+
+    # 1. Search immediately after moving (without re-indexing): abs_path opens directly & file_path stays valid
     srch = library_search(query="chair", folder=str(moved_dir))
     assert "error" not in srch
     assert len(srch["matches"]) == 1
     match = srch["matches"][0]
     assert match["thumbnail"]["path"] == rel_thumb
     assert not pathlib.Path(match["thumbnail"]["path"]).is_absolute()
-    assert (moved_dir / match["thumbnail"]["path"]).is_file()
+    expected_moved_thumb = (moved_dir / rel_thumb).resolve()
+    assert pathlib.Path(match["thumbnail"]["abs_path"]).is_absolute()
+    assert pathlib.Path(match["thumbnail"]["abs_path"]).resolve() == expected_moved_thumb
+    with Image.open(match["thumbnail"]["abs_path"]) as img_srch:
+        assert img_srch.size == (128, 102)
     assert pathlib.Path(match["file_path"]).resolve() == (moved_dir / "Oak_Dining_Chair.skp").resolve()
     assert pathlib.Path(match["file_path"]).is_file()
 
-    # 2. Re-indexing the moved folder gets a full cache hit (0 re-parses) and updates file_path
+    # 2. Re-indexing the moved folder gets a full cache hit (0 re-parses), keeps JSON relative, and returns valid abs_path
     parsed_calls: list[str] = []
     orig_index_single = library_mod._index_single_file
 
@@ -631,7 +651,17 @@ def test_moved_library_folder_keeps_relative_thumbnail_paths_and_cache_valid(
     assert res2["cached_count"] == 5
     chair_after = next(e for e in res2["entries"] if e["rel_path"] == "Oak_Dining_Chair.skp")
     assert chair_after["thumbnail"]["path"] == rel_thumb
-    assert (moved_dir / chair_after["thumbnail"]["path"]).is_file()
+    assert pathlib.Path(chair_after["thumbnail"]["abs_path"]).resolve() == expected_moved_thumb
+    with Image.open(chair_after["thumbnail"]["abs_path"]) as img_after:
+        assert img_after.size == (128, 102)
     assert pathlib.Path(chair_after["file_path"]).resolve() == (
         moved_dir / "Oak_Dining_Chair.skp"
     ).resolve()
+
+    # Persisted index JSON on disk still stores relative path only (no stale abs_path)
+    raw_idx_after = json.loads((moved_dir / INDEX_FILENAME).read_text(encoding="utf-8"))
+    chair_raw_after = next(
+        e for e in raw_idx_after["entries"] if e["rel_path"] == "Oak_Dining_Chair.skp"
+    )
+    assert chair_raw_after["thumbnail"]["path"] == rel_thumb
+    assert "abs_path" not in chair_raw_after["thumbnail"]

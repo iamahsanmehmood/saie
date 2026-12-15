@@ -404,7 +404,7 @@ Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or W
 Offline component library tools backed by `openskp` (`core/library.py`). Never index or search a default directory — callers always supply `folder` (or `index_path`).
 
 ### `library_index(folder, index_path="", recursive=True, thumbnails=True)`
-Scan every `.skp` file under `folder` and save a JSON index containing per-file metadata: `name`, `file_path`, `bounds_mm`, `origin_relative_to_bounds` (`bottom_center`, `bottom_min_corner`, etc.), `face_count`, `edge_count`, `instance_count`, `definitions`, `tags`, `materials`, and a resized PNG `thumbnail` (`<= 128 px`) if a non-placeholder VFF preview image exists. Unless `index_path` is given, both the index file (`<folder>/.saie_library_index.json`) and the thumbnail folder (`<folder>/.saie_library_thumbs/`) are written inside `folder`; when `index_path` is given, `.saie_library_thumbs/` is written beside `index_path`. Thumbnail paths in the index are stored **relative to the index file's directory** so moving the library folder keeps thumbnail paths valid. Each entry stores a `cache_key` (`path`, `size_bytes`, `mtime_ns`) so subsequent calls only re-parse new or changed files.
+Scan every `.skp` file under `folder` and save a JSON index containing per-file metadata: `name`, `file_path`, `bounds_mm`, `origin_relative_to_bounds` (`bottom_center`, `bottom_min_corner`, etc.), `face_count`, `edge_count`, `instance_count`, `definitions`, `tags`, `materials`, and a resized PNG `thumbnail` (`<= 128 px`) if a non-placeholder VFF preview image exists. Unless `index_path` is given, both the index file (`<folder>/.saie_library_index.json`) and the thumbnail folder (`<folder>/.saie_library_thumbs/`) are written inside `folder`; when `index_path` is given, `.saie_library_thumbs/` is written beside `index_path`. On disk, `thumbnail.path` is stored **relative to the index file's directory** so moving the library folder keeps references valid; in the tool response, each thumbnail also includes **`thumbnail.abs_path`** (resolved against the index directory) — callers and agents should open `thumbnail.abs_path` directly rather than `thumbnail.path`. Each entry stores a `cache_key` (`path`, `size_bytes`, `mtime_ns`) so subsequent calls only re-parse new or changed files.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
@@ -414,7 +414,7 @@ Scan every `.skp` file under `folder` and save a JSON index containing per-file 
 | `thumbnails` | bool | `True` | Extract small PNG thumbnails when present in VFF `.skp` files |
 
 ### `library_search(query="", folder="", index_path="", min_width_mm=None, max_width_mm=None, min_depth_mm=None, max_depth_mm=None, min_height_mm=None, max_height_mm=None, tag=None, material=None, limit=50)`
-Search an existing library index by space-separated keywords (matching all words case-insensitively across names, file stems, definitions, tags, and materials) and optional X/Y/Z size ranges in mm. Run `library_index(folder)` first.
+Search an existing library index by space-separated keywords (matching all words case-insensitively across names, file stems, definitions, tags, and materials) and optional X/Y/Z size ranges in mm. Returned matches with thumbnails include both the stored relative `thumbnail.path` and the resolved **`thumbnail.abs_path`** (open `thumbnail.abs_path` directly so file reads work regardless of the server's working directory). Run `library_index(folder)` first.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|

@@ -129,6 +129,23 @@ def _resolve_thumbnail_path(thumb_path: str, index_dir: pathlib.Path) -> pathlib
     return (index_dir / p).resolve()
 
 
+def _with_resolved_thumbnail(entry: dict[str, Any], index_dir: pathlib.Path) -> dict[str, Any]:
+    """Return a copy of *entry* adding ``thumbnail.abs_path`` for direct file opening.
+
+    The persisted index JSON stores only the portable relative ``thumbnail.path``;
+    tool responses add ``thumbnail.abs_path`` resolved against *index_dir* so callers
+    and agents can open the image directly regardless of working directory.
+    """
+    thumb = entry.get("thumbnail")
+    if not isinstance(thumb, dict) or not thumb.get("path"):
+        return dict(entry)
+    out = dict(entry)
+    thumb_copy = dict(thumb)
+    thumb_copy["abs_path"] = str(_resolve_thumbnail_path(str(thumb["path"]), index_dir))
+    out["thumbnail"] = thumb_copy
+    return out
+
+
 def _extract_thumbnail(
     skp_path: pathlib.Path,
     thumb_dir: pathlib.Path,
@@ -404,13 +421,14 @@ def library_index(
                 raw_tpath = str(prev_thumb["path"])
                 resolved_thumb = _resolve_thumbnail_path(raw_tpath, idx_file.parent)
                 thumb_ok = resolved_thumb.is_file()
-                if thumb_ok and pathlib.Path(raw_tpath).is_absolute():
-                    try:
-                        rel_t = resolved_thumb.resolve().relative_to(idx_file.parent.resolve())
-                        updated_thumb = dict(prev_thumb)
-                        updated_thumb["path"] = rel_t.as_posix()
-                    except ValueError:
-                        pass
+                if thumb_ok and (pathlib.Path(raw_tpath).is_absolute() or "abs_path" in prev_thumb):
+                    updated_thumb = {k: v for k, v in prev_thumb.items() if k != "abs_path"}
+                    if pathlib.Path(raw_tpath).is_absolute():
+                        try:
+                            rel_t = resolved_thumb.resolve().relative_to(idx_file.parent.resolve())
+                            updated_thumb["path"] = rel_t.as_posix()
+                        except ValueError:
+                            pass
             if thumb_ok:
                 cache_hit = True
                 normalized_prev = dict(prev)
@@ -461,7 +479,7 @@ def library_index(
         "cached_count": cached_count,
         "removed_count": removed_count,
         "error_count": error_count,
-        "entries": entries,
+        "entries": [_with_resolved_thumbnail(e, idx_file.parent) for e in entries],
     }
 
 
@@ -629,7 +647,7 @@ def library_search(
     )
     matches: list[dict[str, Any]] = []
     for _score, _rel, raw_entry in scored[:limit]:
-        entry_copy = dict(raw_entry)
+        entry_copy = _with_resolved_thumbnail(raw_entry, idx_file.parent)
         rel_p = entry_copy.get("rel_path")
         stored_fp = entry_copy.get("file_path")
         if isinstance(rel_p, str) and rel_p:
