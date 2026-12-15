@@ -57,7 +57,7 @@ DEFAULT_WIDTH = 1024
 DEFAULT_HEIGHT = 768
 MIN_IMAGE_DIM = 64
 MAX_IMAGE_DIM = 4096
-DEFAULT_MAX_TRIANGLES = 250_000
+DEFAULT_MAX_TRIANGLES = 1_000_000
 
 # Classic SketchUp-like default front (off-white) and back (cool blue-grey) RGB
 _DEFAULT_FRONT_RGB = np.array([236.0, 236.0, 232.0], dtype=np.float32)
@@ -1487,12 +1487,35 @@ def _draw_hud(
         left_parts.append(cut_label)
     left_text = " | ".join(left_parts)
     dim_text = f"{size_label}: {width_mm:.1f} x {depth_mm:.1f} x {height_mm:.1f} mm"
-    draw.text((12, 8), left_text, fill=(235, 240, 246), font=font_main)
     try:
         dim_bbox = draw.textbbox((0, 0), dim_text, font=font_main)
         dim_w = dim_bbox[2] - dim_bbox[0]
     except AttributeError:
         dim_w = len(dim_text) * 8
+
+    # Prevent left HUD text from ever overlapping the right-aligned size text
+    max_left_w = max(40, w - dim_w - 36)
+    try:
+        left_bbox = draw.textbbox((0, 0), left_text, font=font_main)
+        left_w = left_bbox[2] - left_bbox[0]
+    except AttributeError:
+        left_w = len(left_text) * 8
+    if left_w > max_left_w and len(left_text) > 4:
+        trimmed = left_text
+        while len(trimmed) > 4:
+            trimmed = trimmed[:-1]
+            cand = trimmed.rstrip(" |·,") + "..."
+            try:
+                cw = draw.textbbox((0, 0), cand, font=font_main)[2]
+            except AttributeError:
+                cw = len(cand) * 8
+            if cw <= max_left_w:
+                left_text = cand
+                break
+        else:
+            left_text = left_text[:4] + "..."
+
+    draw.text((12, 8), left_text, fill=(235, 240, 246), font=font_main)
     draw.text((max(12, w - dim_w - 12), 8), dim_text, fill=(255, 214, 102), font=font_main)
 
     # Bottom bar with scale bar (parallel only) and XYZ axis triad (right, outside viewport)
@@ -1853,6 +1876,8 @@ def file_view(
     target_matched = target_query is None
     focus_matched = focus_name_query is None
     limit_exceeded: list[int] = []
+    hard_count_cap = max(max_triangles * 20, 20_000_000)
+    hard_cap_hit = False
 
     def _resolve_mat(
         face_mid: int | None,
@@ -1904,7 +1929,25 @@ def file_view(
             if keep_idx:
                 total_tris += len(keep_idx)
                 if total_tris > max_triangles:
-                    limit_exceeded.append(total_tris)
+                    if not limit_exceeded:
+                        limit_exceeded.append(total_tris)
+                        # Release partial geometry chunks; continue lightweight count so the
+                        # error reports the exact total and a sufficient max_triangles value.
+                        v0_chunks.clear()
+                        v1_chunks.clear()
+                        v2_chunks.clear()
+                        frgb_chunks.clear()
+                        fa_chunks.clear()
+                        brgb_chunks.clear()
+                        ba_chunks.clear()
+                        ep0_chunks.clear()
+                        ep1_chunks.clear()
+                        efeat_chunks.clear()
+                    if total_tris > hard_count_cap:
+                        nonlocal hard_cap_hit
+                        hard_cap_hit = True
+                    return
+                if limit_exceeded:
                     return
 
                 idx_arr = np.asarray(keep_idx, dtype=np.int32)
@@ -1941,7 +1984,7 @@ def file_view(
                     focus_pts_chunks.extend([w0, w1, w2])
 
         # Edges
-        if show_edges and mesh.edge_p0.shape[0] > 0:
+        if show_edges and not limit_exceeded and mesh.edge_p0.shape[0] > 0:
             ek_idx: list[int] = []
             for i in range(mesh.edge_p0.shape[0]):
                 e_tag = _effective_tag(mesh.edge_tag[i], eff_tag)
@@ -2003,7 +2046,7 @@ def file_view(
         active: set[int],
     ) -> None:
         nonlocal instances_drawn, skipped_hidden, target_matched, focus_matched
-        if limit_exceeded:
+        if hard_cap_hit:
             return
 
         if in_target_subtree:
@@ -2015,13 +2058,13 @@ def file_view(
                 parent_hidden,
                 in_focus_subtree,
             )
-            if limit_exceeded:
+            if hard_cap_hit:
                 return
 
         for inst, child_defn, full_path in _build_unique_child_paths(
             parent_defn.instances, model, parent_path
         ):
-            if limit_exceeded:
+            if hard_cap_hit:
                 return
             if inst.ref_idx is None or inst.ref_idx in active:
                 continue
@@ -2124,14 +2167,35 @@ def file_view(
         )
 
     if limit_exceeded:
+        if hard_cap_hit:
+            return {
+                "error": (
+                    f"Model exceeds max_triangles={max_triangles:,} "
+                    f"(over {hard_count_cap:,} visible triangles). "
+                    "Filter with target=..., tag=..., or hide_tags=[...]."
+                ),
+                "path": str(resolved),
+                "max_triangles": max_triangles,
+                "triangle_count_at_abort": limit_exceeded[0],
+                "total_triangles": None,
+                "suggested_max_triangles": None,
+            }
+        step = 50_000 if total_tris >= 100_000 else (5_000 if total_tris >= 10_000 else 1_000)
+        suggested_max = max(
+            total_tris,
+            int(math.ceil((total_tris * 1.1) / step) * step),
+        )
         return {
             "error": (
-                f"Model exceeds max_triangles={max_triangles:,} (stopped at {limit_exceeded[0]:,} triangles). "
-                "Filter with target=... or tag=..., or increase max_triangles."
+                f"Model has {total_tris:,} visible triangles, exceeding max_triangles={max_triangles:,}. "
+                f"Pass max_triangles={suggested_max} (or higher) to render this view, "
+                "or filter with target=..., tag=..., or hide_tags=[...]."
             ),
             "path": str(resolved),
             "max_triangles": max_triangles,
             "triangle_count_at_abort": limit_exceeded[0],
+            "total_triangles": total_tris,
+            "suggested_max_triangles": suggested_max,
         }
 
     if target_query is not None and not target_matched:
@@ -2607,7 +2671,10 @@ def file_view(
                 seen_hd.add(low)
                 all_hidden_display.append(nm)
         if all_hidden_display:
-            filter_parts.append(f"Hidden: {', '.join(all_hidden_display)}")
+            if len(all_hidden_display) > 2:
+                filter_parts.append(f"Hidden: {len(all_hidden_display)} tags")
+            else:
+                filter_parts.append(f"Hidden: {', '.join(all_hidden_display)}")
         _draw_hud(
             img,
             view_label=view_label,

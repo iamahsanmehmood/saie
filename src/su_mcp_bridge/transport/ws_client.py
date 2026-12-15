@@ -71,6 +71,7 @@ class BridgeConnectionError(BridgeError):
 # ---------------------------------------------------------------------------
 
 DEFAULT_BRIDGE_PORT: int = 9876
+DEFAULT_PORT_RANGE: int = 10
 
 
 def _parse_valid_port(raw: str | None) -> int | None:
@@ -131,6 +132,39 @@ def resolve_bridge_port(
     return default_port
 
 
+def candidate_bridge_ports(
+    port: int | None = None,
+    *,
+    default_port: int | None = None,
+    port_range: int | None = None,
+    port_file: str | os.PathLike[str] | None = None,
+) -> list[int]:
+    """Return ordered TCP ports to try when connecting to the SketchUp bridge.
+
+    If an explicit *port* or valid ``SKETCHUP_PORT`` environment variable is supplied,
+    only that port is returned. Otherwise returns the port from ``~/.su_mcp_port``
+    (if valid) followed by the default port range (``9876..9885``) so a stale
+    ``~/.su_mcp_port`` file falls back cleanly to the live SketchUp bridge.
+    """
+    if port is not None:
+        return [int(port)]
+
+    env_raw = os.environ.get("SKETCHUP_PORT")
+    if env_raw is not None and env_raw.strip():
+        env_port = _parse_valid_port(env_raw)
+        if env_port is not None:
+            return [env_port]
+
+    base_port = DEFAULT_BRIDGE_PORT if default_port is None else int(default_port)
+    span = DEFAULT_PORT_RANGE if port_range is None else int(port_range)
+    primary = resolve_bridge_port(None, default_port=base_port, port_file=port_file)
+    ports: list[int] = [primary]
+    for p in range(base_port, base_port + max(1, span)):
+        if p not in ports:
+            ports.append(p)
+    return ports
+
+
 # ---------------------------------------------------------------------------
 # Client
 # ---------------------------------------------------------------------------
@@ -166,13 +200,17 @@ class SketchUpWSClient:
         host: str = "127.0.0.1",
         port: int | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
+        *,
+        port_file: str | os.PathLike[str] | None = None,
     ):
-        # Precedence: explicit port= -> SKETCHUP_PORT env -> ~/.su_mcp_port -> 9876
-        resolved_port = resolve_bridge_port(port)
+        # Precedence: explicit port= -> SKETCHUP_PORT env -> ~/.su_mcp_port -> 9876..9885
+        candidates = candidate_bridge_ports(port, port_file=port_file)
+        resolved_port = candidates[0]
 
         self.host = host
         self.port = resolved_port
         self.uri = f"ws://{host}:{resolved_port}"
+        self._candidate_ports: list[int] = candidates
         self.timeout = timeout
         self._ws = None
         # Buffer for out-of-order or server-pushed messages we haven't claimed yet.
@@ -205,32 +243,63 @@ class SketchUpWSClient:
     # -- lifecycle -----------------------------------------------------------
 
     def connect(self) -> None:
-        """Open the WebSocket. Idempotent: no-op if already connected."""
+        """Open the WebSocket. Idempotent: no-op if already connected.
+
+        When the port came from ``~/.su_mcp_port`` rather than an explicit override,
+        falls back across the default port range (``9876..9885``) if the port file
+        is stale and does not answer.
+        """
         if self._ws is not None:
             return
         last_err: Exception | None = None
+        ports_to_try = list(self._candidate_ports)
+        if self.port in ports_to_try:
+            ports_to_try.remove(self.port)
+        ports_to_try.insert(0, self.port)
+
+        fallback_mode = len(ports_to_try) > 1
+        probe_timeout = (
+            min(self.HANDSHAKE_TIMEOUT_S, 1.5) if fallback_mode else self.HANDSHAKE_TIMEOUT_S
+        )
+
         for attempt in range(1, self.MAX_RECONNECT_ATTEMPTS + 1):
-            try:
-                self._ws = ws_connect(
-                    self.uri,
-                    open_timeout=self.HANDSHAKE_TIMEOUT_S,
-                )
-                log.info("Connected to bridge at %s (attempt %d)", self.uri, attempt)
-                return
-            except (OSError, WebSocketException) as e:
-                last_err = e
-                if attempt < self.MAX_RECONNECT_ATTEMPTS:
-                    backoff = self.RECONNECT_BACKOFF_S * attempt
-                    log.warning(
-                        "Connect to %s failed (%s); retrying in %.1fs",
-                        self.uri,
-                        e,
-                        backoff,
+            for idx, cand_port in enumerate(ports_to_try):
+                cand_uri = f"ws://{self.host}:{cand_port}"
+                try:
+                    self._ws = ws_connect(
+                        cand_uri,
+                        open_timeout=probe_timeout
+                        if (fallback_mode and idx > 0)
+                        else self.HANDSHAKE_TIMEOUT_S,
                     )
-                    time.sleep(backoff)
-                    continue
+                    if cand_port != self.port:
+                        log.warning(
+                            "Port %d did not answer (stale port file); connected on fallback %s",
+                            self.port,
+                            cand_uri,
+                        )
+                        self.port = cand_port
+                        self.uri = cand_uri
+                    else:
+                        log.info("Connected to bridge at %s (attempt %d)", cand_uri, attempt)
+                    return
+                except (OSError, WebSocketException) as e:
+                    last_err = e
+                    log.debug("Connect probe to %s failed (%s)", cand_uri, e)
+            if attempt < self.MAX_RECONNECT_ATTEMPTS:
+                backoff = self.RECONNECT_BACKOFF_S * attempt
+                log.warning(
+                    "Connect to %s failed (%s); retrying in %.1fs",
+                    self.uri,
+                    last_err,
+                    backoff,
+                )
+                time.sleep(backoff)
+        tried_desc = (
+            f"{self.uri} (and fallback ports {ports_to_try[1:]})" if fallback_mode else self.uri
+        )
         raise BridgeConnectionError(
-            f"Could not connect to SketchUp bridge at {self.uri} after "
+            f"Could not connect to SketchUp bridge at {tried_desc} after "
             f"{self.MAX_RECONNECT_ATTEMPTS} attempts: {last_err}"
         ) from last_err
 
@@ -296,7 +365,7 @@ class SketchUpWSClient:
             self._ws.send(wire)
 
         # Wait for the response with the matching id. Drop / log other messages.
-        res = self._receive_matching(req_id, effective_timeout)
+        res = self._receive_matching(req_id, effective_timeout, method=method)
 
         # Post-process: Convert PNG captures to WebP automatically to save bandwidth/storage.
         if method == "view.capture" and isinstance(res, dict) and res.get("path"):
@@ -310,7 +379,13 @@ class SketchUpWSClient:
 
     # -- internals -----------------------------------------------------------
 
-    def _receive_matching(self, expected_id: str, timeout: float) -> Any:
+    def _receive_matching(
+        self,
+        expected_id: str,
+        timeout: float,
+        *,
+        method: str | None = None,
+    ) -> Any:
         # Check if we already buffered the response while reading earlier.
         if expected_id in self._pending:
             response = self._pending.pop(expected_id)
@@ -331,8 +406,15 @@ class SketchUpWSClient:
                     f"recv timed out after {timeout:.1f}s for id={expected_id}"
                 ) from e
             except (ConnectionClosed, OSError, WebSocketException) as e:
+                # Reset socket so the next call reconnects cleanly, and clearly warn the
+                # caller that the in-flight request may or may not have executed.
+                self._ws = None
+                self._pending.clear()
+                cmd_desc = f"{method!r} (id={expected_id})" if method else f"id={expected_id}"
                 raise BridgeConnectionError(
-                    f"WebSocket closed while waiting for id={expected_id}: {e}"
+                    f"WebSocket closed while waiting for response to {cmd_desc}: {e}. "
+                    "The request was already sent, so the command may or may not have run "
+                    "in SketchUp; inspect the model state before retrying."
                 ) from e
 
             try:
