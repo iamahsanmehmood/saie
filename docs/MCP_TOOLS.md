@@ -1,6 +1,6 @@
 # MCP Tools Reference
 
-Complete reference for all **92** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **93** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
@@ -287,9 +287,9 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (10)
+## File mode (no SketchUp needed) (11)
 
-These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all ten tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
+These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -396,6 +396,33 @@ Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or W
 | `format` | str | `"vff"` | Output `.skp` container format: `"vff"` (SketchUp 2021+) or `"classic"` |
 | `overwrite` | bool | `False` | Allow replacing an existing `out_skp` (refused by default) |
 | `attributes` | dict \| None | `None` | Optional `{dict_name: {key: value}}` attributes attached to the component definition and placed instance |
+
+### `file_view(path, view="", scene=None, eye_mm=None, target_mm=None, up=None, fov=None, ortho_height_mm=None, focus=None, width=1024, height=768, out_path="", target=None, tag=None, hide_tags=None, include_hidden=False, cut_z_mm=None, cut_plane=None, show_edges=True, show_dimensions=True, background="#f4f6f8", max_triangles=250000)`
+Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` using NumPy and Pillow (no SketchUp, no GPU). Uses a per-pixel depth buffer for occlusion, front/back material colours (handling mirrored components with negative determinant), exact per-pixel depth-sorted (A-buffer) transparency, simple two-light shading, and scale-aware depth-tested model edges on top (lightened on narrow/small parts). Supports standard parallel views, saved SketchUp scenes (real perspective with near-plane clipping for perspective scenes, parallel for parallel scenes), free camera placement (`eye_mm`, `target_mm`, `up`, `fov`, `ortho_height_mm`), context-preserving zoom (`focus`), `target`/`tag` isolation, explicit `hide_tags` exclusion, and section cuts. Returns the PNG inline (like `view_snapshot`) alongside JSON metadata containing the exact `overall_dimensions_mm`, `bounds_mm`, `camera`, `counts`, `filter`, `cut`, and `render_ms`. Refuses `out_path` values that do not end in `.png` or match the input `.skp`, validates `tag` / `hide_tags` against real model tags, suggests closest names for unknown `target` / `focus`, and refuses files exceeding `max_triangles`.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to a VFF or classic `.skp` file on disk |
+| `view` | str | `""` | Parallel view preset: `"top"`/`"plan"`, `"bottom"`, `"front"`, `"back"`, `"left"`, `"right"`, `"iso"`/`"iso_se"`, `"iso_sw"`, `"iso_ne"`, `"iso_nw"`, `"iso_se_bottom"`, `"iso_sw_bottom"`, `"iso_ne_bottom"`, `"iso_nw_bottom"`. Leave empty to use `scene` or `eye_mm` (defaults to `"iso_se"` when both are omitted) |
+| `scene` | str \| None | `None` | Optional saved SketchUp scene name (case-insensitive); applies the scene's hidden tags/entities and uses its saved perspective/parallel camera unless `view` or `eye_mm` overrides it |
+| `eye_mm` | list[float] \| None | `None` | Custom camera eye point `[x, y, z]` in mm (perspective by default, or parallel if `ortho_height_mm` is set) |
+| `target_mm` | list[float] \| None | `None` | Custom camera look-at point `[x, y, z]` in mm (defaults to `focus` centre or model centre when `eye_mm` is set) |
+| `up` | list[float] \| None | `None` | Optional camera up vector `[ux, uy, uz]` (default `[0, 0, 1]`) |
+| `fov` | float \| None | `None` | Vertical FOV in degrees (`1..175`; default `45` with `eye_mm`, or overrides a perspective scene's FOV) |
+| `ortho_height_mm` | float \| None | `None` | Parallel viewport height in mm (renders in parallel projection instead of perspective) |
+| `focus` | str \| list[float] \| dict \| None | `None` | Zoom to a part/definition name or 3D box (`[x0,y0,z0,x1,y1,z1]` or `{"min_mm":..., "max_mm":...}`) **while keeping surrounding geometry visible** |
+| `width` / `height` | int | `1024` / `768` | Output PNG dimensions in pixels (`64..4096`) |
+| `out_path` | str | `""` | Optional `.png` disk path (must end in `.png` and differ from `path`; overwriting an existing `.png` is allowed) |
+| `target` | str \| None | `None` | Optional instance path/name/GUID, definition name/GUID, or `"root"` to isolate (hides everything else) and zoom to |
+| `tag` | str \| None | `None` | Optional real tag/layer name (case-insensitive) to isolate and zoom to |
+| `hide_tags` | list[str] \| None | `None` | Optional list of real tag/layer names (case-insensitive) to exclude (e.g. `["Roof", "Upper Floor"]`); unknown tags return an error with available tags |
+| `include_hidden` | bool | `False` | Include model-hidden entities and tags (tags hidden by `scene` or `hide_tags` remain excluded) |
+| `cut_z_mm` | float \| None | `None` | Optional horizontal section-cut height in mm (keeps `z <= cut_z_mm`) |
+| `cut_plane` | dict \| None | `None` | Optional general section plane (`{"normal": [nx,ny,nz], "offset_mm": d}` — normal is scaled to length 1 so `offset_mm` is signed mm along the unit normal — or `"point_mm"`, or `{"axis": "x"\|"y"\|"z", "value_mm": v, "keep": "below"\|"above"}`) |
+| `show_edges` | bool | `True` | Draw depth-tested hard model edges (and cut edges) on top |
+| `show_dimensions` | bool | `True` | Draw top header with overall `W x D x H mm`, bottom scale bar, and XYZ axis triad |
+| `background` | str | `"#f4f6f8"` | Background hex colour |
+| `max_triangles` | int | `250000` | Triangle ceiling before refusing oversized files |
 
 ---
 

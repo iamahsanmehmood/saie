@@ -34,7 +34,7 @@ An AI agent built this villa from one written request, offline, without SketchUp
 
 ### What Ships Today
 
-- **Python MCP server (`saie-mcp`):** registers **92** MCP tools over stdio (or SSE / streamable HTTP) — **22** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
+- **Python MCP server (`saie-mcp`):** registers **93** MCP tools over stdio (or SSE / streamable HTTP) — **23** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
 - **CLI (`saie`, legacy alias `sb`):** **27** subcommands covering both offline file/drawing/library/asset/check workflows and live SketchUp control.
 - **Ruby SketchUp 2025 plugin:** runs inside SketchUp 2025, listens on `127.0.0.1:9876`, dispatches **67** JSON-RPC methods, and serves an optional local MJPEG viewport stream on `127.0.0.1:9877`.
 - **Shared configuration (`saie.toml`):** read by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
@@ -47,7 +47,7 @@ An AI agent built this villa from one written request, offline, without SketchUp
                          ┌──────────────────────────────┐
 Claude Desktop / Code ──▶│                              │───▶ Offline on disk (no SketchUp):
 Cursor / Cline (MCP)     │  saie-mcp / saie CLI         │     • .skp read/build/diff/scrub/export (openskp)
-saie CLI / Python API ──▶│  92 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
+saie CLI / Python API ──▶│  93 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
 Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .skp component library index & search
                          └──────────────┬───────────────┘     • CC0 asset fetch (Poly Haven, ambientCG)
                                         │                     • Jurisdiction standards & check_* rules
@@ -60,7 +60,7 @@ Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .sk
 
 | Mode | Requires SketchUp? | What it covers today |
 |---|---|---|
-| **Offline file mode** | **No** (Python 3.10+ only) | `.skp` inspection, quantities, declarative `file_build`, GLB/glTF/OBJ import, diff, provenance/scrub, 9 export formats (`glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, `dxf`); PDF/DXF `drawing_read`; local `.skp` library index & search; CC0 Poly Haven/ambientCG fetch; jurisdiction `standards_lookup`; offline `check_*` construction rule audits. |
+| **Offline file mode** | **No** (Python 3.10+ only) | `.skp` inspection, offline parallel PNG rendering (`file_view` with depth buffer, materials, transparency, edges, and section cuts), quantities, declarative `file_build`, GLB/glTF/OBJ import, diff, provenance/scrub, 9 export formats (`glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, `dxf`); PDF/DXF `drawing_read`; local `.skp` library index & search; CC0 Poly Haven/ambientCG fetch; jurisdiction `standards_lookup`; offline `check_*` construction rule audits. |
 | **Live SketchUp 2025 mode** | **Yes** (SketchUp 2025 + Ruby plugin) | Interactive walls (butt/T/cross joints), boolean door/window openings, slabs, roofs, primitives, component placement, materials & tags, BIM attribute dictionaries, camera/selection/isolate controls, inline `view_snapshot` JPEGs, HQ renders (up to 3840×2880), walkthroughs, clash detection, reports, live MJPEG stream, undo, and batch operations. |
 
 ---
@@ -83,6 +83,7 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
 | `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` without modifying the input `.skp` (replaces any existing file at the output path) |
+| `file_view` | `saie file view <path> [--view iso_se] [--scene NAME] [--eye X,Y,Z] [--focus ...] [--hide-tag TAG]` | Render an offline PNG (standard parallel presets, saved SketchUp `scene` with real perspective/parallel camera, or free `eye_mm`/`target_mm`/`fov`/`ortho_height_mm` camera) via NumPy & Pillow with a depth buffer, front/back materials, per-pixel sorted transparency, scale-aware depth-tested edges, context-preserving `focus` zoom, `hide_tags` exclusion, `target`/`tag` isolation, section cuts, and model-size HUD bar; returns the PNG inline in MCP alongside exact dimensions |
 
 ### 2. Drawing Reader (PDF & DXF, Offline)
 
@@ -250,12 +251,12 @@ Optional live-view stream (`http://localhost:9877/`) via `start_live_view` or **
 
 ---
 
-## MCP Tools (92)
+## MCP Tools (93)
 
-The MCP server registers **92** tools:
+The MCP server registers **93** tools:
 
 **File mode (offline `.skp`, no SketchUp needed)**
-`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh`
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view`
 
 **Component library & CC0 public assets (offline, no SketchUp needed)**
 `library_index` `library_search` `asset_search` `asset_fetch`
@@ -302,7 +303,7 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 
 | Command | Mode | Purpose |
 |---|---|---|
-| `saie file info\|tree\|inspect\|quantities\|build\|import-mesh\|compare\|provenance\|scrub\|export ...` | Offline | Read, build, quantify, diff, scrub, and export `.skp` files via OpenSKP |
+| `saie file info\|tree\|inspect\|quantities\|build\|import-mesh\|compare\|provenance\|scrub\|export\|view ...` | Offline | Read, render PNG views, build, quantify, diff, scrub, and export `.skp` files via OpenSKP |
 | `saie drawing read <path> [--pages ...] [--no-vectors]` | Offline | Read PDF and DXF drawing text, dimensions, scales, title blocks, sheets, layers, and vectors |
 | `saie library index\|search ...` | Offline | Index and search a local `.skp` component library |
 | `saie asset search\|fetch ...` | Offline | Search and fetch CC0 assets from Poly Haven and ambientCG |
@@ -331,7 +332,7 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 | Document | What it covers |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 7-skill index and mandatory `project-intake` workflow |
-| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 92 MCP tools with parameters and defaults |
+| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 93 MCP tools with parameters and defaults |
 | [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 27 `saie` / `sb` subcommands |
 | [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder and optional external generator licence boundaries (Sculta, `manifold3d`, `build123d`) |

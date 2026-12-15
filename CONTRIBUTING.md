@@ -94,7 +94,7 @@ saie/
 │   └── su_mcp_bridge/           # Core implementation
 │       ├── core/                # Config, geometry, model, diff, apply, reports, projects, file_mode, mesh_import, library, asset_fetch, drawing_read, jurisdictions, construction_checks, skills
 │       ├── transport/           # WebSocket client
-│       ├── mcp_server/          # MCP server (92 tools, skill prompts & resources)
+│       ├── mcp_server/          # MCP server (93 tools, skill prompts & resources)
 │       ├── api_agent/           # Anthropic + Ollama agents
 │       ├── cli/                 # saie / sb CLI (27 subcommands)
 │       ├── parser/              # DXF parser

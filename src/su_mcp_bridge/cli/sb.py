@@ -22,7 +22,7 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
-    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh ...
+    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view ...
                                        Offline .skp file mode (no SketchUp needed)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
@@ -628,6 +628,119 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting an existing .skp file",
     )
     p_f_imp.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_view = file_sub.add_parser(
+        "view", help="Render an offline PNG of a .skp file (parallel or perspective; no SketchUp)"
+    )
+    p_f_view.add_argument("path", help="Path to source .skp file")
+    p_f_view.add_argument(
+        "--view",
+        default="",
+        help=(
+            "Parallel view preset: top, bottom, front, back, left, right, "
+            "iso_se, iso_sw, iso_ne, iso_nw, iso_*_bottom "
+            "(default: iso_se, or the saved camera of --scene / --eye)"
+        ),
+    )
+    p_f_view.add_argument(
+        "--scene",
+        default=None,
+        help="Saved SketchUp scene name (uses its hidden tags and real perspective/parallel camera unless --view or --eye is set)",
+    )
+    p_f_view.add_argument(
+        "--eye",
+        default=None,
+        help="Custom camera eye point in mm as 'x,y,z' (perspective unless --ortho-height is set)",
+    )
+    p_f_view.add_argument(
+        "--target-point",
+        dest="target_point",
+        default=None,
+        help="Custom camera look-at point in mm as 'x,y,z' (defaults to --focus or model centre)",
+    )
+    p_f_view.add_argument(
+        "--up",
+        default=None,
+        help="Optional camera up vector as 'ux,uy,uz' (default: 0,0,1)",
+    )
+    p_f_view.add_argument(
+        "--fov",
+        type=float,
+        default=None,
+        help="Vertical field of view in degrees (1..175; default 45 with --eye)",
+    )
+    p_f_view.add_argument(
+        "--ortho-height",
+        dest="ortho_height",
+        type=float,
+        default=None,
+        help="Parallel viewport height in mm (renders in parallel projection instead of perspective)",
+    )
+    p_f_view.add_argument(
+        "--focus",
+        default=None,
+        help="Zoom to a part/definition name or 'x0,y0,z0,x1,y1,z1' box in mm while keeping surrounding geometry visible",
+    )
+    p_f_view.add_argument(
+        "--out",
+        default="",
+        help="Destination .png path (must end in .png and differ from input .skp; default: <stem>_<view_or_scene>.png)",
+    )
+    p_f_view.add_argument(
+        "--width", type=int, default=1024, help="Image width in px (default: 1024)"
+    )
+    p_f_view.add_argument(
+        "--height", type=int, default=768, help="Image height in px (default: 768)"
+    )
+    p_f_view.add_argument(
+        "--target",
+        default=None,
+        help="Isolate (hide everything else) and zoom to instance/definition/root",
+    )
+    p_f_view.add_argument("--tag", default=None, help="Isolate and zoom to a real tag/layer")
+    p_f_view.add_argument(
+        "--hide-tag",
+        dest="hide_tags",
+        action="append",
+        default=None,
+        help="Exclude a real tag/layer from the view (repeatable or comma-separated)",
+    )
+    p_f_view.add_argument(
+        "--include-hidden",
+        action="store_true",
+        default=False,
+        help="Include hidden entities and hidden tags",
+    )
+    p_f_view.add_argument(
+        "--cut-z",
+        type=float,
+        default=None,
+        help="Horizontal section cut height in mm (keeps z <= cut-z)",
+    )
+    p_f_view.add_argument(
+        "--cut-plane",
+        default=None,
+        help=(
+            "General section plane as 'nx,ny,nz,offset_mm'. The normal (nx,ny,nz) is scaled "
+            "to length 1 before testing unit_normal·p <= offset_mm, so offset_mm is the "
+            "signed distance in mm along that unit normal (not divided by |n|)."
+        ),
+    )
+    p_f_view.add_argument("--no-edges", action="store_true", default=False, help="Omit model edges")
+    p_f_view.add_argument(
+        "--no-dimensions",
+        action="store_true",
+        default=False,
+        help="Omit top dimension HUD bar and scale bar",
+    )
+    p_f_view.add_argument("--background", default="#f4f6f8", help="Background hex colour")
+    p_f_view.add_argument(
+        "--max-triangles",
+        type=int,
+        default=250_000,
+        help="Max triangles before refusing oversized files (default: 250000)",
+    )
+    p_f_view.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_lib = sub.add_parser(
         "library", help="Offline .skp component library index and search (no SketchUp needed)"
@@ -1373,12 +1486,13 @@ def cmd_file(args):
         file_scrub,
         file_tree,
     )
+    from su_mcp_bridge.core.file_view import file_view
     from su_mcp_bridge.core.mesh_import import file_import_mesh
 
     subcmd = getattr(args, "file_command", None)
     if not subcmd:
         print(
-            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh> ...",
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1660,6 +1774,85 @@ def cmd_file(args):
             f"{c['softened_edges']} softened edges, {c['materials']} materials"
         )
         print(f"Bounds mm: min={b['min']}  max={b['max']}  size={b['size']}")
+        return
+
+    if subcmd == "view":
+        cut_plane_dict = None
+        if args.cut_plane:
+            parts = [p.strip() for p in str(args.cut_plane).split(",")]
+            if len(parts) != 4:
+                _emit_file_result(
+                    {
+                        "error": "--cut-plane must be 'nx,ny,nz,offset_mm' (4 comma-separated numbers)."
+                    },
+                    as_json,
+                )
+            try:
+                nx, ny, nz, off = (float(x) for x in parts)
+            except ValueError:
+                _emit_file_result(
+                    {"error": "--cut-plane values must be numeric ('nx,ny,nz,offset_mm')."},
+                    as_json,
+                )
+                return
+            cut_plane_dict = {"normal": [nx, ny, nz], "offset_mm": off}
+
+        out_png = args.out
+        if not out_png:
+            src_p = pathlib.Path(args.path).expanduser().resolve()
+            if args.view:
+                suffix_raw = str(args.view)
+            elif args.scene:
+                suffix_raw = str(args.scene)
+            elif args.eye:
+                suffix_raw = "custom"
+            else:
+                suffix_raw = "iso_se"
+            safe_suffix = "_".join(
+                "".join(ch if ch.isalnum() else " " for ch in suffix_raw.lower()).split()
+            )
+            out_png = str(src_p.parent / f"{src_p.stem}_{safe_suffix or 'view'}.png")
+
+        result = file_view(
+            args.path,
+            view=args.view or None,
+            scene=args.scene,
+            eye_mm=args.eye,
+            target_mm=args.target_point,
+            up=args.up,
+            fov=args.fov,
+            ortho_height_mm=args.ortho_height,
+            focus=args.focus,
+            width=args.width,
+            height=args.height,
+            out_path=out_png,
+            target=args.target,
+            tag=args.tag,
+            hide_tags=args.hide_tags,
+            include_hidden=args.include_hidden,
+            cut_z_mm=args.cut_z,
+            cut_plane=cut_plane_dict,
+            show_edges=not args.no_edges,
+            show_dimensions=not args.no_dimensions,
+            background=args.background,
+            max_triangles=args.max_triangles,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        d = result["overall_dimensions_mm"]
+        c = result["counts"]
+        scene_note = f" [scene: {result['scene']}]" if result.get("scene") else ""
+        print(
+            f"Rendered {result['view']}{scene_note} ({result['width']}x{result['height']}) -> "
+            f"{result['out_path']} ({result['size_bytes']} bytes, {result['render_ms']} ms)"
+        )
+        print(f"Dimensions: W {d['width_mm']} x D {d['depth_mm']} x H {d['height_mm']} mm")
+        print(
+            f"Geometry:   {c['triangles']} tris ({c['opaque_triangles']} opaque, "
+            f"{c['transparent_triangles']} transparent), {c['edges']} edges"
+            + (f", {c['cut_edges']} cut edges" if c["cut_edges"] else "")
+        )
         return
 
 
