@@ -24,6 +24,14 @@ SAIE connects **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and CLI work
 
 > **Status & compatibility:** SAIE is in **Beta** (`Development Status :: 4 - Beta`) and is **not published to PyPI yet** — install from source below. Offline tools require only Python 3.10+. Live mode was developed and tested on **SketchUp 2025** (SketchUp 2026 and 2024 have not been tested). Raw Ruby execution (`execute_ruby`) is disabled by default. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for known SketchUp engine caveats.
 
+### Built with SAIE
+
+| Garden side | Ground floor, with the roof and upper floor hidden |
+|---|---|
+| ![Two-storey white villa with a glass-railed balcony, a terrace and a pool](docs/images/villa-garden.jpg) | ![View into the ground floor: living room, dining table, kitchen with an island, and stairs](docs/images/villa-ground-floor.jpg) |
+
+An AI agent built this villa from one written request, offline, without SketchUp: 922 placed components and groups and 13,349 faces in one `.skp` file. The agent wrote its own 546-line Python script to generate the JSON plan, and `saie file build` turned that plan into the file. The pictures were rendered in Blender from SAIE's GLB export. Ready-made shapes and building parts, so that an agent does not need its own script, are the next step.
+
 ### What Ships Today
 
 - **Python MCP server (`saie-mcp`):** registers **93** MCP tools over stdio (or SSE / streamable HTTP) — **23** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
