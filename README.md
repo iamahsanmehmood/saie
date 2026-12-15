@@ -74,7 +74,7 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_compare` | `saie file compare <a> <b>` | Content-based diff (definitions, instance counts, materials, tags, face areas, world bounds) ignoring internal IDs |
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
-| `file_export` | `saie file export <path> --format <fmt>` | Non-destructive export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` |
+| `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` without modifying the input `.skp` (replaces any existing file at the output path) |
 
 ### 2. Drawing Reader (PDF & DXF, Offline)
 
@@ -300,7 +300,6 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 | `saie asset search\|fetch ...` | Offline | Search and fetch CC0 assets from Poly Haven and ambientCG |
 | `saie check standards\|rules\|stud-spacing\|opening-clearances\|framing-members\|concrete\|masonry ...` | Offline | Look up standards by location and run sourced construction rule checks |
 | `saie mcp` | Offline / Live | Run the MCP server on stdio (same as `saie-mcp`) |
-| `saie config show` | Offline | Show resolved `saie.toml` configuration |
 | `saie ping` / `saie status` / `saie summary` / `saie scan` | Live | Bridge connectivity and scene inspection |
 | `saie capture` / `saie capture-all` / `saie render` / `saie walkthrough` | Live | Viewport captures, HQ renders, and walkthroughs |
 | `saie report` / `saie clash` / `saie verify` | Live | Reports, clash detection, and entity verification |
@@ -315,7 +314,7 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 
 - **Localhost only:** both the Ruby WebSocket bridge (`127.0.0.1:9876`) and MJPEG live-view server (`127.0.0.1:9877`) bind to loopback only. Auth token enforcement is not implemented yet, so keep both ports local.
 - **Raw Ruby disabled by default:** `execute_ruby` / `ops.execute_ruby` refuse calls unless explicitly enabled via `saie.toml` or `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.
-- **Non-destructive offline writes:** `file_build`, `file_import_mesh`, `file_scrub`, and `file_export` never overwrite existing files unless explicitly requested (`overwrite=true` / `--overwrite`).
+- **Offline overwrite behavior:** `file_build` and `file_import_mesh` refuse to overwrite an existing output file unless `overwrite=true` / `--overwrite` is passed. `file_scrub` and `file_export` never modify the input `.skp`, but both replace an existing file at the output path without prompting (`saie file export` has no `--overwrite` flag).
 
 ---
 
