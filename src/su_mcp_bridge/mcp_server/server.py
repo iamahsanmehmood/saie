@@ -2125,12 +2125,14 @@ def file_import_mesh(
 @mcp.tool()
 def file_view(
     path: str,
-    view: str = "iso_se",
+    view: str = "",
+    scene: str | None = None,
     width: int = 1024,
     height: int = 768,
     out_path: str = "",
     target: str | None = None,
     tag: str | None = None,
+    hide_tags: list[str] | None = None,
     include_hidden: bool = False,
     cut_z_mm: float | None = None,
     cut_plane: dict[str, Any] | None = None,
@@ -2144,13 +2146,15 @@ def file_view(
     Draws the model directly from ``openskp.SkpFile.parse()`` using NumPy and Pillow
     with a per-pixel depth buffer, front/back material colours, alpha-blended
     transparency, simple two-light shading, and depth-tested model edges on top.
+    Supports standard orthographic/isometric views, saved SketchUp scenes (``scene``),
+    explicit tag exclusion (``hide_tags``), component/tag zoom, and section cuts.
     Returns the rendered PNG inline (like ``view_snapshot``) alongside JSON metadata
     containing the exact overall width, depth, and height in mm (matching the HUD bar
     drawn on the image).
 
     Use this after ``file_build`` or ``file_import_mesh`` — or during project intake
     on an existing ``.skp`` — so you can visually verify proportions, openings,
-    orientation, and section cuts without running SketchUp.
+    orientation, saved scenes, floor interiors, and section cuts without running SketchUp.
 
     Args:
         path: Path to a VFF or classic ``.skp`` file on disk.
@@ -2158,14 +2162,21 @@ def file_view(
             ``"bottom"``, ``"front"``, ``"back"``, ``"left"``, ``"right"``, or
             isometric from any corner (``"iso"``/``"iso_se"``, ``"iso_sw"``,
             ``"iso_ne"``, ``"iso_nw"``, ``"iso_se_bottom"``, ``"iso_sw_bottom"``,
-            ``"iso_ne_bottom"``, ``"iso_nw_bottom"``).
+            ``"iso_ne_bottom"``, ``"iso_nw_bottom"``). Leave empty to use the
+            saved camera of ``scene`` (or default to ``"iso_se"`` when ``scene`` is omitted).
+        scene: Optional saved SketchUp scene name (case-insensitive). Applies the
+            scene's hidden tags and hidden entities, and uses the scene's saved camera
+            and framing unless ``view`` is explicitly specified.
         width: Output image width in pixels (64..4096, default 1024).
         height: Output image height in pixels (64..4096, default 768).
         out_path: Optional file path to also save the PNG on disk.
         target: Optional component/group instance path, name, GUID, definition name,
             or ``"root"`` to isolate and zoom to.
         tag: Optional tag/layer name (case-insensitive) to isolate and zoom to.
-        include_hidden: Include hidden entities and hidden tags (default False).
+        hide_tags: Optional list of tag/layer names (case-insensitive) to exclude from
+            the render (e.g. ``["Roof", "Upper Floor"]`` to inspect interior rooms).
+        include_hidden: Include entities/tags marked hidden in the model (default False;
+            tags excluded via ``scene`` or ``hide_tags`` remain hidden).
         cut_z_mm: Optional horizontal section-cut height in mm (keeps geometry with
             ``z <= cut_z_mm`` so a ``"top"`` plan view reveals walls and openings).
         cut_plane: Optional general section plane — either
@@ -2181,12 +2192,14 @@ def file_view(
 
     result = _file_view(
         path,
-        view=view,
+        view=view or None,
+        scene=scene,
         width=width,
         height=height,
         out_path=out_path,
         target=target,
         tag=tag,
+        hide_tags=hide_tags,
         include_hidden=include_hidden,
         cut_z_mm=cut_z_mm,
         cut_plane=cut_plane,

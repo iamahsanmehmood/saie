@@ -635,16 +635,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_view.add_argument("path", help="Path to source .skp file")
     p_f_view.add_argument(
         "--view",
-        default="iso_se",
+        default="",
         help=(
             "Parallel view preset: top, bottom, front, back, left, right, "
-            "iso_se, iso_sw, iso_ne, iso_nw, iso_*_bottom (default: iso_se)"
+            "iso_se, iso_sw, iso_ne, iso_nw, iso_*_bottom "
+            "(default: iso_se, or the saved camera of --scene)"
         ),
+    )
+    p_f_view.add_argument(
+        "--scene",
+        default=None,
+        help="Saved SketchUp scene name (uses its hidden tags and camera unless --view is set)",
     )
     p_f_view.add_argument(
         "--out",
         default="",
-        help="Destination PNG path (default: <stem>_<view>.png next to input .skp)",
+        help="Destination PNG path (default: <stem>_<view_or_scene>.png next to input .skp)",
     )
     p_f_view.add_argument(
         "--width", type=int, default=1024, help="Image width in px (default: 1024)"
@@ -656,6 +662,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--target", default=None, help="Isolate and zoom to instance/definition/root"
     )
     p_f_view.add_argument("--tag", default=None, help="Isolate and zoom to a tag/layer")
+    p_f_view.add_argument(
+        "--hide-tag",
+        dest="hide_tags",
+        action="append",
+        default=None,
+        help="Exclude a tag/layer from the view (repeatable or comma-separated)",
+    )
     p_f_view.add_argument(
         "--include-hidden",
         action="store_true",
@@ -1747,17 +1760,27 @@ def cmd_file(args):
         out_png = args.out
         if not out_png:
             src_p = pathlib.Path(args.path).expanduser().resolve()
-            safe_view = str(args.view).strip().lower().replace(" ", "_")
-            out_png = str(src_p.parent / f"{src_p.stem}_{safe_view}.png")
+            if args.view:
+                suffix_raw = str(args.view)
+            elif args.scene:
+                suffix_raw = str(args.scene)
+            else:
+                suffix_raw = "iso_se"
+            safe_suffix = "_".join(
+                "".join(ch if ch.isalnum() else " " for ch in suffix_raw.lower()).split()
+            )
+            out_png = str(src_p.parent / f"{src_p.stem}_{safe_suffix or 'view'}.png")
 
         result = file_view(
             args.path,
-            view=args.view,
+            view=args.view or None,
+            scene=args.scene,
             width=args.width,
             height=args.height,
             out_path=out_png,
             target=args.target,
             tag=args.tag,
+            hide_tags=args.hide_tags,
             include_hidden=args.include_hidden,
             cut_z_mm=args.cut_z,
             cut_plane=cut_plane_dict,
@@ -1771,8 +1794,9 @@ def cmd_file(args):
             return
         d = result["overall_dimensions_mm"]
         c = result["counts"]
+        scene_note = f" [scene: {result['scene']}]" if result.get("scene") else ""
         print(
-            f"Rendered {result['view']} ({result['width']}x{result['height']}) -> "
+            f"Rendered {result['view']}{scene_note} ({result['width']}x{result['height']}) -> "
             f"{result['out_path']} ({result['size_bytes']} bytes, {result['render_ms']} ms)"
         )
         print(f"Dimensions: W {d['width_mm']} x D {d['depth_mm']} x H {d['height_mm']} mm")

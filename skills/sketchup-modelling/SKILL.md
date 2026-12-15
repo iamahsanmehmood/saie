@@ -121,16 +121,25 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
    - **Rung 1 — Library & CC0 assets first (before modelling an object, search the library):** if the user has a local `.skp` component folder, run `library_index(folder)` (cached across runs) and `library_search(query, folder=...)` with word keywords and target width/depth/height bounds so you can reuse an existing component via `place_component(definition_path=...)` instead of modelling it from scratch. Never assume or scan a default folder—use the folder the user specifies. If no local component fits, check CC0 public sources (`asset_search` / `asset_fetch` for Poly Haven and ambientCG only).
    - **Rung 2 — Native SAIE / SketchUp tools second:** use live declarative tools (`create_wall`, `cut_openings`, `create_slab`, `create_roof`, `create_primitive`, `batch_operations`) or offline `file_build` for clean architectural and prismatic geometry.
    - **Rung 3 — External generator + `file_import_mesh` last:** only use an outside generator when neither Rung 1 nor Rung 2 fits; import its uncompressed `.glb`/`.gltf`/`.obj` with `file_import_mesh` and verify bounds and face counts with `file_info` / `file_inspect`. See [docs/OPTIONAL_GENERATORS.md](../../docs/OPTIONAL_GENERATORS.md) for generator boundaries (Sculta is GPL-3.0 and never bundled/imported; `manifold3d` and `build123d` are Apache-2.0 optional future extras only).
-2. **Plan before mutating:** Write down coordinates, wall centerlines, opening offsets, heights, and `ai_id` names before calling any creation tool. Verify opening offsets fit inside wall spans.
-3. **Build in named, ordered steps** (prefer `batch_operations` for related groups of ops when clean):
-   - Ground slab (`create_slab`)
-   - Exterior walls first, then interior partitions (`create_wall`)
-   - Openings (`cut_opening` for one opening, or `cut_openings` to cut multiple openings on the same wall in a single boolean subtract via `ops.opening.batch_cut`; pass `generate_frame="door"` or `"window"` to build aligned frames in the wall's local coordinate transform)
-   - Door/window components (`place_component`)
-   - Roof (`create_roof` with `base_z_mm` set to wall head height)
-   - Tags/layers (`upsert_layer`, `assign_layer`), materials (`upsert_material`, `assign_material`), and BIM attributes (`set_entity_attributes_bulk`)
-4. **Check after every major step with BOTH data and a picture:**
-   - Call `verify_model` with all expected `ai_id` values and `deep_scan` (or `detect_clashes`) to verify geometry, bounds, solid status, and overlap freedom.
-   - At major milestones, call `verify_saved` with your expected definition instance counts, materials, tags, and bounds to independently cross-check a freshly saved `.skp` copy through OpenSKP.
-   - Call `view_snapshot` (inline image) or `capture_view(preset="iso")` / `capture_canonical` in live mode—or `file_view` (`iso_se`, `front`, and `top` with `cut_z_mm`) in offline file mode—to visually confirm openings cut cleanly, roof sits flush at `base_z_mm`, front/back colours face the right way, and no element floats or collides.
+2. **Plan before mutating:** Write down coordinates, wall centerlines, opening offsets, heights, tags, materials, saved scenes (for roof-off / floor-off inspection), and stable names (`ai_id` in live mode, definition/instance names in file mode) before creating geometry. Verify opening offsets fit inside wall spans.
+3. **Build in named, ordered steps:**
+   - **Live SketchUp mode** (prefer `batch_operations` for related groups of ops when clean):
+     - Ground slab (`create_slab`)
+     - Exterior walls first, then interior partitions (`create_wall`)
+     - Openings (`cut_opening` for one opening, or `cut_openings` to cut multiple openings on the same wall in a single boolean subtract via `ops.opening.batch_cut`; pass `generate_frame="door"` or `"window"` to build aligned frames in the wall's local coordinate transform)
+     - Door/window components (`place_component`)
+     - Roof (`create_roof` with `base_z_mm` set to wall head height)
+     - Tags/layers (`upsert_layer`, `assign_layer`), materials (`upsert_material`, `assign_material`), and BIM attributes (`set_entity_attributes_bulk`)
+   - **Offline file mode (without SketchUp):**
+     - Group repeated parts as reusable definitions, put each storey and major system on its own tag (e.g., `Site`, `Ground Floor`, `Upper Floor`, `Roof`), and define saved scenes with `hidden_layers` for roof-off and floor-off views.
+     - Build the `.skp` with `file_build` (or `saie file build`) and use `file_import_mesh` for any external mesh component.
+4. **Check, look, fix, and look again — with BOTH data and pictures:**
+   - **Live SketchUp mode:**
+     - Call `verify_model` with all expected `ai_id` values and `deep_scan` (or `detect_clashes`) to verify geometry, bounds, solid status, and overlap freedom.
+     - At major milestones, call `verify_saved` with your expected definition instance counts, materials, tags, and bounds to independently cross-check a freshly saved `.skp` copy through OpenSKP.
+     - Call `view_snapshot` (inline image) or `capture_view(preset="iso")` / `capture_canonical` to visually confirm openings cut cleanly, roof sits flush at `base_z_mm`, front/back colours face the right way, and no element floats or collides.
+   - **Offline file mode (build → look → fix → look again):**
+     - **Inspect data:** run `file_info`, `file_quantities`, and `file_tree` (or `file_inspect` on key definitions) to confirm bounds, closed-solid status, instance counts, materials, and tags.
+     - **Look at the model from multiple angles:** call `file_view` (or `saie file view`) for exterior corners (`iso_se`, `iso_nw`), elevations (`front`, `back`, `left`, `right`), floor plans (`top` with `cut_z_mm`), saved scenes (`scene="Roof off"` / `scene="Ground floor"`), and tag cutaways (`hide_tags=["Roof", "Upper Floor"]`) so every room, opening, stair, and roof junction is actually seen—not assumed.
+     - **Fix and look again:** whenever a picture shows a defect (floating part, reversed face colour, blocked opening, slab edge showing through a facade, misaligned roof, or missing interior piece), fix the plan, rebuild with `overwrite=True` (`--overwrite`), and re-run `file_view` on the affected views until every view is clean.
 5. **Respect safety defaults:** `execute_ruby` is disabled by default; prefer declarative tools and only use raw Ruby if the user explicitly opted in and no standard tool covers the operation.

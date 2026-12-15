@@ -14,8 +14,9 @@ SAIE's existing dependencies (``openskp``, ``numpy``, ``Pillow``, ``mapbox_earcu
   (including reflected/mirrored components with ``det(M) < 0``), simple two-light
   architectural shading, and depth-tested model edges drawn on top.
 - Optional component/instance/definition (``target``) or ``tag`` zoom filter,
-  ``include_hidden`` toggle, and exact Sutherland-Hodgman section-plane clipping
-  (``cut_z_mm`` or ``cut_plane``) with cut-section edges drawn cleanly.
+  saved scene (``scene``) camera & visibility support, explicit ``hide_tags``
+  exclusion, ``include_hidden`` toggle, and exact Sutherland-Hodgman section-plane
+  clipping (``cut_z_mm`` or ``cut_plane``) with cut-section edges drawn cleanly.
 - Clear HUD annotation displaying view name, active cut, and overall width × depth ×
   height in mm (matching the numbers returned in the text metadata).
 - Explicit ``max_triangles`` guard (default 250,000) that refuses oversized files fast.
@@ -180,6 +181,94 @@ def _resolve_view(view: str) -> tuple[str, np.ndarray, np.ndarray, np.ndarray, s
     return key, right, up, view_dir, label
 
 
+def _normalize_hide_tags(
+    hide_tags: list[str] | tuple[str, ...] | set[str] | str | None,
+) -> tuple[list[str], set[str], str | None]:
+    """Normalize ``hide_tags`` into ``(display_names, lower_set, error_msg)``."""
+    if hide_tags is None:
+        return [], set(), None
+    raw_items: list[str] = []
+    if isinstance(hide_tags, str):
+        raw_items.extend(hide_tags.split(","))
+    elif isinstance(hide_tags, (list, tuple, set)):
+        for item in hide_tags:
+            if not isinstance(item, str):
+                return [], set(), f"hide_tags entries must be strings, got {type(item).__name__}."
+            raw_items.extend(item.split(","))
+    else:
+        return (
+            [],
+            set(),
+            f"hide_tags must be a list of tag names or comma-separated string, got {type(hide_tags).__name__}.",
+        )
+
+    names: list[str] = []
+    lower_set: set[str] = set()
+    for part in raw_items:
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        low = cleaned.lower()
+        if low not in lower_set:
+            lower_set.add(low)
+            names.append(cleaned)
+    return names, lower_set, None
+
+
+def _camera_from_scene(
+    page: openskp_model.Page,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float | None, bool, np.ndarray, str]:
+    """Extract camera basis and framing in mm from a SketchUp saved scene (``Page``)."""
+    eye_mm = np.array(page.eye, dtype=np.float64) * INCHES_TO_MM
+    target_mm = np.array(page.target, dtype=np.float64) * INCHES_TO_MM
+    raw_dir = eye_mm - target_mm
+    dist_mm = float(np.linalg.norm(raw_dir))
+    if dist_mm <= 1e-9:
+        view_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    else:
+        view_dir = raw_dir / dist_mm
+
+    up_raw = np.array(page.up, dtype=np.float64)
+    up_norm = float(np.linalg.norm(up_raw))
+    if up_norm <= 1e-9:
+        up_hint = (
+            np.array([0.0, 0.0, 1.0], dtype=np.float64)
+            if abs(float(view_dir[2])) < 0.99
+            else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        )
+    else:
+        up_hint = up_raw / up_norm
+
+    right = np.cross(up_hint, view_dir)
+    r_norm = float(np.linalg.norm(right))
+    if r_norm <= 1e-9:
+        fallback_up = (
+            np.array([0.0, 1.0, 0.0], dtype=np.float64)
+            if abs(float(view_dir[1])) < 0.99
+            else np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        )
+        right = np.cross(fallback_up, view_dir)
+        r_norm = float(np.linalg.norm(right))
+    right = right / r_norm
+
+    up = np.cross(view_dir, right)
+    up = up / float(np.linalg.norm(up))
+
+    is_parallel = bool(getattr(page, "parallel", False))
+    frame_height_mm: float | None = None
+    if is_parallel:
+        oh = float(getattr(page, "ortho_height", 0.0) or 0.0)
+        if math.isfinite(oh) and oh > 1e-6:
+            frame_height_mm = oh * INCHES_TO_MM
+    else:
+        fov_deg = float(getattr(page, "fov", 35.0) or 35.0)
+        if dist_mm > 1e-6 and math.isfinite(fov_deg) and 1.0 <= fov_deg <= 175.0:
+            frame_height_mm = 2.0 * dist_mm * math.tan(math.radians(fov_deg) * 0.5)
+
+    label = f"Scene: {page.name}"
+    return right, up, view_dir, target_mm, frame_height_mm, is_parallel, eye_mm, label
+
+
 def _parse_hex_rgb(value: str, default: tuple[int, int, int] = (244, 246, 248)) -> np.ndarray:
     text = (value or "").strip()
     if text.startswith("#"):
@@ -324,10 +413,12 @@ class _LocalDefMesh:
         "face_back_mat",
         "face_tag",
         "face_hidden",
+        "face_id",
         "edge_p0",
         "edge_p1",
         "edge_tag",
         "edge_hidden",
+        "edge_id",
     )
 
     def __init__(self, defn: openskp_model.Definition) -> None:
@@ -338,6 +429,7 @@ class _LocalDefMesh:
         back_mats: list[int | None] = []
         face_tags: list[str] = []
         face_hidden: list[bool] = []
+        face_ids: list[int | None] = []
 
         for face in defn.faces.values():
             verts, tris, _ = _triangulate_face_local(face, defn)
@@ -361,6 +453,7 @@ class _LocalDefMesh:
 
             f_tag = face.layer or DEFAULT_TAG
             f_hid = bool(getattr(face, "hidden", False))
+            f_id = getattr(face, "id", None)
             f_front = getattr(face, "material_id", None)
             f_back = getattr(face, "back_material_id", None)
 
@@ -374,6 +467,7 @@ class _LocalDefMesh:
                 back_mats.append(int(f_back) if f_back is not None else None)
                 face_tags.append(f_tag)
                 face_hidden.append(f_hid)
+                face_ids.append(int(f_id) if f_id is not None else None)
 
         if v0_list:
             self.face_tri_v0 = np.asarray(v0_list, dtype=np.float64)
@@ -388,12 +482,14 @@ class _LocalDefMesh:
         self.face_back_mat = back_mats
         self.face_tag = face_tags
         self.face_hidden = face_hidden
+        self.face_id = face_ids
 
         # Hard (non-soft, non-smooth) edges
         ep0: list[tuple[float, float, float]] = []
         ep1: list[tuple[float, float, float]] = []
         etags: list[str] = []
         ehid: list[bool] = []
+        eids: list[int | None] = []
         for edge in defn.edges.values():
             if getattr(edge, "soft", False) or getattr(edge, "smooth", False):
                 continue
@@ -405,6 +501,8 @@ class _LocalDefMesh:
             ep1.append((v2.x, v2.y, v2.z))
             etags.append(edge.layer or DEFAULT_TAG)
             ehid.append(bool(getattr(edge, "hidden", False)))
+            e_id = getattr(edge, "id", None)
+            eids.append(int(e_id) if e_id is not None else None)
 
         if ep0:
             self.edge_p0 = np.asarray(ep0, dtype=np.float64)
@@ -415,6 +513,7 @@ class _LocalDefMesh:
             self.edge_p1 = empty_e
         self.edge_tag = etags
         self.edge_hidden = ehid
+        self.edge_id = eids
 
 
 def _transform_points_mm(pts_in: np.ndarray, mat: tuple[float, ...]) -> np.ndarray:
@@ -1034,13 +1133,15 @@ def _draw_hud(
 
 def file_view(
     path: str,
-    view: str = "iso_se",
+    view: str | None = None,
     *,
+    scene: str | None = None,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
     out_path: str = "",
     target: str | None = None,
     tag: str | None = None,
+    hide_tags: list[str] | tuple[str, ...] | set[str] | str | None = None,
     include_hidden: bool = False,
     cut_z_mm: float | None = None,
     cut_plane: dict[str, Any] | None = None,
@@ -1054,19 +1155,31 @@ def file_view(
 
     Never starts SketchUp, uses no GPU, and traverses ``openskp.SkpFile.parse()``
     directly in float64 (immune to openskp #903 in ``build_scene()``).
+    Supports standard views, saved SketchUp scenes (``scene``), and explicit tag
+    exclusion (``hide_tags``).
     """
     t_start = time.perf_counter()
 
     # Validate inputs
-    view_spec = _resolve_view(view)
-    if view_spec is None:
-        return {
-            "error": (
-                f"Unknown view {view!r}. Supported views: {', '.join(SUPPORTED_VIEWS)} "
-                f"(aliases: {', '.join(sorted(_VIEW_ALIASES.keys()))})."
-            )
-        }
-    canon_view, right, up, view_dir, view_label = view_spec
+    explicit_view_str = view.strip() if isinstance(view, str) else ""
+    scene_query = scene.strip() if isinstance(scene, str) and scene.strip() else None
+
+    if explicit_view_str or scene_query is None:
+        view_spec = _resolve_view(explicit_view_str or "iso_se")
+        if view_spec is None:
+            return {
+                "error": (
+                    f"Unknown view {view!r}. Supported views: {', '.join(SUPPORTED_VIEWS)} "
+                    f"(aliases: {', '.join(sorted(_VIEW_ALIASES.keys()))})."
+                )
+            }
+        canon_view, right, up, view_dir, view_label = view_spec
+    else:
+        canon_view = "scene"
+        right = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        view_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        view_label = f"Scene: {scene_query}"
 
     if (
         isinstance(width, bool)
@@ -1087,6 +1200,10 @@ def file_view(
     if isinstance(max_triangles, bool) or not isinstance(max_triangles, int) or max_triangles < 1:
         return {"error": f"max_triangles must be a positive integer, got {max_triangles!r}."}
 
+    hide_tag_names, hide_tag_lower, hide_err = _normalize_hide_tags(hide_tags)
+    if hide_err is not None:
+        return {"error": hide_err}
+
     cut_spec, cut_err = _parse_cut_plane(cut_z_mm, cut_plane)
     if cut_err is not None:
         return {"error": cut_err}
@@ -1095,7 +1212,64 @@ def file_view(
     if err is not None or resolved is None or model is None:
         return err or {"error": "Unable to parse .skp file."}
 
-    hidden_tags = {layer.name for layer in model.layers if layer.hidden}
+    # Resolve saved scene if requested
+    matched_page: openskp_model.Page | None = None
+    scene_hidden_tags: list[str] = []
+    scene_hidden_eids: set[int] = set()
+    use_scene_camera = False
+    scene_target_mm: np.ndarray | None = None
+    scene_frame_height_mm: float | None = None
+    scene_is_parallel = True
+    scene_eye_mm: np.ndarray | None = None
+
+    if scene_query is not None:
+        pages = list(getattr(model, "pages", []) or [])
+        target_low = scene_query.lower()
+        for page in pages:
+            if (page.name or "").strip().lower() == target_low:
+                matched_page = page
+                break
+        if matched_page is None:
+            avail = [p.name for p in pages if getattr(p, "name", None)]
+            avail_text = ", ".join(repr(n) for n in avail) if avail else "(none)"
+            return {
+                "error": (
+                    f"Scene {scene!r} not found in {resolved.name}. Available scenes: {avail_text}."
+                ),
+                "path": str(resolved),
+                "available_scenes": avail,
+            }
+        scene_hidden_tags = [
+            str(t).strip()
+            for t in (getattr(matched_page, "hidden_layers", None) or [])
+            if str(t).strip()
+        ]
+        scene_hidden_eids = {
+            int(eid) for eid in (getattr(matched_page, "hidden_entity_ids", None) or [])
+        }
+        if not explicit_view_str:
+            use_scene_camera = True
+            (
+                right,
+                up,
+                view_dir,
+                scene_target_mm,
+                scene_frame_height_mm,
+                scene_is_parallel,
+                scene_eye_mm,
+                view_label,
+            ) = _camera_from_scene(matched_page)
+            canon_view = "scene"
+        else:
+            view_label = f"{view_label} (Scene: {matched_page.name})"
+
+    model_hidden_tags_lower = {
+        layer.name.lower() for layer in model.layers if layer.hidden and layer.name
+    }
+    explicit_hidden_tags_lower = set(hide_tag_lower)
+    for st in scene_hidden_tags:
+        explicit_hidden_tags_lower.add(st.lower())
+
     mat_table = _build_material_table(model)
     def_cache: dict[int, _LocalDefMesh] = {}
 
@@ -1154,11 +1328,20 @@ def file_view(
             keep_idx: list[int] = []
             for i in range(n_faces):
                 f_tag = _effective_tag(mesh.face_tag[i], eff_tag)
-                f_hidden = parent_hidden or mesh.face_hidden[i] or (f_tag in hidden_tags)
+                f_tag_low = f_tag.lower()
+                f_id = mesh.face_id[i]
+                if f_tag_low in explicit_hidden_tags_lower or (
+                    f_id is not None and f_id in scene_hidden_eids
+                ):
+                    skipped_hidden += 1
+                    continue
+                f_hidden = (
+                    parent_hidden or mesh.face_hidden[i] or (f_tag_low in model_hidden_tags_lower)
+                )
                 if f_hidden and not include_hidden:
                     skipped_hidden += 1
                     continue
-                if tag_query is not None and f_tag.lower() != tag_query:
+                if tag_query is not None and f_tag_low != tag_query:
                     continue
                 keep_idx.append(i)
 
@@ -1205,10 +1388,18 @@ def file_view(
             ek_idx: list[int] = []
             for i in range(mesh.edge_p0.shape[0]):
                 e_tag = _effective_tag(mesh.edge_tag[i], eff_tag)
-                e_hidden = parent_hidden or mesh.edge_hidden[i] or (e_tag in hidden_tags)
+                e_tag_low = e_tag.lower()
+                e_id = mesh.edge_id[i]
+                if e_tag_low in explicit_hidden_tags_lower or (
+                    e_id is not None and e_id in scene_hidden_eids
+                ):
+                    continue
+                e_hidden = (
+                    parent_hidden or mesh.edge_hidden[i] or (e_tag_low in model_hidden_tags_lower)
+                )
                 if e_hidden and not include_hidden:
                     continue
-                if tag_query is not None and e_tag.lower() != tag_query:
+                if tag_query is not None and e_tag_low != tag_query:
                     continue
                 ek_idx.append(i)
             if ek_idx:
@@ -1246,9 +1437,16 @@ def file_view(
             local_mat = _normalize_matrix(inst.matrix)
             world_mat = _multiply_matrices(parent_mat, local_mat)
             eff_tag = _effective_tag(inst.layer, parent_tag)
+            eff_tag_low = eff_tag.lower()
             eff_mat_id = inst.material_id if inst.material_id is not None else parent_mat_id
+            inst_id = getattr(inst, "id", None)
+            inst_explicit_hidden = (eff_tag_low in explicit_hidden_tags_lower) or (
+                inst_id is not None and int(inst_id) in scene_hidden_eids
+            )
             inst_hidden = (
-                parent_hidden or bool(getattr(inst, "hidden", False)) or (eff_tag in hidden_tags)
+                parent_hidden
+                or bool(getattr(inst, "hidden", False))
+                or (eff_tag_low in model_hidden_tags_lower)
             )
 
             disp_name = _instance_display_name(inst, child_defn)
@@ -1272,6 +1470,11 @@ def file_view(
                 target_matched = True
 
             next_in_target = in_target_subtree or matches_here
+
+            if inst_explicit_hidden:
+                if next_in_target:
+                    skipped_hidden += 1
+                continue
 
             if inst_hidden and not include_hidden:
                 if next_in_target:
@@ -1403,6 +1606,19 @@ def file_view(
     b_max = stacked_post.max(axis=0)
     b_size = b_max - b_min
 
+    # For perspective saved scenes, clip geometry strictly behind the camera eye
+    # so walls behind an interior camera do not occlude the scene view.
+    if use_scene_camera and not scene_is_parallel and scene_eye_mm is not None:
+        eye_z = float(scene_eye_mm @ view_dir) - 1.0
+        if v0.shape[0] > 0:
+            v0, v1, v2, frgb, fa, brgb, ba, _, _ = _clip_triangles_against_plane(
+                v0, v1, v2, frgb, fa, brgb, ba, view_dir, eye_z
+            )
+        if ep0.shape[0] > 0:
+            ep0, ep1 = _clip_edges_against_plane(ep0, ep1, view_dir, eye_z)
+        if cut_p0.shape[0] > 0:
+            cut_p0, cut_p1 = _clip_edges_against_plane(cut_p0, cut_p1, view_dir, eye_z)
+
     # Parallel projection camera fitting
     u_all = stacked_post @ right
     v_all = stacked_post @ up
@@ -1427,7 +1643,18 @@ def file_view(
     vp_w = float(vp_x1 - vp_x0)
     vp_h = float(vp_y1 - vp_y0)
 
-    scale = min(vp_w / span_u, vp_h / span_v)
+    if (
+        use_scene_camera
+        and scene_target_mm is not None
+        and scene_frame_height_mm is not None
+        and target_query is None
+        and tag_query is None
+    ):
+        mid_u = float(scene_target_mm @ right)
+        mid_v = float(scene_target_mm @ up)
+        scale = vp_h / scene_frame_height_mm
+    else:
+        scale = min(vp_w / span_u, vp_h / span_v)
     cx = 0.5 * (vp_x0 + vp_x1)
     cy = 0.5 * (vp_y0 + vp_y1)
 
@@ -1564,6 +1791,15 @@ def file_view(
             filter_parts.append(f"Target: {target}")
         if tag_query is not None:
             filter_parts.append(f"Tag: {tag}")
+        all_hidden_display: list[str] = []
+        seen_hd: set[str] = set()
+        for nm in [*scene_hidden_tags, *hide_tag_names]:
+            low = nm.lower()
+            if low not in seen_hd:
+                seen_hd.add(low)
+                all_hidden_display.append(nm)
+        if all_hidden_display:
+            filter_parts.append(f"Hidden: {', '.join(all_hidden_display)}")
         _draw_hud(
             img,
             view_label=view_label,
@@ -1593,6 +1829,7 @@ def file_view(
     result: dict[str, Any] = {
         "path": str(resolved),
         "view": canon_view,
+        "scene": matched_page.name if matched_page is not None else None,
         "projection": "parallel",
         "width": width,
         "height": height,
@@ -1618,6 +1855,7 @@ def file_view(
         },
         "camera": {
             "view": canon_view,
+            "scene": matched_page.name if matched_page is not None else None,
             "projection": "parallel",
             "right": [round(float(x), 6) for x in right],
             "up": [round(float(x), 6) for x in up],
@@ -1640,6 +1878,9 @@ def file_view(
         "filter": {
             "target": target,
             "tag": tag,
+            "scene": matched_page.name if matched_page is not None else None,
+            "scene_hidden_tags": scene_hidden_tags,
+            "hide_tags": hide_tag_names,
             "include_hidden": include_hidden,
         },
         "cut": cut_info,

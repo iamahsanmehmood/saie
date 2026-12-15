@@ -10,6 +10,9 @@ Verifies:
 - Mirrored component transforms (det(M) < 0) preserving outward front material & shading.
 - Section-plane clipping (cut_z_mm and cut_plane) revealing interior and wall openings.
 - Hidden entities and hidden tags omitted by default and shown when include_hidden=True.
+- Saved SketchUp scenes (`scene=...`) applying `hidden_layers` and saved cameras
+  (perspective & parallel `ortho_height`) as well as `view` + `scene` combinations.
+- Explicit `hide_tags` exclusion (including nested child tags and CLI `--hide-tag`).
 - Isolation and tight zoom by component target or tag.
 - Immunity to openskp #903 (nested parts under far-away rotated components).
 - Triangle-limit refusal and validation errors.
@@ -88,7 +91,9 @@ def _box_faces(
     return out
 
 
-def _project_point(camera: dict[str, Any], pt_mm: tuple[float, float, float]) -> tuple[float, float]:
+def _project_point(
+    camera: dict[str, Any], pt_mm: tuple[float, float, float]
+) -> tuple[float, float]:
     right = np.array(camera["right"], dtype=np.float64)
     up = np.array(camera["up"], dtype=np.float64)
     p = np.array(pt_mm, dtype=np.float64)
@@ -122,17 +127,14 @@ def test_known_box_corner_pixel_positions_and_all_views(tmp_path: pathlib.Path):
                 "faces": _box_faces(0, 0, 0, 1000, 600, 400, material="PureRed"),
             }
         ],
-        "instances": [{"definition": "Box1000x600x400", "name": "MainBox", "translation": [0, 0, 0]}],
+        "instances": [
+            {"definition": "Box1000x600x400", "name": "MainBox", "translation": [0, 0, 0]}
+        ],
     }
     assert "error" not in file_build(plan, out_path=str(skp))
 
     bg = np.array([255, 255, 255], dtype=np.uint8)
-    corners = [
-        (x, y, z)
-        for x in (0.0, 1000.0)
-        for y in (0.0, 600.0)
-        for z in (0.0, 400.0)
-    ]
+    corners = [(x, y, z) for x in (0.0, 1000.0) for y in (0.0, 600.0) for z in (0.0, 400.0)]
 
     # Check cardinal views (exact rectangular pixel footprints)
     for view_name in ("top", "bottom", "front", "back", "left", "right"):
@@ -329,8 +331,24 @@ def test_front_back_materials_transparency_and_mirrored_component(tmp_path: path
     }
     assert "error" not in file_build(plan_fb, out_path=str(skp_fb))
 
-    rf = file_view(str(skp_fb), view="front", width=240, height=240, show_dimensions=False, show_edges=False, return_bytes=True)
-    rb = file_view(str(skp_fb), view="back", width=240, height=240, show_dimensions=False, show_edges=False, return_bytes=True)
+    rf = file_view(
+        str(skp_fb),
+        view="front",
+        width=240,
+        height=240,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
+    rb = file_view(
+        str(skp_fb),
+        view="back",
+        width=240,
+        height=240,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
     pf = _png_array(rf)[120, 120]
     pb = _png_array(rb)[120, 120]
     assert int(pf[0]) > int(pf[2]) + 80, f"Front view should show FrontRed, got {pf}"
@@ -360,16 +378,34 @@ def test_front_back_materials_transparency_and_mirrored_component(tmp_path: path
     assert "error" not in file_build(plan_tr, out_path=str(skp_tr))
 
     # From front: glass is in front of red => blended pixel has BOTH strong R and strong B/G
-    rt_f = file_view(str(skp_tr), view="front", width=300, height=300, show_dimensions=False, show_edges=False, return_bytes=True)
+    rt_f = file_view(
+        str(skp_tr),
+        view="front",
+        width=300,
+        height=300,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
     assert rt_f["counts"]["transparent_triangles"] == 2
     arr_tf = _png_array(rt_f)
     p_blend = arr_tf[150, 150]
     p_unblended = arr_tf[150, 45]
     assert int(p_unblended[0]) > 150 and int(p_unblended[2]) < 40
-    assert int(p_blend[0]) > 60 and int(p_blend[2]) > 50, f"Expected cyan-over-red blend, got {p_blend}"
+    assert int(p_blend[0]) > 60 and int(p_blend[2]) > 50, (
+        f"Expected cyan-over-red blend, got {p_blend}"
+    )
 
     # From back: red is in front of glass => glass is hidden, center stays pure red
-    rt_b = file_view(str(skp_tr), view="back", width=300, height=300, show_dimensions=False, show_edges=False, return_bytes=True)
+    rt_b = file_view(
+        str(skp_tr),
+        view="back",
+        width=300,
+        height=300,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
     p_hidden_glass = _png_array(rt_b)[150, 150]
     assert int(p_hidden_glass[0]) > 150 and int(p_hidden_glass[2]) < 40
 
@@ -399,7 +435,15 @@ def test_front_back_materials_transparency_and_mirrored_component(tmp_path: path
         ],
     }
     assert "error" not in file_build(plan_mir, out_path=str(skp_mir))
-    rm = file_view(str(skp_mir), view="iso_se", width=360, height=300, show_dimensions=False, show_edges=False, return_bytes=True)
+    rm = file_view(
+        str(skp_mir),
+        view="iso_se",
+        width=360,
+        height=300,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
     assert "error" not in rm, rm
     # Mirrored X range must be [-600, -100]
     assert math.isclose(rm["bounds_mm"]["min"][0], -600.0, abs_tol=0.5)
@@ -429,11 +473,20 @@ def test_section_cut_reveals_floor_and_wall_opening(tmp_path: pathlib.Path):
         ],
         "definitions": [
             {"name": "Floor", "faces": _box_faces(0, 0, 0, 3000, 2000, 100, material="FloorGreen")},
-            {"name": "Roof", "faces": _box_faces(0, 0, 2500, 3000, 2000, 2600, material="RoofBrown")},
+            {
+                "name": "Roof",
+                "faces": _box_faces(0, 0, 2500, 3000, 2000, 2600, material="RoofBrown"),
+            },
             # South wall left pier X=0..1000, right pier X=2000..3000, header X=1000..2000 Z=2100..2500
             {"name": "WallL", "faces": _box_faces(0, 0, 100, 1000, 200, 2500, material="WallGrey")},
-            {"name": "WallR", "faces": _box_faces(2000, 0, 100, 3000, 200, 2500, material="WallGrey")},
-            {"name": "Header", "faces": _box_faces(1000, 0, 2100, 2000, 200, 2500, material="WallGrey")},
+            {
+                "name": "WallR",
+                "faces": _box_faces(2000, 0, 100, 3000, 200, 2500, material="WallGrey"),
+            },
+            {
+                "name": "Header",
+                "faces": _box_faces(1000, 0, 2100, 2000, 200, 2500, material="WallGrey"),
+            },
         ],
         "instances": [
             {"definition": "Floor", "name": "Floor_1", "translation": [0, 0, 0]},
@@ -446,7 +499,15 @@ def test_section_cut_reveals_floor_and_wall_opening(tmp_path: pathlib.Path):
     assert "error" not in file_build(plan, out_path=str(skp))
 
     # Uncut top view: roof hides everything (brown at center and over doorway)
-    r_uncut = file_view(str(skp), view="top", width=400, height=300, show_dimensions=False, show_edges=False, return_bytes=True)
+    r_uncut = file_view(
+        str(skp),
+        view="top",
+        width=400,
+        height=300,
+        show_dimensions=False,
+        show_edges=False,
+        return_bytes=True,
+    )
     arr_u = _png_array(r_uncut)
     px_door_u = _project_point(r_uncut["camera"], (1500, 100, 100))
     pu = arr_u[int(px_door_u[1]), int(px_door_u[0])]
@@ -471,7 +532,9 @@ def test_section_cut_reveals_floor_and_wall_opening(tmp_path: pathlib.Path):
     # In the door opening (X=1500, Y=100), green floor is unobstructed
     px_open = _project_point(r_cut["camera"], (1500, 100, 100))
     po = arr_c[int(px_open[1]), int(px_open[0])]
-    assert int(po[1]) > int(po[0]) + 60, f"Door opening through cut should show green floor, got {po}"
+    assert int(po[1]) > int(po[0]) + 60, (
+        f"Door opening through cut should show green floor, got {po}"
+    )
 
     # Also test general cut_plane (axis='x', value_mm=1500, keep='below')
     r_x = file_view(
@@ -512,8 +575,18 @@ def test_hidden_filter_target_tag_zoom_far_nested_and_triangle_limit(tmp_path: p
             },
         ],
         "instances": [
-            {"definition": "SmallCube", "name": "VisCube", "translation": [0, 0, 0], "tag": "VisibleTag"},
-            {"definition": "TallPost", "name": "HiddenPost", "translation": [5000, 0, 0], "tag": "HiddenTag"},
+            {
+                "definition": "SmallCube",
+                "name": "VisCube",
+                "translation": [0, 0, 0],
+                "tag": "VisibleTag",
+            },
+            {
+                "definition": "TallPost",
+                "name": "HiddenPost",
+                "translation": [5000, 0, 0],
+                "tag": "HiddenTag",
+            },
         ],
     }
     assert "error" not in file_build(plan, out_path=str(skp))
@@ -521,23 +594,39 @@ def test_hidden_filter_target_tag_zoom_far_nested_and_triangle_limit(tmp_path: p
     # Hidden tag omitted by default -> bounds are just VisCube (200x200x200)
     r_vis = file_view(str(skp), view="iso_se", width=320, height=240)
     assert "error" not in r_vis
-    assert r_vis["overall_dimensions_mm"] == {"width_mm": 200.0, "depth_mm": 200.0, "height_mm": 200.0}
+    assert r_vis["overall_dimensions_mm"] == {
+        "width_mm": 200.0,
+        "depth_mm": 200.0,
+        "height_mm": 200.0,
+    }
     assert r_vis["counts"]["skipped_hidden"] >= 1
 
     # include_hidden=True reveals HiddenPost at X=5000..5100, Z=0..1000
     r_all = file_view(str(skp), view="iso_se", width=320, height=240, include_hidden=True)
     assert "error" not in r_all
-    assert r_all["overall_dimensions_mm"] == {"width_mm": 5100.0, "depth_mm": 200.0, "height_mm": 1000.0}
+    assert r_all["overall_dimensions_mm"] == {
+        "width_mm": 5100.0,
+        "depth_mm": 200.0,
+        "height_mm": 1000.0,
+    }
 
     # Zoom to single target (HiddenPost with include_hidden=True)
     r_tgt = file_view(str(skp), view="front", target="HiddenPost", include_hidden=True)
     assert "error" not in r_tgt
-    assert r_tgt["overall_dimensions_mm"] == {"width_mm": 100.0, "depth_mm": 100.0, "height_mm": 1000.0}
+    assert r_tgt["overall_dimensions_mm"] == {
+        "width_mm": 100.0,
+        "depth_mm": 100.0,
+        "height_mm": 1000.0,
+    }
 
     # Zoom to single tag
     r_tag = file_view(str(skp), view="front", tag="VisibleTag")
     assert "error" not in r_tag
-    assert r_tag["overall_dimensions_mm"] == {"width_mm": 200.0, "depth_mm": 200.0, "height_mm": 200.0}
+    assert r_tag["overall_dimensions_mm"] == {
+        "width_mm": 200.0,
+        "depth_mm": 200.0,
+        "height_mm": 200.0,
+    }
 
     # Triangle limit refusal
     r_lim = file_view(str(skp), view="iso_se", max_triangles=5)
@@ -552,7 +641,9 @@ def test_hidden_filter_target_tag_zoom_far_nested_and_triangle_limit(tmp_path: p
             {"name": "InnerBox", "faces": _box_faces(0, 0, 0, 100, 100, 100)},
             {
                 "name": "Outer",
-                "instances": [{"definition": "InnerBox", "name": "Inner1", "translation": [500, 0, 0]}],
+                "instances": [
+                    {"definition": "InnerBox", "name": "Inner1", "translation": [500, 0, 0]}
+                ],
             },
         ],
         "instances": [
@@ -569,7 +660,11 @@ def test_hidden_filter_target_tag_zoom_far_nested_and_triangle_limit(tmp_path: p
     assert "error" not in r_far, r_far
     assert r_far["bounds_mm"]["min"] == [49900.0, 20500.0, 0.0]
     assert r_far["bounds_mm"]["max"] == [50000.0, 20600.0, 100.0]
-    assert r_far["overall_dimensions_mm"] == {"width_mm": 100.0, "depth_mm": 100.0, "height_mm": 100.0}
+    assert r_far["overall_dimensions_mm"] == {
+        "width_mm": 100.0,
+        "depth_mm": 100.0,
+        "height_mm": 100.0,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -597,7 +692,11 @@ def test_file_view_mcp_stdio_and_cli_offline(
     direct_ret = mcp_server_mod.file_view(str(skp), view="iso_se", width=320, height=240)
     assert isinstance(direct_ret, list) and len(direct_ret) == 2
     meta = json.loads(direct_ret[1])
-    assert meta["overall_dimensions_mm"] == {"width_mm": 4800.0, "depth_mm": 90.0, "height_mm": 2700.0}
+    assert meta["overall_dimensions_mm"] == {
+        "width_mm": 4800.0,
+        "depth_mm": 90.0,
+        "height_mm": 2700.0,
+    }
 
     # Real MCP stdio call over subprocess with dead SKETCHUP_PORT
     from mcp import ClientSession, StdioServerParameters
@@ -671,3 +770,281 @@ def test_file_view_mcp_stdio_and_cli_offline(
         "depth_mm": 90.0,
         "height_mm": 2700.0,
     }
+
+
+# ---------------------------------------------------------------------------
+# 7. Saved scenes (camera + hidden_layers) and explicit hide_tags
+# ---------------------------------------------------------------------------
+
+
+def test_saved_scenes_and_hide_tags(tmp_path: pathlib.Path):
+    """Saved scenes apply their camera and hidden_layers; hide_tags hides tagged subtrees."""
+    skp = tmp_path / "two_storey_scenes.skp"
+    plan = {
+        "units": "mm",
+        "materials": [
+            {"name": "RoofGreen", "color": [30, 190, 50]},
+            {"name": "BedroomRed", "color": [225, 35, 35]},
+            {"name": "KitchenBlue", "color": [35, 90, 230]},
+            {"name": "SlabGrey", "color": [180, 180, 180]},
+        ],
+        "tags": ["Roof", "Upper Floor", "Ground Floor", "Furniture", "Kitchen"],
+        "definitions": [
+            {
+                "name": "RoofSlab",
+                "faces": _box_faces(0, 0, 6000, 4000, 3000, 6300, material="RoofGreen"),
+            },
+            {
+                "name": "Bed",
+                "faces": _box_faces(1000, 800, 3200, 3000, 2200, 3800, material="BedroomRed"),
+            },
+            {
+                "name": "UpperSlab",
+                "faces": _box_faces(0, 0, 3000, 4000, 3000, 3200, material="SlabGrey"),
+            },
+            {
+                "name": "UpperFloorGroup",
+                "is_group": True,
+                "instances": [
+                    {"definition": "UpperSlab", "name": "UpperSlabInst", "translation": [0, 0, 0]},
+                    # Child tagged "Furniture" inside parent tagged "Upper Floor":
+                    # hiding "Upper Floor" must hide this nested child too.
+                    {
+                        "definition": "Bed",
+                        "name": "MasterBed",
+                        "translation": [0, 0, 0],
+                        "tag": "Furniture",
+                    },
+                ],
+            },
+            {
+                "name": "KitchenIsland",
+                "faces": _box_faces(1000, 800, 200, 3000, 2200, 1100, material="KitchenBlue"),
+            },
+            {
+                "name": "GroundSlab",
+                "faces": _box_faces(0, 0, 0, 4000, 3000, 200, material="SlabGrey"),
+            },
+            {
+                "name": "GroundFloorGroup",
+                "is_group": True,
+                "instances": [
+                    {
+                        "definition": "GroundSlab",
+                        "name": "GroundSlabInst",
+                        "translation": [0, 0, 0],
+                    },
+                    {
+                        "definition": "KitchenIsland",
+                        "name": "Island",
+                        "translation": [0, 0, 0],
+                        "tag": "Kitchen",
+                    },
+                ],
+            },
+        ],
+        "instances": [
+            {"definition": "GroundFloorGroup", "name": "GroundFloor", "tag": "Ground Floor"},
+            {"definition": "UpperFloorGroup", "name": "UpperFloor", "tag": "Upper Floor"},
+            {"definition": "RoofSlab", "name": "RoofMain", "tag": "Roof"},
+        ],
+        "scenes": [
+            {
+                "name": "01 Upper floor, roof off",
+                "eye": [2000, -1500, 9500],
+                "target": [2000, 1500, 3500],
+                "up": [0, 0.85, 0.52],
+                "perspective": True,
+                "fov": 45.0,
+                "hidden_tags": ["Roof"],
+            },
+            {
+                "name": "02 Ground plan",
+                "eye": [2000, 1500, 15000],
+                "target": [2000, 1500, 0],
+                "up": [0, 1, 0],
+                "perspective": False,
+                "ortho_height": 4500.0,
+                "hidden_tags": ["Roof", "Upper Floor"],
+            },
+        ],
+    }
+    assert "error" not in file_build(plan, out_path=str(skp))
+
+    def _center_rgb(res: dict[str, Any]) -> np.ndarray:
+        arr = _png_array(res)
+        h, w, _ = arr.shape
+        return arr[h // 2, w // 2].astype(int)
+
+    # Default top view sees green roof covering everything below
+    res_full = file_view(
+        str(skp),
+        "top",
+        width=320,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_full
+    rgb_full = _center_rgb(res_full)
+    assert rgb_full[1] > rgb_full[0] + 60 and rgb_full[1] > rgb_full[2] + 60, rgb_full
+
+    # Saved scene "01 Upper floor, roof off" (case-insensitive) hides Roof and reveals red bed
+    res_upper = file_view(
+        str(skp),
+        scene="01 upper floor, roof off",
+        width=320,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_upper
+    assert res_upper["view"] == "scene"
+    assert res_upper["scene"] == "01 Upper floor, roof off"
+    assert res_upper["filter"]["scene_hidden_tags"] == ["Roof"]
+    arr_upper = _png_array(res_upper)
+    # Red bed pixels present; green roof completely absent
+    red_pixels = np.sum(
+        (arr_upper[:, :, 0].astype(int) > arr_upper[:, :, 1].astype(int) + 60)
+        & (arr_upper[:, :, 0].astype(int) > arr_upper[:, :, 2].astype(int) + 60)
+    )
+    green_pixels = np.sum(
+        (arr_upper[:, :, 1].astype(int) > arr_upper[:, :, 0].astype(int) + 50)
+        & (arr_upper[:, :, 1].astype(int) > arr_upper[:, :, 2].astype(int) + 50)
+    )
+    assert red_pixels > 500, f"expected red bed visible, got {red_pixels}"
+    assert green_pixels == 0, f"expected green roof hidden, got {green_pixels}"
+
+    # Saved parallel scene "02 Ground plan" hides Roof & Upper Floor (including nested Furniture)
+    # and uses its ortho_height=4500 mm framing to show the blue kitchen island
+    res_ground = file_view(
+        str(skp),
+        scene="02 Ground plan",
+        width=320,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_ground
+    assert res_ground["view"] == "scene"
+    assert res_ground["scene"] == "02 Ground plan"
+    vp = res_ground["camera"]["viewport_px"]
+    expected_scale = (vp[3] - vp[1]) / 4500.0
+    assert abs(res_ground["camera"]["scale_px_per_mm"] - expected_scale) < 1e-5
+    rgb_ground = _center_rgb(res_ground)
+    assert rgb_ground[2] > rgb_ground[0] + 60 and rgb_ground[2] > rgb_ground[1] + 40, rgb_ground
+
+    # Explicit view + scene combines view's camera with scene's hidden_layers
+    res_combo = file_view(
+        str(skp),
+        view="top",
+        scene="01 Upper floor, roof off",
+        width=320,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_combo
+    assert res_combo["view"] == "top"
+    assert res_combo["scene"] == "01 Upper floor, roof off"
+    rgb_combo = _center_rgb(res_combo)
+    assert rgb_combo[0] > rgb_combo[1] + 60 and rgb_combo[0] > rgb_combo[2] + 60, rgb_combo
+
+    # Missing scene returns a clear error listing available_scenes
+    res_missing = file_view(str(skp), scene="No Such Scene", width=200, height=150)
+    assert "error" in res_missing
+    assert "01 Upper floor, roof off" in res_missing["available_scenes"]
+    assert "02 Ground plan" in res_missing["available_scenes"]
+
+    # Explicit hide_tags (case-insensitive, even with include_hidden=True) hides subtrees
+    res_hide = file_view(
+        str(skp),
+        view="top",
+        hide_tags=["roof", "upper floor"],
+        include_hidden=True,
+        width=320,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_hide
+    assert res_hide["filter"]["hide_tags"] == ["roof", "upper floor"]
+    rgb_hide = _center_rgb(res_hide)
+    assert rgb_hide[2] > rgb_hide[0] + 60 and rgb_hide[2] > rgb_hide[1] + 40, rgb_hide
+
+    # CLI --scene and --hide-tag end-to-end
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    out_scene = tmp_path / "cli_ground_plan.png"
+    proc_scene = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "su_mcp_bridge.cli.sb",
+            "file",
+            "view",
+            str(skp),
+            "--scene",
+            "02 Ground plan",
+            "--width",
+            "320",
+            "--height",
+            "240",
+            "--no-edges",
+            "--no-dimensions",
+            "--out",
+            str(out_scene),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc_scene.returncode == 0, proc_scene.stderr
+    cli_scene = json.loads(proc_scene.stdout)
+    assert cli_scene["scene"] == "02 Ground plan"
+    assert out_scene.is_file()
+
+    out_hide = tmp_path / "cli_hide_tags.png"
+    proc_hide = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "su_mcp_bridge.cli.sb",
+            "file",
+            "view",
+            str(skp),
+            "--view",
+            "top",
+            "--hide-tag",
+            "Roof",
+            "--hide-tag",
+            "Upper Floor",
+            "--width",
+            "320",
+            "--height",
+            "240",
+            "--no-edges",
+            "--no-dimensions",
+            "--out",
+            str(out_hide),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc_hide.returncode == 0, proc_hide.stderr
+    cli_hide = json.loads(proc_hide.stdout)
+    assert cli_hide["filter"]["hide_tags"] == ["Roof", "Upper Floor"]
+    with Image.open(out_hide) as im_h:
+        arr_h = np.asarray(im_h.convert("RGB"), dtype=int)
+        c_h = arr_h[arr_h.shape[0] // 2, arr_h.shape[1] // 2]
+        assert c_h[2] > c_h[0] + 60 and c_h[2] > c_h[1] + 40, c_h
