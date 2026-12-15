@@ -24,8 +24,10 @@ SAIE's existing dependencies (``openskp``, ``numpy``, ``Pillow``, ``mapbox_earcu
 
 from __future__ import annotations
 
+import difflib
 import io
 import math
+import os
 import pathlib
 import time
 from typing import Any
@@ -215,12 +217,130 @@ def _normalize_hide_tags(
     return names, lower_set, None
 
 
-def _camera_from_scene(
-    page: openskp_model.Page,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float | None, bool, np.ndarray, str]:
-    """Extract camera basis and framing in mm from a SketchUp saved scene (``Page``)."""
-    eye_mm = np.array(page.eye, dtype=np.float64) * INCHES_TO_MM
-    target_mm = np.array(page.target, dtype=np.float64) * INCHES_TO_MM
+def _entity_tag_str(entity: Any) -> str:
+    """Return an entity's resolved tag name (``layer_name`` str, else ``layer`` str, else ``""``)."""
+    ln = getattr(entity, "layer_name", None)
+    if isinstance(ln, str) and ln:
+        return ln
+    ly = getattr(entity, "layer", None)
+    if isinstance(ly, str) and ly:
+        return ly
+    return ""
+
+
+def _parse_vec3_mm(raw: Any, name: str) -> tuple[np.ndarray | None, str | None]:
+    """Validate a 3-element finite numeric vector in mm."""
+    if raw is None:
+        return None, None
+    if isinstance(raw, str):
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if len(parts) != 3:
+            return None, f"{name} must be 3 comma-separated numbers 'x,y,z', got {raw!r}."
+        raw_seq: list[Any] = parts
+    elif isinstance(raw, (list, tuple)) and len(raw) == 3:
+        raw_seq = list(raw)
+    else:
+        return None, f"{name} must be a 3-element [x, y, z] list in mm."
+    vals: list[float] = []
+    for item in raw_seq:
+        if isinstance(item, bool):
+            return None, f"{name} elements must be finite numbers."
+        try:
+            v = float(item)
+        except (TypeError, ValueError):
+            return None, f"{name} elements must be finite numbers."
+        if not math.isfinite(v):
+            return None, f"{name} elements must be finite numbers."
+        vals.append(v)
+    return np.array(vals, dtype=np.float64), None
+
+
+def _parse_focus_spec(
+    focus: str | list[float] | tuple[float, ...] | dict[str, Any] | None,
+) -> tuple[tuple[str, Any] | None, str | None]:
+    """Parse ``focus`` into ``('box', (min_mm, max_mm))`` or ``('name', query_str)``."""
+    if focus is None:
+        return None, None
+    if isinstance(focus, str):
+        text = focus.strip()
+        if not text:
+            return None, None
+        # Allow comma-separated 6-number box in CLI: "x0,y0,z0,x1,y1,z1"
+        parts = [p.strip() for p in text.split(",")]
+        if len(parts) == 6:
+            try:
+                nums = [float(p) for p in parts]
+                if all(math.isfinite(n) for n in nums):
+                    p0 = np.array(nums[:3], dtype=np.float64)
+                    p1 = np.array(nums[3:], dtype=np.float64)
+                    return ("box", (np.minimum(p0, p1), np.maximum(p0, p1))), None
+            except ValueError:
+                pass
+        return ("name", text), None
+    if isinstance(focus, (list, tuple)) and len(focus) == 6:
+        nums = []
+        for item in focus:
+            if isinstance(item, bool):
+                return None, "focus box coordinates must be finite numbers."
+            try:
+                v = float(item)
+            except (TypeError, ValueError):
+                return None, "focus box coordinates must be finite numbers."
+            if not math.isfinite(v):
+                return None, "focus box coordinates must be finite numbers."
+            nums.append(v)
+        p0 = np.array(nums[:3], dtype=np.float64)
+        p1 = np.array(nums[3:], dtype=np.float64)
+        return ("box", (np.minimum(p0, p1), np.maximum(p0, p1))), None
+    if isinstance(focus, dict):
+        lo_raw = focus.get("min_mm", focus.get("min"))
+        hi_raw = focus.get("max_mm", focus.get("max"))
+        lo, err1 = _parse_vec3_mm(lo_raw, "focus.min_mm")
+        hi, err2 = _parse_vec3_mm(hi_raw, "focus.max_mm")
+        if err1 or err2 or lo is None or hi is None:
+            return None, err1 or err2 or "focus dict requires 'min_mm' and 'max_mm' [x,y,z]."
+        return ("box", (np.minimum(lo, hi), np.maximum(lo, hi))), None
+    return (
+        None,
+        "focus must be a part/definition name, a 6-number [x0,y0,z0,x1,y1,z1] box, or {min_mm, max_mm}.",
+    )
+
+
+def _closest_names(query: str, candidates: list[str], limit: int = 6) -> list[str]:
+    """Return closest matching names (substring matches first, then difflib fuzzy matches)."""
+    q_low = query.strip().lower()
+    seen_low: dict[str, str] = {}
+    for c in candidates:
+        if not c:
+            continue
+        low = c.lower()
+        if low not in seen_low:
+            seen_low[low] = c
+    if not seen_low:
+        return []
+    sub_hits = [orig for low, orig in seen_low.items() if q_low in low or low in q_low]
+    sub_hits.sort(key=lambda s: (abs(len(s) - len(query)), s.lower()))
+    out: list[str] = []
+    out_low: set[str] = set()
+    for hit in sub_hits:
+        if len(out) >= limit:
+            return out
+        out.append(hit)
+        out_low.add(hit.lower())
+    fuzzy = difflib.get_close_matches(q_low, list(seen_low.keys()), n=limit, cutoff=0.35)
+    for f_low in fuzzy:
+        if f_low not in out_low and len(out) < limit:
+            out.append(seen_low[f_low])
+            out_low.add(f_low)
+    return out
+
+
+def _camera_basis_from_eye_target(
+    eye_mm: np.ndarray,
+    target_mm: np.ndarray,
+    up_hint_raw: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Return ``(right, up, view_dir, dist_mm)`` with ``view_dir = normalize(eye - target)``."""
     raw_dir = eye_mm - target_mm
     dist_mm = float(np.linalg.norm(raw_dir))
     if dist_mm <= 1e-9:
@@ -228,8 +348,8 @@ def _camera_from_scene(
     else:
         view_dir = raw_dir / dist_mm
 
-    up_raw = np.array(page.up, dtype=np.float64)
-    up_norm = float(np.linalg.norm(up_raw))
+    up_norm = float(np.linalg.norm(up_hint_raw)) if up_hint_raw is not None else 0.0
+
     if up_norm <= 1e-9:
         up_hint = (
             np.array([0.0, 0.0, 1.0], dtype=np.float64)
@@ -237,7 +357,7 @@ def _camera_from_scene(
             else np.array([0.0, 1.0, 0.0], dtype=np.float64)
         )
     else:
-        up_hint = up_raw / up_norm
+        up_hint = up_hint_raw / up_norm
 
     right = np.cross(up_hint, view_dir)
     r_norm = float(np.linalg.norm(right))
@@ -253,20 +373,57 @@ def _camera_from_scene(
 
     up = np.cross(view_dir, right)
     up = up / float(np.linalg.norm(up))
+    return right, up, view_dir, dist_mm
+
+
+def _camera_from_scene(
+    page: openskp_model.Page,
+) -> (
+    tuple[
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        float | None,
+        float,
+        bool,
+        np.ndarray,
+        str,
+    ]
+    | None
+):
+    """Extract camera basis and framing in mm from a SketchUp saved scene (``Page``).
+
+    Returns ``None`` when the scene was saved without a camera (``eye`` or ``target`` is ``None``).
+    """
+    raw_eye = getattr(page, "eye", None)
+    raw_target = getattr(page, "target", None)
+    if raw_eye is None or raw_target is None or len(raw_eye) < 3 or len(raw_target) < 3:
+        return None
+    eye_mm = np.array(raw_eye[:3], dtype=np.float64) * INCHES_TO_MM
+    target_mm = np.array(raw_target[:3], dtype=np.float64) * INCHES_TO_MM
+    if not (np.all(np.isfinite(eye_mm)) and np.all(np.isfinite(target_mm))):
+        return None
+    raw_up = getattr(page, "up", None)
+    up_raw = (
+        np.array(raw_up[:3], dtype=np.float64) if raw_up is not None and len(raw_up) >= 3 else None
+    )
+    if up_raw is not None and not np.all(np.isfinite(up_raw)):
+        up_raw = None
+    right, up, view_dir, _dist_mm = _camera_basis_from_eye_target(eye_mm, target_mm, up_raw)
 
     is_parallel = bool(getattr(page, "parallel", False))
     frame_height_mm: float | None = None
+    fov_deg = float(getattr(page, "fov", 35.0) or 35.0)
+    if not math.isfinite(fov_deg) or not (1.0 <= fov_deg <= 175.0):
+        fov_deg = 35.0
     if is_parallel:
         oh = float(getattr(page, "ortho_height", 0.0) or 0.0)
         if math.isfinite(oh) and oh > 1e-6:
             frame_height_mm = oh * INCHES_TO_MM
-    else:
-        fov_deg = float(getattr(page, "fov", 35.0) or 35.0)
-        if dist_mm > 1e-6 and math.isfinite(fov_deg) and 1.0 <= fov_deg <= 175.0:
-            frame_height_mm = 2.0 * dist_mm * math.tan(math.radians(fov_deg) * 0.5)
 
     label = f"Scene: {page.name}"
-    return right, up, view_dir, target_mm, frame_height_mm, is_parallel, eye_mm, label
+    return right, up, view_dir, target_mm, frame_height_mm, fov_deg, is_parallel, eye_mm, label
 
 
 def _parse_hex_rgb(value: str, default: tuple[int, int, int] = (244, 246, 248)) -> np.ndarray:
@@ -390,7 +547,12 @@ def _build_material_table(
     """Map material entity ID -> ``(rgb_float32_0_255, opacity_0_1)``."""
     table: dict[int, tuple[np.ndarray, float]] = {}
     for mat in model.materials:
-        color = getattr(mat, "color", (200, 200, 200, 255))
+        mat_id = getattr(mat, "id", None)
+        if mat_id is None:
+            continue
+        color = getattr(mat, "color", None)
+        if not color or len(color) < 3:
+            color = (200, 200, 200, 255)
         rgb = np.array([float(color[0]), float(color[1]), float(color[2])], dtype=np.float32)
         opacity = float(getattr(mat, "transparency", 1.0))
         if not math.isfinite(opacity):
@@ -398,7 +560,7 @@ def _build_material_table(
         if len(color) >= 4 and opacity >= 0.999 and int(color[3]) < 255:
             opacity = float(color[3]) / 255.0
         opacity = max(0.0, min(1.0, opacity))
-        table[int(mat.id)] = (rgb, opacity)
+        table[int(mat_id)] = (rgb, opacity)
     return table
 
 
@@ -419,6 +581,7 @@ class _LocalDefMesh:
         "edge_tag",
         "edge_hidden",
         "edge_id",
+        "edge_feature_in",
     )
 
     def __init__(self, defn: openskp_model.Definition) -> None:
@@ -430,6 +593,9 @@ class _LocalDefMesh:
         face_tags: list[str] = []
         face_hidden: list[bool] = []
         face_ids: list[int | None] = []
+
+        # Map edge.id -> max adjacent face hydraulic width (2*area/perim in inches)
+        edge_max_width: dict[int, float] = {}
 
         for face in defn.faces.values():
             verts, tris, _ = _triangulate_face_local(face, defn)
@@ -451,7 +617,43 @@ class _LocalDefMesh:
                 if dot_n < 0.0:
                     flip_for_normal = True
 
-            f_tag = face.layer or DEFAULT_TAG
+            # Compute face area & outer-loop perimeter for thin-part edge shading
+            f_area = 0.0
+            for a, b, c in tris:
+                pa, pb, pc = verts[a], verts[b], verts[c]
+                ex1, ey1, ez1 = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+                ex2, ey2, ez2 = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+                cx = ey1 * ez2 - ez1 * ey2
+                cy = ez1 * ex2 - ex1 * ez2
+                cz = ex1 * ey2 - ey1 * ex2
+                f_area += 0.5 * math.sqrt(cx * cx + cy * cy + cz * cz)
+
+            loops = getattr(face, "loops", None) or []
+            if loops and f_area > 0.0:
+                f_perim = 0.0
+                face_eids: list[int] = []
+                for loop in loops:
+                    for item in loop:
+                        e_ref = item[0] if isinstance(item, tuple) else item
+                        edge_obj = defn.edges.get(e_ref)
+                        if edge_obj is None:
+                            continue
+                        vu = defn.vertices.get(edge_obj.v1_id)
+                        vv = defn.vertices.get(edge_obj.v2_id)
+                        if vu is not None and vv is not None:
+                            f_perim += math.sqrt(
+                                (vv.x - vu.x) ** 2 + (vv.y - vu.y) ** 2 + (vv.z - vu.z) ** 2
+                            )
+                        face_eids.append(e_ref)
+                if f_perim > 1e-9:
+                    # 2 * area / perim approximates narrow width of long strips (e.g. 40mm leg)
+                    f_width = (2.0 * f_area) / f_perim
+                    for e_ref in face_eids:
+                        prev_w = edge_max_width.get(e_ref, 0.0)
+                        if f_width > prev_w:
+                            edge_max_width[e_ref] = f_width
+
+            f_tag = _entity_tag_str(face)
             f_hid = bool(getattr(face, "hidden", False))
             f_id = getattr(face, "id", None)
             f_front = getattr(face, "material_id", None)
@@ -490,6 +692,7 @@ class _LocalDefMesh:
         etags: list[str] = []
         ehid: list[bool] = []
         eids: list[int | None] = []
+        efeats: list[float] = []
         for edge in defn.edges.values():
             if getattr(edge, "soft", False) or getattr(edge, "smooth", False):
                 continue
@@ -499,18 +702,22 @@ class _LocalDefMesh:
                 continue
             ep0.append((v1.x, v1.y, v1.z))
             ep1.append((v2.x, v2.y, v2.z))
-            etags.append(edge.layer or DEFAULT_TAG)
+            etags.append(_entity_tag_str(edge))
             ehid.append(bool(getattr(edge, "hidden", False)))
             e_id = getattr(edge, "id", None)
             eids.append(int(e_id) if e_id is not None else None)
+            # Standalone edges (no incident face) get full-strength feature width (1e6 in)
+            efeats.append(edge_max_width.get(e_id, 1e6) if e_id is not None else 1e6)
 
         if ep0:
             self.edge_p0 = np.asarray(ep0, dtype=np.float64)
             self.edge_p1 = np.asarray(ep1, dtype=np.float64)
+            self.edge_feature_in = np.asarray(efeats, dtype=np.float32)
         else:
             empty_e = np.empty((0, 3), dtype=np.float64)
             self.edge_p0 = empty_e
             self.edge_p1 = empty_e
+            self.edge_feature_in = np.empty((0,), dtype=np.float32)
         self.edge_tag = etags
         self.edge_hidden = ehid
         self.edge_id = eids
@@ -667,10 +874,11 @@ def _clip_edges_against_plane(
     p1: np.ndarray,
     unit_n: np.ndarray,
     offset_mm: float,
-) -> tuple[np.ndarray, np.ndarray]:
+    feat: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     """Clip 3D line segments to ``dot(unit_n, p) <= offset_mm``."""
     if p0.shape[0] == 0:
-        return p0, p1
+        return p0, p1, feat
     eps = 1e-4
     d0 = p0 @ unit_n - offset_mm
     d1 = p1 @ unit_n - offset_mm
@@ -682,6 +890,7 @@ def _clip_edges_against_plane(
 
     out0 = [p0[both_in]]
     out1 = [p1[both_in]]
+    out_f = [feat[both_in]] if feat is not None else None
 
     if np.any(one_in):
         q0 = p0[one_in].copy()
@@ -697,8 +906,11 @@ def _clip_edges_against_plane(
         q0 = np.where(qin0[:, None], q0, ip)
         out0.append(q0)
         out1.append(q1)
+        if out_f is not None and feat is not None:
+            out_f.append(feat[one_in])
 
-    return np.concatenate(out0, axis=0), np.concatenate(out1, axis=0)
+    cat_f = np.concatenate(out_f, axis=0) if out_f is not None else None
+    return np.concatenate(out0, axis=0), np.concatenate(out1, axis=0), cat_f
 
 
 # ---------------------------------------------------------------------------
@@ -886,8 +1098,13 @@ def _rasterize_transparent(
     alpha_f32: np.ndarray,
     zbuf: np.ndarray,
     color_buf: np.ndarray,
+    *,
+    is_perspective: bool = False,
 ) -> None:
-    """Alpha-blend transparent triangles back-to-front against the opaque depth buffer."""
+    """Exact per-pixel depth-sorted (A-buffer) transparency against the opaque depth buffer.
+
+    Eliminates centroid-sorting artifacts and diagonal seams across split transparent faces.
+    """
     n = sx0.shape[0]
     if n == 0:
         return
@@ -904,14 +1121,15 @@ def _rasterize_transparent(
     if indices.size == 0:
         return
 
-    # Sort back-to-front (smaller centroid depth first)
-    z_cent = (sz0[indices] + sz1[indices] + sz2[indices]) / 3.0
-    order = indices[np.argsort(z_cent, kind="mergesort")]
-
     xs = np.arange(w, dtype=np.float32) + 0.5
     ys = np.arange(h, dtype=np.float32) + 0.5
 
-    for i in order:
+    frag_px_chunks: list[np.ndarray] = []
+    frag_z_chunks: list[np.ndarray] = []
+    frag_rgb_chunks: list[np.ndarray] = []
+    frag_a_chunks: list[np.ndarray] = []
+
+    for i in indices:
         a2 = float(area2[i])
         x0_f, y0_f, z0_f = float(sx0[i]), float(sy0[i]), float(sz0[i])
         x1_f, y1_f, z1_f = float(sx1[i]), float(sy1[i]), float(sz1[i])
@@ -935,14 +1153,129 @@ def _rasterize_transparent(
         if not np.any(inside):
             continue
 
-        z_interp = (e0 * z0_f + e1 * z1_f + e2 * z2_f) / a2
+        z_interp = ((e0 * z0_f + e1 * z1_f + e2 * z2_f) / a2).astype(np.float32)
         z_sub = zbuf[by0:by1, bx0:bx1]
-        vis = inside & (z_interp >= z_sub - 1e-3)
-        if np.any(vis):
-            a = float(alpha_f32[i])
-            dst = color_buf[by0:by1, bx0:bx1][vis].astype(np.float32)
-            blended = a * rgb_f32[i] + (1.0 - a) * dst
-            color_buf[by0:by1, bx0:bx1][vis] = np.clip(blended, 0.0, 255.0).astype(np.uint8)
+        if is_perspective:
+            vis = inside & (z_interp >= z_sub * np.float32(1.0 - 1e-4))
+        else:
+            vis = inside & (z_interp >= z_sub - np.float32(1e-3))
+        if not np.any(vis):
+            continue
+
+        ly, lx = np.nonzero(vis)
+        flat_p = (ly + by0).astype(np.int32) * w + (lx + bx0).astype(np.int32)
+        fz = z_interp[ly, lx]
+        count = flat_p.size
+        frag_px_chunks.append(flat_p)
+        frag_z_chunks.append(fz)
+        frag_rgb_chunks.append(np.broadcast_to(rgb_f32[i], (count, 3)).copy())
+        frag_a_chunks.append(np.full(count, float(alpha_f32[i]), dtype=np.float32))
+
+    if not frag_px_chunks:
+        return
+
+    all_px = np.concatenate(frag_px_chunks, axis=0)
+    all_z = np.concatenate(frag_z_chunks, axis=0)
+    all_rgb = np.concatenate(frag_rgb_chunks, axis=0)
+    all_a = np.concatenate(frag_a_chunks, axis=0)
+
+    # Sort exact back-to-front per pixel: primary key all_px, secondary key all_z ascending
+    order = np.lexsort((all_z, all_px))
+    all_px = all_px[order]
+    all_z = all_z[order]
+    all_rgb = all_rgb[order]
+    all_a = all_a[order]
+
+    # Deduplicate coplanar shared-edge pixel fragments from two triangles of the same face
+    n_frags = all_px.size
+    if n_frags > 1:
+        same_px = all_px[1:] == all_px[:-1]
+        if is_perspective:
+            z_eps = np.maximum(np.abs(all_z[1:]) * np.float32(1e-4), np.float32(1e-9))
+        else:
+            z_eps = np.float32(1e-2)
+        same_z = np.abs(all_z[1:] - all_z[:-1]) <= z_eps
+        same_col = np.all(np.abs(all_rgb[1:] - all_rgb[:-1]) <= np.float32(1.0), axis=1)
+        keep_frag = np.ones(n_frags, dtype=bool)
+        keep_frag[1:] = ~(same_px & same_z & same_col)
+        if not np.all(keep_frag):
+            all_px = all_px[keep_frag]
+            all_rgb = all_rgb[keep_frag]
+            all_a = all_a[keep_frag]
+            n_frags = all_px.size
+
+    if n_frags == 0:
+        return
+
+    # Compute per-pixel layer rank and composite back-to-front in vectorized layer passes
+    is_new = np.empty(n_frags, dtype=bool)
+    is_new[0] = True
+    is_new[1:] = all_px[1:] != all_px[:-1]
+    starts = np.nonzero(is_new)[0]
+    lens = np.diff(np.append(starts, n_frags))
+    ranks = np.arange(n_frags, dtype=np.int32) - np.repeat(starts, lens)
+    max_layers = int(lens.max())
+
+    color_flat = color_buf.reshape(-1, 3)
+    for layer in range(max_layers):
+        m_l = ranks == layer
+        px_l = all_px[m_l]
+        a_l = all_a[m_l][:, None]
+        c_l = all_rgb[m_l]
+        dst = color_flat[px_l].astype(np.float32)
+        blended = a_l * c_l + (1.0 - a_l) * dst
+        color_flat[px_l] = np.clip(blended, 0.0, 255.0).astype(np.uint8)
+
+
+def _clip_2d_segments_viewport(
+    x0: np.ndarray,
+    y0: np.ndarray,
+    z0: np.ndarray,
+    x1: np.ndarray,
+    y1: np.ndarray,
+    z1: np.ndarray,
+    w: int,
+    h: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Vectorized Liang-Barsky clip of 2D screen segments to ``[-1, w] x [-1, h]``."""
+    xmin, xmax = -1.0, float(w)
+    ymin, ymax = -1.0, float(h)
+    dx = x1 - x0
+    dy = y1 - y0
+    t0 = np.zeros_like(x0, dtype=np.float32)
+    t1 = np.ones_like(x0, dtype=np.float32)
+    ok = np.ones(x0.shape[0], dtype=bool)
+
+    for p, q in (
+        (-dx, x0 - xmin),
+        (dx, xmax - x0),
+        (-dy, y0 - ymin),
+        (dy, ymax - y0),
+    ):
+        par = np.abs(p) <= 1e-9
+        ok &= ~(par & (q < 0.0))
+        safe_p = np.where(par, 1.0, p)
+        r = q / safe_p
+        neg = (~par) & (p < 0.0)
+        pos = (~par) & (p > 0.0)
+        t0 = np.where(neg, np.maximum(t0, r), t0)
+        t1 = np.where(pos, np.minimum(t1, r), t1)
+
+    ok &= t0 <= t1
+    idx = np.nonzero(ok)[0]
+    if idx.size == 0:
+        empty = np.empty((0,), dtype=np.float32)
+        return empty, empty, empty, empty, empty, empty, idx
+
+    t0_k = t0[idx]
+    t1_k = t1[idx]
+    nx0 = x0[idx] + t0_k * dx[idx]
+    ny0 = y0[idx] + t0_k * dy[idx]
+    nz0 = z0[idx] + t0_k * (z1[idx] - z0[idx])
+    nx1 = x0[idx] + t1_k * dx[idx]
+    ny1 = y0[idx] + t1_k * dy[idx]
+    nz1 = z0[idx] + t1_k * (z1[idx] - z0[idx])
+    return nx0, ny0, nz0, nx1, ny1, nz1, idx
 
 
 def _rasterize_edges_depth_tested(
@@ -955,29 +1288,73 @@ def _rasterize_edges_depth_tested(
     zbuf: np.ndarray,
     color_buf: np.ndarray,
     edge_rgb: np.ndarray,
-    z_bias: float,
+    *,
+    is_perspective: bool = False,
+    scale_px_per_mm: float = 1.0,
+    focal_px: float = 500.0,
+    edge_feature_mm: np.ndarray | None = None,
+    bias_scale: float = 1.0,
+    fixed_alpha: float | None = None,
     thickness: int = 1,
 ) -> None:
-    """Draw depth-tested 3D line segments in vectorized chunks on top of *color_buf*."""
+    """Draw depth-tested 3D line segments with scale-aware bias and thin-part edge shading."""
     m = ex0.shape[0]
     if m == 0:
         return
     h, w = zbuf.shape
 
-    # Quick viewport reject
-    on_screen = (
-        (np.maximum(ex0, ex1) >= -1.0)
-        & (np.minimum(ex0, ex1) <= w + 1.0)
-        & (np.maximum(ey0, ey1) >= -1.0)
-        & (np.minimum(ey0, ey1) <= h + 1.0)
+    # Exact 2D viewport clip so wide-FOV perspective edges never lose resolution
+    ex0, ey0, ez0, ex1, ey1, ez1, kept_idx = _clip_2d_segments_viewport(
+        ex0, ey0, ez0, ex1, ey1, ez1, w, h
     )
-    if not np.any(on_screen):
+    if ex0.shape[0] == 0:
         return
-    ex0, ey0, ez0 = ex0[on_screen], ey0[on_screen], ez0[on_screen]
-    ex1, ey1, ez1 = ex1[on_screen], ey1[on_screen], ez1[on_screen]
+    feat_k = edge_feature_mm[kept_idx] if edge_feature_mm is not None else None
 
-    steps = np.maximum(np.abs(ex1 - ex0), np.abs(ey1 - ey0)).astype(np.int32) + 1
+    seg_dx = ex1 - ex0
+    seg_dy = ey1 - ey0
+    seg_len_px = np.hypot(seg_dx, seg_dy).astype(np.float32)
+    steps = np.maximum(np.abs(seg_dx), np.abs(seg_dy)).astype(np.int32) + 1
     steps = np.minimum(steps, max(w, h) * 2)
+
+    # Per-edge depth bias: avoids bleed-through on thin parts while keeping sloped edges whole
+    if is_perspective:
+        # In inv_z = 1/zc space, moving closer by k pixels multiplies inv_z by (1 + k / focal_px).
+        # Compute edge slope in world depth per screen pixel so sloped edges get up to k=3.0 px
+        # while flat/coplanar edges stay at a tight k=1.5 px.
+        zc0 = 1.0 / np.maximum(ez0, 1e-9)
+        zc1 = 1.0 / np.maximum(ez1, 1e-9)
+        mid_zc = 0.5 * (zc0 + zc1)
+        px_mm = mid_zc / max(focal_px, 1.0)
+        slope_px = np.abs(zc1 - zc0) / np.maximum(seg_len_px * px_mm, 1e-6)
+        k_px = np.clip(1.5 + 0.65 * slope_px, 1.5, 3.0) * float(bias_scale)
+        edge_bias = (k_px / max(focal_px, 1.0)).astype(np.float32)
+    else:
+        pixel_mm = 1.0 / max(scale_px_per_mm, 1e-9)
+        edge_slope_z = np.abs(ez1 - ez0) / np.maximum(seg_len_px, 1.0)
+        base_bias = max(1.5 * pixel_mm, 0.5)
+        slope_extra = np.minimum(0.75 * edge_slope_z, 1.8 * pixel_mm)
+        edge_bias = ((base_bias + slope_extra) * float(bias_scale)).astype(np.float32)
+
+    # Per-edge opacity: full crisp dark edges on normal faces, lighter on narrow/small parts
+    # (e.g. 2-4 px chair legs) so edges don't obscure the part's material colour.
+    if fixed_alpha is not None:
+        edge_alpha = np.full(ex0.shape[0], float(fixed_alpha), dtype=np.float32)
+    elif feat_k is not None:
+        if is_perspective:
+            zc_mid = 0.5 * (1.0 / np.maximum(ez0, 1e-9) + 1.0 / np.maximum(ez1, 1e-9))
+            feat_px = feat_k * (np.float32(focal_px) / np.maximum(zc_mid, 1e-3))
+        else:
+            feat_px = feat_k * np.float32(scale_px_per_mm)
+        edge_alpha = np.clip(
+            0.22 + 0.62 * (feat_px - 1.0) / 5.0,
+            0.22,
+            0.84,
+        ).astype(np.float32)
+    else:
+        edge_alpha = np.full(ex0.shape[0], 0.84, dtype=np.float32)
+
+    edge_rgb_f = edge_rgb.astype(np.float32)
 
     # Process in chunks to bound peak memory even on large models
     chunk_edges = 4096
@@ -989,7 +1366,6 @@ def _rasterize_edges_depth_tested(
         if total_pts == 0:
             continue
 
-        # Build per-segment parameter t in [0, 1] without Python loops
         seg_ids = np.repeat(np.arange(end - start, dtype=np.int32), s)
         offsets = np.cumsum(s) - s
         local_idx = np.arange(total_pts, dtype=np.float32) - np.repeat(offsets, s)
@@ -1002,6 +1378,8 @@ def _rasterize_edges_depth_tested(
         x1_r = ex1[start:end][seg_ids]
         y1_r = ey1[start:end][seg_ids]
         z1_r = ez1[start:end][seg_ids]
+        bias_r = edge_bias[start:end][seg_ids]
+        alpha_r = edge_alpha[start:end][seg_ids]
 
         px = np.floor(x0_r + t * (x1_r - x0_r)).astype(np.int32)
         py = np.floor(y0_r + t * (y1_r - y0_r)).astype(np.int32)
@@ -1010,18 +1388,47 @@ def _rasterize_edges_depth_tested(
         in_bounds = (px >= 0) & (px < w) & (py >= 0) & (py < h)
         if not np.any(in_bounds):
             continue
-        px, py, pz = px[in_bounds], py[in_bounds], pz[in_bounds]
+        px = px[in_bounds]
+        py = py[in_bounds]
+        pz = pz[in_bounds]
+        bias_r = bias_r[in_bounds]
+        alpha_r = alpha_r[in_bounds]
 
-        vis = (pz + z_bias) >= zbuf[py, px]
+        if is_perspective:
+            vis = (pz * (np.float32(1.0) + bias_r)) >= zbuf[py, px]
+        else:
+            vis = (pz + bias_r) >= zbuf[py, px]
         if not np.any(vis):
             continue
-        vx, vy = px[vis], py[vis]
-        color_buf[vy, vx] = edge_rgb
+        vx, vy, va = px[vis], py[vis], alpha_r[vis]
+
+        # Deduplicate per pixel within chunk keeping strongest edge alpha so overlapping
+        # edges don't double-darken thin parts.
+        flat_v = vy * w + vx
+        order_v = np.argsort(va, kind="mergesort")
+        flat_v = flat_v[order_v]
+        vx = vx[order_v]
+        vy = vy[order_v]
+        va = va[order_v]
+        _, rev_first = np.unique(flat_v[::-1], return_index=True)
+        keep_v = (flat_v.size - 1) - rev_first
+        vx, vy, va = vx[keep_v], vy[keep_v], va[keep_v]
+
+        def _blend_pixels(bx: np.ndarray, by: np.ndarray, ba: np.ndarray) -> None:
+            if np.all(ba >= 0.995):
+                color_buf[by, bx] = edge_rgb
+            else:
+                dst = color_buf[by, bx].astype(np.float32)
+                a_col = ba[:, None]
+                blended = a_col * edge_rgb_f + (1.0 - a_col) * dst
+                color_buf[by, bx] = np.clip(blended, 0.0, 255.0).astype(np.uint8)
+
+        _blend_pixels(vx, vy, va)
         if thickness > 1:
             for dy_off, dx_off in ((0, 1), (1, 0), (1, 1)):
                 nx = np.minimum(w - 1, vx + dx_off)
                 ny = np.minimum(h - 1, vy + dy_off)
-                color_buf[ny, nx] = edge_rgb
+                _blend_pixels(nx, ny, va)
 
 
 # ---------------------------------------------------------------------------
@@ -1060,8 +1467,11 @@ def _draw_hud(
     up: np.ndarray,
     cut_label: str | None,
     filter_label: str | None,
+    projection_label: str = "Parallel",
+    size_label: str = "Model size",
+    is_perspective: bool = False,
 ) -> None:
-    """Draw top dimension header, bottom scale bar, and XYZ axis triad."""
+    """Draw top dimension header, bottom scale bar (parallel), and XYZ axis triad."""
     w, h = img.size
     draw = ImageDraw.Draw(img)
     font_main = _load_hud_font(max(12, min(16, w // 64)))
@@ -1070,13 +1480,13 @@ def _draw_hud(
     # Top bar
     top_h = 34
     draw.rectangle([0, 0, w, top_h], fill=(28, 34, 43))
-    left_parts = [f"{view_label} · Parallel"]
+    left_parts = [f"{view_label} · {projection_label}"]
     if filter_label:
         left_parts.append(filter_label)
     if cut_label:
         left_parts.append(cut_label)
     left_text = " | ".join(left_parts)
-    dim_text = f"W {width_mm:.1f} x D {depth_mm:.1f} x H {height_mm:.1f} mm"
+    dim_text = f"{size_label}: {width_mm:.1f} x {depth_mm:.1f} x {height_mm:.1f} mm"
     draw.text((12, 8), left_text, fill=(235, 240, 246), font=font_main)
     try:
         dim_bbox = draw.textbbox((0, 0), dim_text, font=font_main)
@@ -1085,12 +1495,12 @@ def _draw_hud(
         dim_w = len(dim_text) * 8
     draw.text((max(12, w - dim_w - 12), 8), dim_text, fill=(255, 214, 102), font=font_main)
 
-    # Bottom bar with scale bar (left) and XYZ axis triad (right, outside model viewport)
+    # Bottom bar with scale bar (parallel only) and XYZ axis triad (right, outside viewport)
     bot_h = 38
     draw.rectangle([0, h - bot_h, w, h], fill=(240, 243, 247))
     draw.line([(0, h - bot_h), (w, h - bot_h)], fill=(205, 212, 220), width=1)
 
-    if scale_px_per_mm > 0.0:
+    if not is_perspective and scale_px_per_mm > 0.0:
         target_px = max(60.0, min(160.0, w * 0.16))
         bar_mm = _nice_scale_bar_mm(target_px / scale_px_per_mm)
         bar_px = int(round(bar_mm * scale_px_per_mm))
@@ -1105,6 +1515,13 @@ def _draw_hud(
             draw.line([(bx0 + bar_px, by - 4), (bx0 + bar_px, by + 3)], fill=(30, 36, 44), width=2)
             bar_lbl = f"{bar_mm / 1000.0:g} m" if bar_mm >= 1000.0 else f"{bar_mm:g} mm"
             draw.text((bx0 + bar_px + 8, h - 25), bar_lbl, fill=(45, 52, 62), font=font_small)
+    elif is_perspective:
+        draw.text(
+            (14, h - 25),
+            f"{projection_label} · scale varies with depth",
+            fill=(88, 98, 112),
+            font=font_small,
+        )
 
     # Small XYZ axis triad cleanly inside bottom-right footer bar (never overlaps model)
     cx = w - 34
@@ -1136,6 +1553,12 @@ def file_view(
     view: str | None = None,
     *,
     scene: str | None = None,
+    eye_mm: list[float] | tuple[float, ...] | str | None = None,
+    target_mm: list[float] | tuple[float, ...] | str | None = None,
+    up: list[float] | tuple[float, ...] | str | None = None,
+    fov: float | None = None,
+    ortho_height_mm: float | None = None,
+    focus: str | list[float] | tuple[float, ...] | dict[str, Any] | None = None,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
     out_path: str = "",
@@ -1151,36 +1574,29 @@ def file_view(
     max_triangles: int = DEFAULT_MAX_TRIANGLES,
     return_bytes: bool = False,
 ) -> dict[str, Any]:
-    """Render an offline parallel-projection PNG of a ``.skp`` file via NumPy & Pillow.
+    """Render an offline PNG of a ``.skp`` file via NumPy & Pillow (no SketchUp, no GPU).
 
-    Never starts SketchUp, uses no GPU, and traverses ``openskp.SkpFile.parse()``
-    directly in float64 (immune to openskp #903 in ``build_scene()``).
-    Supports standard views, saved SketchUp scenes (``scene``), and explicit tag
-    exclusion (``hide_tags``).
+    Traverses ``openskp.SkpFile.parse()`` directly in float64 (immune to openskp #903 in
+    ``build_scene()``). Supports standard parallel views, saved SketchUp scenes (real
+    perspective with near-plane clipping for perspective scenes, parallel for parallel
+    scenes), custom camera placement (``eye_mm``, ``target_mm``, ``up``, ``fov``,
+    ``ortho_height_mm``), context-preserving zoom (``focus``), ``target``/``tag``
+    isolation, explicit ``hide_tags`` exclusion, and section cuts.
     """
     t_start = time.perf_counter()
 
-    # Validate inputs
-    explicit_view_str = view.strip() if isinstance(view, str) else ""
-    scene_query = scene.strip() if isinstance(scene, str) and scene.strip() else None
-
-    if explicit_view_str or scene_query is None:
-        view_spec = _resolve_view(explicit_view_str or "iso_se")
-        if view_spec is None:
+    # Validate output path BEFORE parsing or rendering (never destroy input or non-.png files)
+    out_resolved: pathlib.Path | None = None
+    if out_path and str(out_path).strip():
+        out_resolved = pathlib.Path(out_path).expanduser().resolve()
+        if out_resolved.is_dir():
+            return {"error": f"out_path must be a .png file path, not a directory: {out_path!r}."}
+        if out_resolved.suffix.lower() != ".png":
             return {
-                "error": (
-                    f"Unknown view {view!r}. Supported views: {', '.join(SUPPORTED_VIEWS)} "
-                    f"(aliases: {', '.join(sorted(_VIEW_ALIASES.keys()))})."
-                )
+                "error": (f"out_path must end in '.png' (refusing to write PNG to {out_path!r}).")
             }
-        canon_view, right, up, view_dir, view_label = view_spec
-    else:
-        canon_view = "scene"
-        right = np.array([1.0, 0.0, 0.0], dtype=np.float64)
-        up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
-        view_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
-        view_label = f"Scene: {scene_query}"
 
+    # Validate dimensions & limits
     if (
         isinstance(width, bool)
         or not isinstance(width, int)
@@ -1200,6 +1616,75 @@ def file_view(
     if isinstance(max_triangles, bool) or not isinstance(max_triangles, int) or max_triangles < 1:
         return {"error": f"max_triangles must be a positive integer, got {max_triangles!r}."}
 
+    # Validate custom camera parameters
+    custom_eye, err_eye = _parse_vec3_mm(eye_mm, "eye_mm")
+    if err_eye is not None:
+        return {"error": err_eye}
+    custom_target, err_tgt = _parse_vec3_mm(target_mm, "target_mm")
+    if err_tgt is not None:
+        return {"error": err_tgt}
+    custom_up, err_up = _parse_vec3_mm(up, "up")
+    if err_up is not None:
+        return {"error": err_up}
+    if fov is not None:
+        if (
+            isinstance(fov, bool)
+            or not isinstance(fov, (int, float))
+            or not math.isfinite(float(fov))
+        ):
+            return {"error": f"fov must be a finite number in degrees (1..175), got {fov!r}."}
+        fov_f = float(fov)
+        if not (1.0 <= fov_f <= 175.0):
+            return {"error": f"fov must be between 1 and 175 degrees, got {fov!r}."}
+    else:
+        fov_f = None
+    if ortho_height_mm is not None:
+        if (
+            isinstance(ortho_height_mm, bool)
+            or not isinstance(ortho_height_mm, (int, float))
+            or not math.isfinite(float(ortho_height_mm))
+            or float(ortho_height_mm) <= 0.0
+        ):
+            return {
+                "error": f"ortho_height_mm must be a positive finite number, got {ortho_height_mm!r}."
+            }
+        ortho_h_f = float(ortho_height_mm)
+    else:
+        ortho_h_f = None
+    if fov_f is not None and ortho_h_f is not None:
+        return {
+            "error": "Specify either fov (perspective) or ortho_height_mm (parallel), not both."
+        }
+
+    focus_spec, focus_err = _parse_focus_spec(focus)
+    if focus_err is not None:
+        return {"error": focus_err}
+
+    explicit_view_str = view.strip() if isinstance(view, str) else ""
+    scene_query = scene.strip() if isinstance(scene, str) and scene.strip() else None
+
+    if custom_eye is not None and explicit_view_str:
+        return {"error": "Specify either view or eye_mm, not both."}
+    if custom_target is not None and custom_eye is None and scene_query is None:
+        return {"error": "target_mm requires either eye_mm or scene."}
+
+    if explicit_view_str or (scene_query is None and custom_eye is None):
+        view_spec = _resolve_view(explicit_view_str or "iso_se")
+        if view_spec is None:
+            return {
+                "error": (
+                    f"Unknown view {view!r}. Supported views: {', '.join(SUPPORTED_VIEWS)} "
+                    f"(aliases: {', '.join(sorted(_VIEW_ALIASES.keys()))})."
+                )
+            }
+        canon_view, right, up_vec, view_dir, view_label = view_spec
+    else:
+        canon_view = "custom" if custom_eye is not None else "scene"
+        right = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        up_vec = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        view_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        view_label = "Custom" if custom_eye is not None else f"Scene: {scene_query}"
+
     hide_tag_names, hide_tag_lower, hide_err = _normalize_hide_tags(hide_tags)
     if hide_err is not None:
         return {"error": hide_err}
@@ -1212,6 +1697,53 @@ def file_view(
     if err is not None or resolved is None or model is None:
         return err or {"error": "Unable to parse .skp file."}
 
+    if out_resolved is not None and os.path.normcase(str(out_resolved)) == os.path.normcase(
+        str(resolved)
+    ):
+        return {
+            "error": f"out_path cannot be the same file as the input .skp ({resolved}).",
+            "path": str(resolved),
+        }
+
+    # Collect real tag names in the model and validate tag / hide_tags against them
+    available_tags: list[str] = []
+    available_tags_lower: set[str] = set()
+    for layer in getattr(model, "layers", []) or []:
+        lname = getattr(layer, "name", None)
+        if isinstance(lname, str) and lname.strip():
+            low = lname.strip().lower()
+            if low not in available_tags_lower:
+                available_tags_lower.add(low)
+                available_tags.append(lname.strip())
+    if DEFAULT_TAG.lower() not in available_tags_lower:
+        available_tags.insert(0, DEFAULT_TAG)
+        available_tags_lower.add(DEFAULT_TAG.lower())
+
+    tag_query = tag.strip().lower() if isinstance(tag, str) and tag.strip() else None
+    if tag_query is not None and tag_query not in available_tags_lower:
+        closest_t = _closest_names(tag.strip(), available_tags)
+        avail_txt = ", ".join(repr(t) for t in available_tags)
+        return {
+            "error": f"Tag {tag!r} not found in {resolved.name}. Available tags: {avail_txt}.",
+            "path": str(resolved),
+            "available_tags": available_tags,
+            "closest_tags": closest_t,
+        }
+
+    if hide_tag_names:
+        unknown_hide = [t for t in hide_tag_names if t.lower() not in available_tags_lower]
+        if unknown_hide:
+            avail_txt = ", ".join(repr(t) for t in available_tags)
+            return {
+                "error": (
+                    f"Unknown tag(s) in hide_tags: {', '.join(repr(t) for t in unknown_hide)}. "
+                    f"Available tags: {avail_txt}."
+                ),
+                "path": str(resolved),
+                "unknown_tags": unknown_hide,
+                "available_tags": available_tags,
+            }
+
     # Resolve saved scene if requested
     matched_page: openskp_model.Page | None = None
     scene_hidden_tags: list[str] = []
@@ -1219,14 +1751,15 @@ def file_view(
     use_scene_camera = False
     scene_target_mm: np.ndarray | None = None
     scene_frame_height_mm: float | None = None
+    scene_fov_deg: float = 35.0
     scene_is_parallel = True
     scene_eye_mm: np.ndarray | None = None
 
     if scene_query is not None:
         pages = list(getattr(model, "pages", []) or [])
-        target_low = scene_query.lower()
+        s_low = scene_query.lower()
         for page in pages:
-            if (page.name or "").strip().lower() == target_low:
+            if (page.name or "").strip().lower() == s_low:
                 matched_page = page
                 break
         if matched_page is None:
@@ -1247,24 +1780,37 @@ def file_view(
         scene_hidden_eids = {
             int(eid) for eid in (getattr(matched_page, "hidden_entity_ids", None) or [])
         }
-        if not explicit_view_str:
-            use_scene_camera = True
-            (
-                right,
-                up,
-                view_dir,
-                scene_target_mm,
-                scene_frame_height_mm,
-                scene_is_parallel,
-                scene_eye_mm,
-                view_label,
-            ) = _camera_from_scene(matched_page)
-            canon_view = "scene"
+        if not explicit_view_str and custom_eye is None:
+            cam_from_scene = _camera_from_scene(matched_page)
+            if cam_from_scene is not None:
+                use_scene_camera = True
+                (
+                    right,
+                    up_vec,
+                    view_dir,
+                    scene_target_mm,
+                    scene_frame_height_mm,
+                    scene_fov_deg,
+                    scene_is_parallel,
+                    scene_eye_mm,
+                    view_label,
+                ) = cam_from_scene
+                canon_view = "scene"
+            else:
+                # Scene has no saved camera (only visibility/layer state): fall back to iso_se
+                fallback = _resolve_view("iso_se")
+                assert fallback is not None
+                canon_view, right, up_vec, view_dir, fb_label = fallback
+                view_label = f"{fb_label} (Scene: {matched_page.name})"
         else:
             view_label = f"{view_label} (Scene: {matched_page.name})"
 
     model_hidden_tags_lower = {
-        layer.name.lower() for layer in model.layers if layer.hidden and layer.name
+        layer.name.lower()
+        for layer in (getattr(model, "layers", []) or [])
+        if getattr(layer, "hidden", False)
+        and isinstance(getattr(layer, "name", None), str)
+        and layer.name
     }
     explicit_hidden_tags_lower = set(hide_tag_lower)
     for st in scene_hidden_tags:
@@ -1282,7 +1828,11 @@ def file_view(
         return cached
 
     target_query = target.strip().lower() if isinstance(target, str) and target.strip() else None
-    tag_query = tag.strip().lower() if isinstance(tag, str) and tag.strip() else None
+    focus_name_query = (
+        focus_spec[1].strip().lower()
+        if focus_spec is not None and focus_spec[0] == "name"
+        else None
+    )
 
     v0_chunks: list[np.ndarray] = []
     v1_chunks: list[np.ndarray] = []
@@ -1293,11 +1843,15 @@ def file_view(
     ba_chunks: list[np.ndarray] = []
     ep0_chunks: list[np.ndarray] = []
     ep1_chunks: list[np.ndarray] = []
+    efeat_chunks: list[np.ndarray] = []
+    focus_pts_chunks: list[np.ndarray] = []
+    seen_target_names: list[str] = []
 
     total_tris = 0
     instances_drawn = 0
     skipped_hidden = 0
     target_matched = target_query is None
+    focus_matched = focus_name_query is None
     limit_exceeded: list[int] = []
 
     def _resolve_mat(
@@ -1316,11 +1870,13 @@ def file_view(
         eff_tag: str,
         eff_mat_id: int | None,
         parent_hidden: bool,
+        in_focus_subtree: bool,
     ) -> None:
         nonlocal total_tris, skipped_hidden
         mesh = _get_def_mesh(defn)
         det = _matrix_det3(world_mat)
         mirrored = det < 0.0
+        lin_scale = abs(det) ** (1.0 / 3.0) if abs(det) > 1e-18 else 1.0
 
         # Faces
         n_faces = mesh.face_tri_v0.shape[0]
@@ -1356,7 +1912,6 @@ def file_view(
                 w1 = _transform_points_mm(mesh.face_tri_v1[idx_arr], world_mat)
                 w2 = _transform_points_mm(mesh.face_tri_v2[idx_arr], world_mat)
                 if mirrored:
-                    # Restore outward front-normal CCW winding when det(M) < 0
                     w1, w2 = w2, w1
 
                 frgb = np.empty((len(keep_idx), 3), dtype=np.float32)
@@ -1382,6 +1937,8 @@ def file_view(
                 fa_chunks.append(fa)
                 brgb_chunks.append(brgb)
                 ba_chunks.append(ba)
+                if in_focus_subtree:
+                    focus_pts_chunks.extend([w0, w1, w2])
 
         # Edges
         if show_edges and mesh.edge_p0.shape[0] > 0:
@@ -1404,8 +1961,35 @@ def file_view(
                 ek_idx.append(i)
             if ek_idx:
                 e_arr = np.asarray(ek_idx, dtype=np.int32)
-                ep0_chunks.append(_transform_points_mm(mesh.edge_p0[e_arr], world_mat))
-                ep1_chunks.append(_transform_points_mm(mesh.edge_p1[e_arr], world_mat))
+                we0 = _transform_points_mm(mesh.edge_p0[e_arr], world_mat)
+                we1 = _transform_points_mm(mesh.edge_p1[e_arr], world_mat)
+                ep0_chunks.append(we0)
+                ep1_chunks.append(we1)
+                efeat_chunks.append(
+                    (mesh.edge_feature_in[e_arr] * float(lin_scale * INCHES_TO_MM)).astype(
+                        np.float32
+                    )
+                )
+                if in_focus_subtree:
+                    focus_pts_chunks.extend([we0, we1])
+
+    def _matches_query(
+        query: str | None,
+        full_path: str,
+        disp_name: str,
+        inst_guid: str,
+        def_name: str,
+        def_guid: str,
+    ) -> bool:
+        if query is None:
+            return False
+        return (
+            full_path.lower() == query
+            or disp_name.lower() == query
+            or (bool(inst_guid) and inst_guid == query)
+            or def_name == query
+            or (bool(def_guid) and def_guid == query)
+        )
 
     def _walk(
         parent_defn: openskp_model.Definition,
@@ -1415,14 +1999,22 @@ def file_view(
         parent_mat_id: int | None,
         parent_hidden: bool,
         in_target_subtree: bool,
+        in_focus_subtree: bool,
         active: set[int],
     ) -> None:
-        nonlocal instances_drawn, skipped_hidden, target_matched
+        nonlocal instances_drawn, skipped_hidden, target_matched, focus_matched
         if limit_exceeded:
             return
 
         if in_target_subtree:
-            _collect_defn(parent_defn, parent_mat, parent_tag, parent_mat_id, parent_hidden)
+            _collect_defn(
+                parent_defn,
+                parent_mat,
+                parent_tag,
+                parent_mat_id,
+                parent_hidden,
+                in_focus_subtree,
+            )
             if limit_exceeded:
                 return
 
@@ -1436,7 +2028,7 @@ def file_view(
 
             local_mat = _normalize_matrix(inst.matrix)
             world_mat = _multiply_matrices(parent_mat, local_mat)
-            eff_tag = _effective_tag(inst.layer, parent_tag)
+            eff_tag = _effective_tag(_entity_tag_str(inst), parent_tag)
             eff_tag_low = eff_tag.lower()
             eff_mat_id = inst.material_id if inst.material_id is not None else parent_mat_id
             inst_id = getattr(inst, "id", None)
@@ -1454,22 +2046,35 @@ def file_view(
             def_name = (child_defn.name or "").lower()
             def_guid = (getattr(child_defn, "guid", None) or "").lower()
 
-            matches_here = False
-            if (
+            if disp_name:
+                seen_target_names.append(disp_name)
+            if child_defn.name and child_defn.name != disp_name:
+                seen_target_names.append(child_defn.name)
+            if full_path and full_path != disp_name:
+                seen_target_names.append(full_path)
+
+            matches_target = (
                 target_query is not None
                 and not in_target_subtree
-                and (
-                    full_path.lower() == target_query
-                    or disp_name.lower() == target_query
-                    or (inst_guid and inst_guid == target_query)
-                    or def_name == target_query
-                    or (def_guid and def_guid == target_query)
+                and _matches_query(
+                    target_query, full_path, disp_name, inst_guid, def_name, def_guid
                 )
-            ):
-                matches_here = True
+            )
+            if matches_target:
                 target_matched = True
 
-            next_in_target = in_target_subtree or matches_here
+            matches_focus = (
+                focus_name_query is not None
+                and not in_focus_subtree
+                and _matches_query(
+                    focus_name_query, full_path, disp_name, inst_guid, def_name, def_guid
+                )
+            )
+            if matches_focus:
+                focus_matched = True
+
+            next_in_target = in_target_subtree or matches_target
+            next_in_focus = in_focus_subtree or matches_focus
 
             if inst_explicit_hidden:
                 if next_in_target:
@@ -1493,17 +2098,30 @@ def file_view(
                 eff_mat_id,
                 inst_hidden,
                 next_in_target,
+                next_in_focus,
                 active,
             )
             active.discard(inst.ref_idx)
 
     root_in_target = target_query is None or target_query == "root"
+    root_in_focus = focus_name_query == "root"
+    if focus_name_query == "root":
+        focus_matched = True
     if target_query == "root":
         target_matched = True
-        # Render only loose root geometry
-        _collect_defn(model.root, _IDENTITY_MAT, DEFAULT_TAG, None, False)
+        _collect_defn(model.root, _IDENTITY_MAT, DEFAULT_TAG, None, False, root_in_focus)
     else:
-        _walk(model.root, _IDENTITY_MAT, "", DEFAULT_TAG, None, False, root_in_target, set())
+        _walk(
+            model.root,
+            _IDENTITY_MAT,
+            "",
+            DEFAULT_TAG,
+            None,
+            False,
+            root_in_target,
+            root_in_focus,
+            set(),
+        )
 
     if limit_exceeded:
         return {
@@ -1517,9 +2135,29 @@ def file_view(
         }
 
     if target_query is not None and not target_matched:
+        closest = _closest_names(str(target), seen_target_names)
+        hint = (
+            f" Closest matches: {', '.join(repr(c) for c in closest)}."
+            if closest
+            else (
+                f" Available names: {', '.join(repr(c) for c in list(dict.fromkeys(seen_target_names))[:8])}."
+                if seen_target_names
+                else ""
+            )
+        )
         return {
-            "error": f"Target {target!r} not found in {resolved.name}.",
+            "error": f"Target {target!r} not found in {resolved.name}.{hint}",
             "path": str(resolved),
+            "closest_targets": closest,
+        }
+
+    if focus_name_query is not None and not focus_matched:
+        closest = _closest_names(str(focus_spec[1]), seen_target_names)  # type: ignore[index]
+        hint = f" Closest matches: {', '.join(repr(c) for c in closest)}." if closest else ""
+        return {
+            "error": f"Focus target {focus!r} not found in {resolved.name}.{hint}",
+            "path": str(resolved),
+            "closest_targets": closest,
         }
 
     if not v0_chunks and not ep0_chunks:
@@ -1549,9 +2187,11 @@ def file_view(
     if ep0_chunks:
         ep0 = np.concatenate(ep0_chunks, axis=0)
         ep1 = np.concatenate(ep1_chunks, axis=0)
+        efeat = np.concatenate(efeat_chunks, axis=0)
     else:
         ep0 = np.empty((0, 3), dtype=np.float64)
         ep1 = np.empty((0, 3), dtype=np.float64)
+        efeat = np.empty((0,), dtype=np.float32)
 
     # Record uncut bounds before section clipping
     all_pts_pre: list[np.ndarray] = []
@@ -1574,7 +2214,8 @@ def file_view(
         v0, v1, v2, frgb, fa, brgb, ba, cut_p0, cut_p1 = _clip_triangles_against_plane(
             v0, v1, v2, frgb, fa, brgb, ba, unit_n, offset_mm
         )
-        ep0, ep1 = _clip_edges_against_plane(ep0, ep1, unit_n, offset_mm)
+        ep0, ep1, efeat_clipped = _clip_edges_against_plane(ep0, ep1, unit_n, offset_mm, efeat)
+        efeat = efeat_clipped if efeat_clipped is not None else np.empty((0,), dtype=np.float32)
         cut_info = {
             "normal": [
                 round(float(unit_n[0]), 6),
@@ -1606,70 +2247,190 @@ def file_view(
     b_max = stacked_post.max(axis=0)
     b_size = b_max - b_min
 
-    # For perspective saved scenes, clip geometry strictly behind the camera eye
-    # so walls behind an interior camera do not occlude the scene view.
-    if use_scene_camera and not scene_is_parallel and scene_eye_mm is not None:
-        eye_z = float(scene_eye_mm @ view_dir) - 1.0
-        if v0.shape[0] > 0:
-            v0, v1, v2, frgb, fa, brgb, ba, _, _ = _clip_triangles_against_plane(
-                v0, v1, v2, frgb, fa, brgb, ba, view_dir, eye_z
+    # Resolve focus box (if requested) — keeps all surrounding geometry visible
+    focus_min: np.ndarray | None = None
+    focus_max: np.ndarray | None = None
+    focus_label: str | None = None
+    if focus_spec is not None:
+        if focus_spec[0] == "box":
+            focus_min, focus_max = focus_spec[1]
+            f_sz = focus_max - focus_min
+            focus_label = f"Focus: {f_sz[0]:.0f}x{f_sz[1]:.0f}x{f_sz[2]:.0f} mm"
+        else:
+            if not focus_pts_chunks:
+                return {
+                    "error": f"Focus target {focus!r} has no visible geometry in {resolved.name}.",
+                    "path": str(resolved),
+                }
+            f_stacked = np.concatenate(focus_pts_chunks, axis=0)
+            focus_min = f_stacked.min(axis=0)
+            focus_max = f_stacked.max(axis=0)
+            focus_label = f"Focus: {focus_spec[1]}"
+
+    # Finalize camera mode (parallel vs real perspective) and camera basis
+    is_perspective = False
+    cam_eye_mm: np.ndarray | None = None
+    cam_target_mm: np.ndarray | None = None
+    active_fov_deg: float = 45.0
+    active_ortho_h_mm: float | None = ortho_h_f
+    near_mm: float = 20.0
+
+    if custom_eye is not None:
+        cam_eye_mm = custom_eye
+        if custom_target is not None:
+            cam_target_mm = custom_target
+        elif focus_min is not None and focus_max is not None:
+            cam_target_mm = 0.5 * (focus_min + focus_max)
+        else:
+            cam_target_mm = 0.5 * (b_min + b_max)
+        right, up_vec, view_dir, dist_mm = _camera_basis_from_eye_target(
+            cam_eye_mm, cam_target_mm, custom_up
+        )
+        if dist_mm <= 1e-6:
+            return {"error": "eye_mm and target_mm must be distinct points."}
+        if ortho_h_f is not None:
+            is_perspective = False
+            active_ortho_h_mm = ortho_h_f
+        else:
+            is_perspective = True
+            active_fov_deg = fov_f if fov_f is not None else 45.0
+            near_mm = max(10.0, min(50.0, dist_mm * 0.01))
+    elif use_scene_camera and scene_eye_mm is not None and scene_target_mm is not None:
+        cam_eye_mm = scene_eye_mm
+        cam_target_mm = custom_target if custom_target is not None else scene_target_mm
+        if focus_min is not None and focus_max is not None and custom_target is None:
+            cam_target_mm = 0.5 * (focus_min + focus_max)
+        if custom_target is not None or custom_up is not None or focus_min is not None:
+            up_in = custom_up if custom_up is not None else up_vec
+            right, up_vec, view_dir, dist_mm = _camera_basis_from_eye_target(
+                cam_eye_mm, cam_target_mm, up_in
             )
-        if ep0.shape[0] > 0:
-            ep0, ep1 = _clip_edges_against_plane(ep0, ep1, view_dir, eye_z)
-        if cut_p0.shape[0] > 0:
-            cut_p0, cut_p1 = _clip_edges_against_plane(cut_p0, cut_p1, view_dir, eye_z)
+        else:
+            dist_mm = float(np.linalg.norm(cam_eye_mm - cam_target_mm))
+        if target_query is not None or tag_query is not None:
+            # Isolated target/tag zoom always fits tightly in parallel along the scene direction
+            is_perspective = False
+        elif ortho_h_f is not None:
+            is_perspective = False
+            active_ortho_h_mm = ortho_h_f
+        elif fov_f is not None:
+            is_perspective = True
+            active_fov_deg = fov_f
+            near_mm = max(10.0, min(50.0, max(dist_mm, 100.0) * 0.01))
+        elif not scene_is_parallel and dist_mm > 1e-6:
+            is_perspective = True
+            active_fov_deg = scene_fov_deg
+            near_mm = max(10.0, min(50.0, dist_mm * 0.01))
+        else:
+            is_perspective = False
+            active_ortho_h_mm = scene_frame_height_mm
+    else:
+        is_perspective = False
+        if custom_up is not None:
+            right, up_vec, view_dir, _ = _camera_basis_from_eye_target(
+                view_dir, np.zeros(3, dtype=np.float64), custom_up
+            )
 
-    # Parallel projection camera fitting
-    u_all = stacked_post @ right
-    v_all = stacked_post @ up
-    z_all = stacked_post @ view_dir
-    u_min, u_max = float(u_all.min()), float(u_all.max())
-    v_min, v_max = float(v_all.min()), float(v_all.max())
-    z_min, z_max = float(z_all.min()), float(z_all.max())
-
-    span_u = max(u_max - u_min, 1.0)
-    span_v = max(v_max - v_min, 1.0)
-    depth_span = max(z_max - z_min, 1.0)
-    mid_u = 0.5 * (u_min + u_max)
-    mid_v = 0.5 * (v_min + v_max)
-
+    # Viewport & HUD margins
     hud_top = 34 if show_dimensions else 0
     hud_bottom = 38 if show_dimensions else 0
-    pad = max(16, int(round(min(width, height) * 0.04)))
+    pad = 0 if is_perspective else max(16, int(round(min(width, height) * 0.04)))
     vp_x0 = pad
     vp_y0 = hud_top + pad
     vp_x1 = max(vp_x0 + 16, width - pad)
     vp_y1 = max(vp_y0 + 16, height - hud_bottom - pad)
     vp_w = float(vp_x1 - vp_x0)
     vp_h = float(vp_y1 - vp_y0)
-
-    if (
-        use_scene_camera
-        and scene_target_mm is not None
-        and scene_frame_height_mm is not None
-        and target_query is None
-        and tag_query is None
-    ):
-        mid_u = float(scene_target_mm @ right)
-        mid_v = float(scene_target_mm @ up)
-        scale = vp_h / scene_frame_height_mm
-    else:
-        scale = min(vp_w / span_u, vp_h / span_v)
     cx = 0.5 * (vp_x0 + vp_x1)
     cy = 0.5 * (vp_y0 + vp_y1)
 
-    def _project_pts(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        u = pts @ right
-        v = pts @ up
-        z = pts @ view_dir
-        sx = (cx + (u - mid_u) * scale).astype(np.float32)
-        sy = (cy - (v - mid_v) * scale).astype(np.float32)
-        return sx, sy, z.astype(np.float32)
+    scale = 0.0
+    focal_px = 0.0
+    mid_u = 0.0
+    mid_v = 0.0
+    depth_span = 1.0
+
+    if is_perspective and cam_eye_mm is not None:
+        forward = -view_dir
+        focal_px = (vp_h * 0.5) / math.tan(math.radians(active_fov_deg) * 0.5)
+
+        # Clip geometry against near plane zc >= near_mm (i.e. dot(view_dir, p) <= eye·view_dir - near_mm)
+        near_offset = float(cam_eye_mm @ view_dir) - near_mm
+        if v0.shape[0] > 0:
+            v0, v1, v2, frgb, fa, brgb, ba, _, _ = _clip_triangles_against_plane(
+                v0, v1, v2, frgb, fa, brgb, ba, view_dir, near_offset
+            )
+        if ep0.shape[0] > 0:
+            ep0, ep1, efeat_c = _clip_edges_against_plane(ep0, ep1, view_dir, near_offset, efeat)
+            efeat = efeat_c if efeat_c is not None else np.empty((0,), dtype=np.float32)
+        if cut_p0.shape[0] > 0:
+            cut_p0, cut_p1, _ = _clip_edges_against_plane(cut_p0, cut_p1, view_dir, near_offset)
+
+        def _project_pts(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            rel = pts - cam_eye_mm
+            xc = rel @ right
+            yc = rel @ up_vec
+            zc = np.maximum(rel @ forward, near_mm * 0.5)
+            inv_z = 1.0 / zc
+            sx = (cx + xc * focal_px * inv_z).astype(np.float32)
+            sy = (cy - yc * focal_px * inv_z).astype(np.float32)
+            return sx, sy, inv_z.astype(np.float32)
+
+    else:
+        # Parallel projection camera fitting
+        u_all = stacked_post @ right
+        v_all = stacked_post @ up_vec
+        z_all = stacked_post @ view_dir
+        u_min, u_max = float(u_all.min()), float(u_all.max())
+        v_min, v_max = float(v_all.min()), float(v_all.max())
+        z_min, z_max = float(z_all.min()), float(z_all.max())
+
+        span_u = max(u_max - u_min, 1.0)
+        span_v = max(v_max - v_min, 1.0)
+        depth_span = max(z_max - z_min, 1.0)
+        mid_u = 0.5 * (u_min + u_max)
+        mid_v = 0.5 * (v_min + v_max)
+
+        if focus_min is not None and focus_max is not None:
+            corners = np.array(
+                [
+                    [x, y, z]
+                    for x in (float(focus_min[0]), float(focus_max[0]))
+                    for y in (float(focus_min[1]), float(focus_max[1]))
+                    for z in (float(focus_min[2]), float(focus_max[2]))
+                ],
+                dtype=np.float64,
+            )
+            fu = corners @ right
+            fv = corners @ up_vec
+            f_span_u = max(float(fu.max() - fu.min()), 1.0) * 1.15
+            f_span_v = max(float(fv.max() - fv.min()), 1.0) * 1.15
+            mid_u = 0.5 * float(fu.min() + fu.max())
+            mid_v = 0.5 * float(fv.min() + fv.max())
+            if active_ortho_h_mm is not None:
+                scale = vp_h / active_ortho_h_mm
+            else:
+                scale = min(vp_w / f_span_u, vp_h / f_span_v)
+        elif active_ortho_h_mm is not None and target_query is None and tag_query is None:
+            if cam_target_mm is not None:
+                mid_u = float(cam_target_mm @ right)
+                mid_v = float(cam_target_mm @ up_vec)
+            scale = vp_h / active_ortho_h_mm
+        else:
+            scale = min(vp_w / span_u, vp_h / span_v)
+
+        def _project_pts(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            u = pts @ right
+            v = pts @ up_vec
+            z = pts @ view_dir
+            sx = (cx + (u - mid_u) * scale).astype(np.float32)
+            sy = (cy - (v - mid_v) * scale).astype(np.float32)
+            return sx, sy, z.astype(np.float32)
 
     # Framebuffer & depth buffer
     bg_rgb = _parse_hex_rgb(background)
     color_buf = np.broadcast_to(bg_rgb, (height, width, 3)).copy()
-    zbuf = np.full((height, width), -np.inf, dtype=np.float32)
+    zbuf = np.full((height, width), 0.0 if is_perspective else -np.inf, dtype=np.float32)
 
     opaque_count = 0
     transparent_count = 0
@@ -1691,19 +2452,24 @@ def file_view(
             ba = ba[non_degen]
             normals = normals[non_degen] / n_lens[non_degen][:, None]
 
-            # Front vs back side selection relative to camera view_dir
-            ndotv = normals @ view_dir
-            is_front = ndotv >= 0.0
+            # Front vs back side selection relative to camera ray
+            if is_perspective and cam_eye_mm is not None:
+                cent = (v0 + v1 + v2) / 3.0
+                to_cam = cam_eye_mm[None, :] - cent
+                is_front = np.einsum("ij,ij->i", normals, to_cam) >= 0.0
+            else:
+                ndotv = normals @ view_dir
+                is_front = ndotv >= 0.0
             shade_normals = np.where(is_front[:, None], normals, -normals)
             base_rgb = np.where(is_front[:, None], frgb, brgb)
             base_alpha = np.where(is_front, fa, ba)
 
             # Simple two-light architectural shading in camera space
             l_key = _normalize_vec3(
-                tuple((0.35 * right + 0.55 * up + 0.76 * view_dir).tolist())  # type: ignore[arg-type]
+                tuple((0.35 * right + 0.55 * up_vec + 0.76 * view_dir).tolist())  # type: ignore[arg-type]
             )
             l_fill = _normalize_vec3(
-                tuple((-0.45 * right - 0.20 * up + 0.87 * view_dir).tolist())  # type: ignore[arg-type]
+                tuple((-0.45 * right - 0.20 * up_vec + 0.87 * view_dir).tolist())  # type: ignore[arg-type]
             )
             diff_key = np.maximum(0.0, shade_normals @ l_key)
             diff_fill = np.maximum(0.0, shade_normals @ l_fill)
@@ -1714,15 +2480,19 @@ def file_view(
             sx1, sy1, sz1 = _project_pts(v1)
             sx2, sy2, sz2 = _project_pts(v2)
 
-            # Deterministic tie-breaker for coplanar front/back faces (e.g. wall base
-            # sitting flush on a slab top): front-facing faces win cleanly over
-            # coplanar back faces without z-fighting stipple.
-            back_nudge = np.float32(max(depth_span * 1e-5, 0.02))
+            # Deterministic tie-breaker for coplanar front/back faces
             back_mask = ~is_front
             if np.any(back_mask):
-                sz0 = np.where(back_mask, sz0 - back_nudge, sz0)
-                sz1 = np.where(back_mask, sz1 - back_nudge, sz1)
-                sz2 = np.where(back_mask, sz2 - back_nudge, sz2)
+                if is_perspective:
+                    nudge_mul = np.float32(1.0 - 1e-4)
+                    sz0 = np.where(back_mask, sz0 * nudge_mul, sz0)
+                    sz1 = np.where(back_mask, sz1 * nudge_mul, sz1)
+                    sz2 = np.where(back_mask, sz2 * nudge_mul, sz2)
+                else:
+                    back_nudge = np.float32(max(depth_span * 1e-5, 0.02))
+                    sz0 = np.where(back_mask, sz0 - back_nudge, sz0)
+                    sz1 = np.where(back_mask, sz1 - back_nudge, sz1)
+                    sz2 = np.where(back_mask, sz2 - back_nudge, sz2)
 
             is_opaque = base_alpha >= 0.995
             opaque_count = int(np.sum(is_opaque))
@@ -1760,23 +2530,51 @@ def file_view(
                     base_alpha[is_trans],
                     zbuf,
                     color_buf,
+                    is_perspective=is_perspective,
                 )
 
-    # Depth-tested model edges on top (bias keeps coplanar edges crisp without bleed-through)
-    z_bias = float(max(depth_span * 1.5e-3, 0.5))
+    # Depth-tested model edges on top (scale-aware bias & thin-part edge lightening)
     if show_edges and ep0.shape[0] > 0:
         ex0, ey0, ez0 = _project_pts(ep0)
         ex1, ey1, ez1 = _project_pts(ep1)
         _rasterize_edges_depth_tested(
-            ex0, ey0, ez0, ex1, ey1, ez1, zbuf, color_buf, _EDGE_RGB, z_bias, thickness=1
+            ex0,
+            ey0,
+            ez0,
+            ex1,
+            ey1,
+            ez1,
+            zbuf,
+            color_buf,
+            _EDGE_RGB,
+            is_perspective=is_perspective,
+            scale_px_per_mm=scale,
+            focal_px=focal_px,
+            edge_feature_mm=efeat,
+            bias_scale=1.0,
+            thickness=1,
         )
 
-    # Section cut edges drawn cleanly with slightly higher prominence
+    # Section cut edges drawn cleanly with full opacity and thickness 2
     if cut_p0.shape[0] > 0:
         cx0, cy0, cz0 = _project_pts(cut_p0)
         cx1, cy1, cz1 = _project_pts(cut_p1)
         _rasterize_edges_depth_tested(
-            cx0, cy0, cz0, cx1, cy1, cz1, zbuf, color_buf, _CUT_EDGE_RGB, z_bias * 2.0, thickness=2
+            cx0,
+            cy0,
+            cz0,
+            cx1,
+            cy1,
+            cz1,
+            zbuf,
+            color_buf,
+            _CUT_EDGE_RGB,
+            is_perspective=is_perspective,
+            scale_px_per_mm=scale,
+            focal_px=focal_px,
+            bias_scale=1.6,
+            fixed_alpha=1.0,
+            thickness=2,
         )
 
     img = Image.fromarray(color_buf, mode="RGB")
@@ -1785,12 +2583,22 @@ def file_view(
     depth_mm = round(float(b_size[1]), 2)
     height_mm = round(float(b_size[2]), 2)
 
+    proj_name = "perspective" if is_perspective else "parallel"
+    proj_hud = f"Perspective (FOV {active_fov_deg:g}°)" if is_perspective else "Parallel"
+    size_lbl = (
+        "Target size"
+        if target_query is not None
+        else ("Tag size" if tag_query is not None else "Model size")
+    )
+
     if show_dimensions:
         filter_parts: list[str] = []
         if target_query is not None:
             filter_parts.append(f"Target: {target}")
         if tag_query is not None:
             filter_parts.append(f"Tag: {tag}")
+        if focus_label is not None:
+            filter_parts.append(focus_label)
         all_hidden_display: list[str] = []
         seen_hd: set[str] = set()
         for nm in [*scene_hidden_tags, *hide_tag_names]:
@@ -1808,9 +2616,12 @@ def file_view(
             height_mm=height_mm,
             scale_px_per_mm=scale,
             right=right,
-            up=up,
+            up=up_vec,
             cut_label=cut_label,
             filter_label=", ".join(filter_parts) if filter_parts else None,
+            projection_label=proj_hud,
+            size_label=size_lbl,
+            is_perspective=is_perspective,
         )
 
     png_buf = io.BytesIO()
@@ -1818,19 +2629,48 @@ def file_view(
     png_bytes = png_buf.getvalue()
 
     written_path: str | None = None
-    if out_path and str(out_path).strip():
-        out_p = pathlib.Path(out_path).expanduser().resolve()
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_bytes(png_bytes)
-        written_path = str(out_p)
+    if out_resolved is not None:
+        out_resolved.parent.mkdir(parents=True, exist_ok=True)
+        out_resolved.write_bytes(png_bytes)
+        written_path = str(out_resolved)
 
     render_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+
+    cam_dict: dict[str, Any] = {
+        "view": canon_view,
+        "scene": matched_page.name if matched_page is not None else None,
+        "projection": proj_name,
+        "right": [round(float(x), 6) for x in right],
+        "up": [round(float(x), 6) for x in up_vec],
+        "view_dir": [round(float(x), 6) for x in view_dir],
+        "center_px": [round(cx, 4), round(cy, 4)],
+        "viewport_px": [vp_x0, vp_y0, vp_x1, vp_y1],
+    }
+    if is_perspective and cam_eye_mm is not None and cam_target_mm is not None:
+        cam_dict["eye_mm"] = [round(float(x), 2) for x in cam_eye_mm]
+        cam_dict["target_mm"] = [round(float(x), 2) for x in cam_target_mm]
+        cam_dict["fov_deg"] = round(active_fov_deg, 4)
+        cam_dict["focal_px"] = round(focal_px, 4)
+        cam_dict["near_mm"] = round(near_mm, 4)
+    else:
+        cam_dict["center_uv_mm"] = [round(mid_u, 4), round(mid_v, 4)]
+        cam_dict["scale_px_per_mm"] = round(scale, 8)
+        if active_ortho_h_mm is not None:
+            cam_dict["ortho_height_mm"] = round(active_ortho_h_mm, 4)
+
+    focus_info: dict[str, Any] | None = None
+    if focus_min is not None and focus_max is not None:
+        focus_info = {
+            "query": focus_spec[1] if focus_spec is not None and focus_spec[0] == "name" else None,
+            "min_mm": [round(float(x), 2) for x in focus_min],
+            "max_mm": [round(float(x), 2) for x in focus_max],
+        }
 
     result: dict[str, Any] = {
         "path": str(resolved),
         "view": canon_view,
         "scene": matched_page.name if matched_page is not None else None,
-        "projection": "parallel",
+        "projection": proj_name,
         "width": width,
         "height": height,
         "size_bytes": len(png_bytes),
@@ -1853,18 +2693,7 @@ def file_view(
             ],
             "size": [width_mm, depth_mm, height_mm],
         },
-        "camera": {
-            "view": canon_view,
-            "scene": matched_page.name if matched_page is not None else None,
-            "projection": "parallel",
-            "right": [round(float(x), 6) for x in right],
-            "up": [round(float(x), 6) for x in up],
-            "view_dir": [round(float(x), 6) for x in view_dir],
-            "center_uv_mm": [round(mid_u, 4), round(mid_v, 4)],
-            "center_px": [round(cx, 4), round(cy, 4)],
-            "scale_px_per_mm": round(scale, 8),
-            "viewport_px": [vp_x0, vp_y0, vp_x1, vp_y1],
-        },
+        "camera": cam_dict,
         "counts": {
             "triangles": opaque_count + transparent_count,
             "opaque_triangles": opaque_count,
@@ -1878,6 +2707,7 @@ def file_view(
         "filter": {
             "target": target,
             "tag": tag,
+            "focus": focus_info,
             "scene": matched_page.name if matched_page is not None else None,
             "scene_hidden_tags": scene_hidden_tags,
             "hide_tags": hide_tag_names,

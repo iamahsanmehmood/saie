@@ -1048,3 +1048,435 @@ def test_saved_scenes_and_hide_tags(tmp_path: pathlib.Path):
         arr_h = np.asarray(im_h.convert("RGB"), dtype=int)
         c_h = arr_h[arr_h.shape[0] // 2, arr_h.shape[1] // 2]
         assert c_h[2] > c_h[0] + 60 and c_h[2] > c_h[1] + 40, c_h
+
+
+# ---------------------------------------------------------------------------
+# 8. out_path safety & strict tag / hide_tags / target validation
+# ---------------------------------------------------------------------------
+
+
+def test_out_path_safety_and_tag_target_validation(tmp_path: pathlib.Path):
+    """Refuse overwriting input or non-.png files; validate tags and suggest close targets."""
+    skp = tmp_path / "model.skp"
+    other_skp = tmp_path / "other.skp"
+    plan = {
+        "units": "mm",
+        "materials": [{"name": "Red", "color": [220, 40, 40]}],
+        "tags": ["Roof", "Walls"],
+        "definitions": [
+            {"name": "KitchenIsland", "faces": _box_faces(0, 0, 0, 1200, 800, 900, material="Red")}
+        ],
+        "instances": [{"definition": "KitchenIsland", "name": "MainKitchenIsland", "tag": "Walls"}],
+    }
+    assert "error" not in file_build(plan, out_path=str(skp))
+    orig_bytes = skp.read_bytes()
+    other_skp.write_bytes(b"KEEP-ME")
+
+    # Refuse writing PNG over the input .skp or any non-.png file (Python/MCP)
+    r_same = file_view(str(skp), out_path=str(skp), width=160, height=120)
+    assert "error" in r_same
+    assert skp.read_bytes() == orig_bytes
+
+    r_other_skp = file_view(str(skp), out_path=str(other_skp), width=160, height=120)
+    assert "error" in r_other_skp and ".png" in r_other_skp["error"]
+    assert other_skp.read_bytes() == b"KEEP-ME"
+
+    r_jpg = file_view(str(skp), out_path=str(tmp_path / "out.jpg"), width=160, height=120)
+    assert "error" in r_jpg and ".png" in r_jpg["error"]
+
+    # CLI must also refuse --out model.skp without touching model.skp
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc_bad = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "su_mcp_bridge.cli.sb",
+            "file",
+            "view",
+            str(skp),
+            "--out",
+            str(skp),
+            "--width",
+            "160",
+            "--height",
+            "120",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc_bad.returncode != 0
+    assert skp.read_bytes() == orig_bytes
+
+    # Replacing an existing .png IS allowed
+    out_png = tmp_path / "render.png"
+    out_png.write_bytes(b"old-png")
+    r_ok = file_view(str(skp), out_path=str(out_png), width=160, height=120)
+    assert "error" not in r_ok
+    assert out_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # Unknown hide_tags and tag return clear errors listing real tags
+    r_bad_hide = file_view(str(skp), hide_tags=["Rooof"], width=160, height=120)
+    assert "error" in r_bad_hide
+    assert "Rooof" in r_bad_hide["unknown_tags"]
+    assert "Roof" in r_bad_hide["available_tags"]
+    assert "Walls" in r_bad_hide["available_tags"]
+
+    r_bad_tag = file_view(str(skp), tag="Rooof", width=160, height=120)
+    assert "error" in r_bad_tag
+    assert "Roof" in r_bad_tag["available_tags"]
+    assert "Roof" in r_bad_tag["closest_tags"]
+
+    # Wrong target lists closest names
+    r_bad_target = file_view(str(skp), target="KitchenIslnd", width=160, height=120)
+    assert "error" in r_bad_target
+    assert any("KitchenIsland" in c for c in r_bad_target["closest_targets"])
+
+
+# ---------------------------------------------------------------------------
+# 9. Tagged faces, tagged edges (hidden & visible), and material with id=None
+# ---------------------------------------------------------------------------
+
+
+def test_tagged_faces_tagged_edges_and_material_without_id(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Faces/edges with integer layer IDs + layer_name and materials with id=None never crash."""
+    from types import SimpleNamespace
+
+    from openskp import model as openskp_model
+    from su_mcp_bridge.core import file_view as fv_mod
+
+    skp = tmp_path / "tagged_faces_edges.skp"
+    plan = {
+        "units": "mm",
+        "materials": [
+            {"name": "VisibleBlue", "color": [30, 80, 230]},
+            {"name": "HiddenRed", "color": [230, 30, 30]},
+        ],
+        "tags": [
+            {"name": "VisibleFaceTag", "hidden": False},
+            {"name": "HiddenFaceTag", "hidden": True},
+            {"name": "VisibleEdgeTag", "hidden": False},
+            {"name": "HiddenEdgeTag", "hidden": True},
+        ],
+        "faces": [
+            # Visible tagged face at z=0
+            {
+                "points": [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0], [0, 1000, 0]],
+                "material": "VisibleBlue",
+                "tag": "VisibleFaceTag",
+            },
+            # Hidden tagged face above it at z=500 (would occlude blue if shown)
+            {
+                "points": [[0, 0, 500], [1000, 0, 500], [1000, 1000, 500], [0, 1000, 500]],
+                "material": "HiddenRed",
+                "tag": "HiddenFaceTag",
+            },
+        ],
+    }
+    assert "error" not in file_build(plan, out_path=str(skp))
+
+    # Real openskp parse: verify tagged faces render cleanly without crashing on int layer IDs
+    r_real = file_view(
+        str(skp),
+        view="top",
+        width=200,
+        height=200,
+        show_edges=True,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in r_real
+
+    # Explicitly exercise integer face.layer + layer_name, integer edge.layer + layer_name
+    # (both visible and hidden tags), AND a material with id=None — matching real SketchUp files
+    # like gondola_v20.skp and material_folder_names_2025.skp regardless of openskp version.
+    orig_open = fv_mod._open_and_parse
+
+    def _patched_open(p: str):
+        resolved, skp_obj, mod, err = orig_open(p)
+        if mod is not None:
+            # Inject a material with id=None (like material_folder_names_2025.skp)
+            mod.materials.append(
+                SimpleNamespace(name="NoIdMat", id=None, color=(10, 10, 10, 255), transparency=1.0)
+            )
+            # Tag faces with int layer ID + string layer_name
+            hidden_mat_ids = {m.id for m in mod.materials if getattr(m, "name", "") == "HiddenRed"}
+            for f in mod.root.faces.values():
+                if f.material_id in hidden_mat_ids:
+                    f.layer = 41590
+                    f.layer_name = "HiddenFaceTag"
+                else:
+                    f.layer = 41580
+                    f.layer_name = "VisibleFaceTag"
+            # Tag edges with int layer ID + string layer_name (half visible, half hidden)
+            for idx_e, e in enumerate(mod.root.edges.values()):
+                if idx_e % 2 == 0:
+                    e.layer = 41600
+                    e.layer_name = "VisibleEdgeTag"
+                else:
+                    e.layer = 41610
+                    e.layer_name = "HiddenEdgeTag"
+        return resolved, skp_obj, mod, err
+
+    monkeypatch.setattr(fv_mod, "_open_and_parse", _patched_open)
+
+    # Default render hides HiddenFaceTag (red) and HiddenEdgeTag, showing VisibleFaceTag (blue)
+    r_vis = file_view(
+        str(skp),
+        view="top",
+        width=200,
+        height=200,
+        show_edges=True,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in r_vis
+    assert r_vis["counts"]["triangles"] == 2
+    assert r_vis["counts"]["edges"] == 4
+    arr_vis = _png_array(r_vis)
+    c_vis = arr_vis[100, 100].astype(int)
+    assert c_vis[2] > c_vis[0] + 60, c_vis  # blue visible face
+
+    # include_hidden=True brings back HiddenFaceTag (red on top) and HiddenEdgeTag
+    r_inc = file_view(
+        str(skp),
+        view="top",
+        include_hidden=True,
+        width=200,
+        height=200,
+        show_edges=True,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in r_inc
+    assert r_inc["counts"]["triangles"] == 4
+    assert r_inc["counts"]["edges"] == 8
+    arr_inc = _png_array(r_inc)
+    c_inc = arr_inc[100, 100].astype(int)
+    assert c_inc[0] > c_inc[2] + 60, c_inc  # red face on top now visible
+
+    # Also ensure _build_material_table handles Material(id=None) directly
+    tbl = fv_mod._build_material_table(
+        SimpleNamespace(
+            materials=[
+                SimpleNamespace(name="NoId", id=None, color=(1, 2, 3, 255), transparency=1.0),
+                openskp_model.Material(name="Ok", id=7, color=(10, 20, 30, 255), transparency=1.0),
+            ]
+        )
+    )
+    assert 7 in tbl and len(tbl) == 1
+
+
+# ---------------------------------------------------------------------------
+# 10. Real perspective, custom camera & focus, OIT transparent box, edge bias
+# ---------------------------------------------------------------------------
+
+
+def test_perspective_custom_camera_focus_oit_box_and_edge_bias(tmp_path: pathlib.Path):
+    """Verify real perspective foreshortening, free camera/focus, seam-free OIT box, and edge bias."""
+    # (a) Real perspective vs parallel: two identical 400mm-wide boxes at y=1500 and y=4500,
+    # plus a blocking wall behind the eye at y=-500 that must be clipped by the near plane.
+    skp_persp = tmp_path / "persp_room.skp"
+    plan_persp = {
+        "units": "mm",
+        "materials": [
+            {"name": "NearRed", "color": [230, 30, 30]},
+            {"name": "FarBlue", "color": [30, 80, 230]},
+            {"name": "BackWallGreen", "color": [30, 180, 50]},
+        ],
+        "definitions": [
+            {
+                "name": "NearBox",
+                "faces": _box_faces(-600, 1500, 0, -200, 1700, 400, material="NearRed"),
+            },
+            {
+                "name": "FarBox",
+                "faces": _box_faces(200, 4500, 0, 600, 4700, 400, material="FarBlue"),
+            },
+            {
+                "name": "WallBehindEye",
+                "faces": _box_faces(-2000, -600, -1000, 2000, -500, 2000, material="BackWallGreen"),
+            },
+        ],
+        "instances": [
+            {"definition": "NearBox", "name": "NearBoxInst"},
+            {"definition": "FarBox", "name": "FarBoxInst"},
+            {"definition": "WallBehindEye", "name": "BackWall"},
+        ],
+    }
+    assert "error" not in file_build(plan_persp, out_path=str(skp_persp))
+
+    res_p = file_view(
+        str(skp_persp),
+        eye_mm=[0, 0, 200],
+        target_mm=[0, 3000, 200],
+        fov=60.0,
+        width=400,
+        height=300,
+        show_edges=False,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_p
+    assert res_p["projection"] == "perspective"
+    assert res_p["camera"]["fov_deg"] == 60.0
+    arr_p = _png_array(res_p)
+    # Green wall behind camera must NOT appear
+    green_px = np.sum(
+        (arr_p[:, :, 1].astype(int) > arr_p[:, :, 0].astype(int) + 50)
+        & (arr_p[:, :, 1].astype(int) > arr_p[:, :, 2].astype(int) + 50)
+    )
+    assert green_px == 0
+    # Near red box (d=1500) must span ~3x the horizontal pixels of identical far blue box (d=4500)
+    red_cols = np.nonzero(
+        np.any(
+            (arr_p[:, :, 0].astype(int) > arr_p[:, :, 1].astype(int) + 60)
+            & (arr_p[:, :, 0].astype(int) > arr_p[:, :, 2].astype(int) + 60),
+            axis=0,
+        )
+    )[0]
+    blue_cols = np.nonzero(
+        np.any(
+            (arr_p[:, :, 2].astype(int) > arr_p[:, :, 0].astype(int) + 60)
+            & (arr_p[:, :, 2].astype(int) > arr_p[:, :, 1].astype(int) + 40),
+            axis=0,
+        )
+    )[0]
+    assert red_cols.size > 0 and blue_cols.size > 0
+    red_w = int(red_cols[-1] - red_cols[0] + 1)
+    blue_w = int(blue_cols[-1] - blue_cols[0] + 1)
+    ratio = red_w / max(blue_w, 1)
+    assert 2.4 <= ratio <= 3.6, (
+        f"expected ~3x perspective foreshortening, got {red_w}/{blue_w}={ratio:.2f}"
+    )
+
+    # (b) Context-preserving focus: zooming to NearBox keeps adjacent surrounding geometry visible
+    skp_focus = tmp_path / "focus_context.skp"
+    plan_focus = {
+        "units": "mm",
+        "materials": [
+            {"name": "FloorGreen", "color": [60, 175, 80]},
+            {"name": "HeroRed", "color": [225, 40, 40]},
+        ],
+        "definitions": [
+            {
+                "name": "BigFloor",
+                "faces": _box_faces(0, 0, 0, 10000, 10000, 100, material="FloorGreen"),
+            },
+            {
+                "name": "HeroPart",
+                "faces": _box_faces(4500, 4500, 100, 5500, 5500, 600, material="HeroRed"),
+            },
+        ],
+        "instances": [
+            {"definition": "BigFloor", "name": "Floor"},
+            {"definition": "HeroPart", "name": "Hero"},
+        ],
+    }
+    assert "error" not in file_build(plan_focus, out_path=str(skp_focus))
+
+    res_focus = file_view(
+        str(skp_focus),
+        view="top",
+        focus="Hero",
+        width=240,
+        height=240,
+        show_edges=False,
+        show_dimensions=False,
+        background="#ffffff",
+        return_bytes=True,
+    )
+    assert "error" not in res_focus
+    arr_f = _png_array(res_focus)
+    # Center is red HeroPart (zoomed tightly), while border around it is green BigFloor (context kept!)
+    assert arr_f[120, 120, 0] > 150 and arr_f[120, 120, 1] < 80
+    assert arr_f[10, 120, 1] > 110 and arr_f[10, 120, 0] < 90
+
+    # (c) OIT transparent box: elongated water box in iso_nw has NO dark diagonal split-face seam
+    skp_water = tmp_path / "pool_water.skp"
+    plan_water = {
+        "units": "mm",
+        "materials": [{"name": "Water", "color": [40, 130, 165], "opacity": 0.45}],
+        "definitions": [
+            {
+                "name": "PoolWater",
+                "faces": _box_faces(0, 0, 0, 5590, 2590, 1395, material="Water"),
+            }
+        ],
+        "instances": [{"definition": "PoolWater", "name": "Pool water"}],
+    }
+    assert "error" not in file_build(plan_water, out_path=str(skp_water))
+    res_w = file_view(
+        str(skp_water),
+        view="iso_nw",
+        width=400,
+        height=300,
+        show_edges=False,
+        show_dimensions=False,
+        background="#ffffff",
+        return_bytes=True,
+    )
+    assert "error" not in res_w
+    arr_w = _png_array(res_w)
+    # Sample two points on opposite sides of the split diagonal of the same front-facing
+    # vertical pane (x=0, facing -X in iso_nw), both projecting exclusively over the same
+    # back face (y=0) — under centroid sorting one triangle was blended behind y=0 while the
+    # other blended in front, leaving a sharp diagonal colour jump; under per-pixel OIT they match.
+    p_a = _project_point(res_w["camera"], (0.0, 2590.0 * 0.45, 1395.0 * 0.55))
+    p_b = _project_point(res_w["camera"], (0.0, 2590.0 * 0.55, 1395.0 * 0.45))
+    col_a = arr_w[int(round(p_a[1])), int(round(p_a[0]))].astype(int)
+    col_b = arr_w[int(round(p_b[1])), int(round(p_b[0]))].astype(int)
+    assert np.all(np.abs(col_a - col_b) <= 2), f"seam mismatch across pane: {col_a} vs {col_b}"
+
+    # (d) Thin-part edge bleed prevention: a 15mm panel in a 20m deep scene must not show back edges
+    skp_thin = tmp_path / "thin_panel.skp"
+    plan_thin = {
+        "units": "mm",
+        "materials": [{"name": "PureYellow", "color": [245, 225, 40]}],
+        "definitions": [
+            {
+                "name": "FarAnchor",
+                "faces": _box_faces(0, 20000, 0, 200, 20200, 200, material="PureYellow"),
+            },
+            {
+                "name": "ThinPanel",
+                "faces": _box_faces(0, 0, 0, 1000, 15, 1000, material="PureYellow"),
+            },
+            {
+                "name": "BackStrip",
+                # Hidden 15mm behind ThinPanel's front face (y=15..30)
+                "faces": _box_faces(400, 15, 0, 600, 30, 1000, material="PureYellow"),
+            },
+        ],
+        "instances": [
+            {"definition": "FarAnchor", "name": "Anchor"},
+            {"definition": "ThinPanel", "name": "Panel"},
+            {"definition": "BackStrip", "name": "BackStrip"},
+        ],
+    }
+    assert "error" not in file_build(plan_thin, out_path=str(skp_thin))
+    res_thin = file_view(
+        str(skp_thin),
+        view="front",
+        focus="Panel",
+        width=320,
+        height=320,
+        show_edges=True,
+        show_dimensions=False,
+        return_bytes=True,
+    )
+    assert "error" not in res_thin
+    arr_t = _png_array(res_thin)
+    # Check pixel right over BackStrip's vertical edge at x=400, z=500 — must stay bright yellow,
+    # NOT dark edge colour bleeding through the 15mm front panel!
+    px_e, py_e = _project_point(res_thin["camera"], (400.0, 0.0, 500.0))
+    patch = arr_t[
+        int(round(py_e)) - 2 : int(round(py_e)) + 3, int(round(px_e)) - 2 : int(round(px_e)) + 3
+    ]
+    assert int(patch[:, :, 0].min()) > 160 and int(patch[:, :, 1].min()) > 140, patch.min(
+        axis=(0, 1)
+    )

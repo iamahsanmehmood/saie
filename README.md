@@ -83,7 +83,7 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
 | `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` without modifying the input `.skp` (replaces any existing file at the output path) |
-| `file_view` | `saie file view <path> [--view iso_se] [--scene NAME] [--hide-tag TAG] [--cut-z MM]` | Render an offline parallel-projection PNG (`top`, `bottom`, `front`, `back`, `left`, `right`, all 8 `iso_*` corners, or any saved SketchUp `scene`) via NumPy & Pillow with a depth buffer, front/back materials, transparency, shading, depth-tested edges, `hide_tags` exclusion, `target`/`tag` zoom, section cuts, and overall `W x D x H mm` HUD bar; returns the PNG inline in MCP alongside the exact dimensions |
+| `file_view` | `saie file view <path> [--view iso_se] [--scene NAME] [--eye X,Y,Z] [--focus ...] [--hide-tag TAG]` | Render an offline PNG (standard parallel presets, saved SketchUp `scene` with real perspective/parallel camera, or free `eye_mm`/`target_mm`/`fov`/`ortho_height_mm` camera) via NumPy & Pillow with a depth buffer, front/back materials, per-pixel sorted transparency, scale-aware depth-tested edges, context-preserving `focus` zoom, `hide_tags` exclusion, `target`/`tag` isolation, section cuts, and model-size HUD bar; returns the PNG inline in MCP alongside exact dimensions |
 
 ### 2. Drawing Reader (PDF & DXF, Offline)
 

@@ -2127,6 +2127,12 @@ def file_view(
     path: str,
     view: str = "",
     scene: str | None = None,
+    eye_mm: list[float] | None = None,
+    target_mm: list[float] | None = None,
+    up: list[float] | None = None,
+    fov: float | None = None,
+    ortho_height_mm: float | None = None,
+    focus: str | list[float] | dict[str, Any] | None = None,
     width: int = 1024,
     height: int = 768,
     out_path: str = "",
@@ -2141,50 +2147,65 @@ def file_view(
     background: str = "#f4f6f8",
     max_triangles: int = 250_000,
 ):
-    """Render an offline parallel-projection PNG of a .skp file (no SketchUp, no GPU).
+    """Render an offline PNG of a .skp file (no SketchUp, no GPU).
 
     Draws the model directly from ``openskp.SkpFile.parse()`` using NumPy and Pillow
-    with a per-pixel depth buffer, front/back material colours, alpha-blended
-    transparency, simple two-light shading, and depth-tested model edges on top.
-    Supports standard orthographic/isometric views, saved SketchUp scenes (``scene``),
-    explicit tag exclusion (``hide_tags``), component/tag zoom, and section cuts.
-    Returns the rendered PNG inline (like ``view_snapshot``) alongside JSON metadata
-    containing the exact overall width, depth, and height in mm (matching the HUD bar
-    drawn on the image).
-
-    Use this after ``file_build`` or ``file_import_mesh`` — or during project intake
-    on an existing ``.skp`` — so you can visually verify proportions, openings,
-    orientation, saved scenes, floor interiors, and section cuts without running SketchUp.
+    with a per-pixel depth buffer, front/back material colours, exact per-pixel
+    depth-sorted transparency, simple two-light shading, and scale-aware depth-tested
+    model edges on top. Supports standard parallel views, saved SketchUp scenes
+    (real perspective with near-plane clipping for perspective scenes, parallel for
+    parallel scenes), custom cameras (``eye_mm``, ``target_mm``, ``fov`` /
+    ``ortho_height_mm``), context-preserving zoom (``focus``), ``target``/``tag``
+    isolation, explicit ``hide_tags`` exclusion, and section cuts. Returns the
+    rendered PNG inline (like ``view_snapshot``) alongside JSON metadata containing
+    the exact overall model dimensions in mm. Refuses any ``out_path`` that does not
+    end in ``.png`` or matches the input ``.skp``.
 
     Args:
         path: Path to a VFF or classic ``.skp`` file on disk.
-        view: Camera preset (parallel projection): ``"top"`` (or ``"plan"``),
-            ``"bottom"``, ``"front"``, ``"back"``, ``"left"``, ``"right"``, or
-            isometric from any corner (``"iso"``/``"iso_se"``, ``"iso_sw"``,
-            ``"iso_ne"``, ``"iso_nw"``, ``"iso_se_bottom"``, ``"iso_sw_bottom"``,
-            ``"iso_ne_bottom"``, ``"iso_nw_bottom"``). Leave empty to use the
-            saved camera of ``scene`` (or default to ``"iso_se"`` when ``scene`` is omitted).
+        view: Parallel view preset: ``"top"`` (or ``"plan"``), ``"bottom"``,
+            ``"front"``, ``"back"``, ``"left"``, ``"right"``, or isometric from any
+            corner (``"iso"``/``"iso_se"``, ``"iso_sw"``, ``"iso_ne"``, ``"iso_nw"``,
+            ``"iso_se_bottom"``, ``"iso_sw_bottom"``, ``"iso_ne_bottom"``,
+            ``"iso_nw_bottom"``). Leave empty to use ``scene`` or ``eye_mm`` (defaults
+            to ``"iso_se"`` when both are omitted).
         scene: Optional saved SketchUp scene name (case-insensitive). Applies the
-            scene's hidden tags and hidden entities, and uses the scene's saved camera
-            and framing unless ``view`` is explicitly specified.
+            scene's hidden tags/entities and uses its saved camera (real perspective
+            when perspective, parallel when parallel) unless ``view`` or ``eye_mm``
+            overrides the camera.
+        eye_mm: Optional custom camera eye point ``[x, y, z]`` in mm (perspective by
+            default using ``fov``, or parallel when ``ortho_height_mm`` is set).
+        target_mm: Optional custom camera look-at point ``[x, y, z]`` in mm (defaults
+            to ``focus`` centre or visible model centre when ``eye_mm`` is set).
+        up: Optional camera up vector ``[ux, uy, uz]`` (defaults to ``[0, 0, 1]``).
+        fov: Optional vertical field of view in degrees (``1..175``; default ``45``
+            for custom ``eye_mm``, or overrides a perspective ``scene``'s FOV).
+        ortho_height_mm: Optional parallel viewport height in mm (renders in parallel
+            projection instead of perspective).
+        focus: Optional zoom target that **keeps surrounding geometry visible** — either
+            a part/instance/definition name, a 6-number ``[x0, y0, z0, x1, y1, z1]``
+            bounding box in mm, or ``{"min_mm": [...], "max_mm": [...]}``.
         width: Output image width in pixels (64..4096, default 1024).
         height: Output image height in pixels (64..4096, default 768).
-        out_path: Optional file path to also save the PNG on disk.
+        out_path: Optional ``.png`` file path to also save on disk (must end in
+            ``.png`` and must differ from ``path``).
         target: Optional component/group instance path, name, GUID, definition name,
-            or ``"root"`` to isolate and zoom to.
+            or ``"root"`` to isolate (hides everything else) and zoom to.
         tag: Optional tag/layer name (case-insensitive) to isolate and zoom to.
-        hide_tags: Optional list of tag/layer names (case-insensitive) to exclude from
-            the render (e.g. ``["Roof", "Upper Floor"]`` to inspect interior rooms).
+        hide_tags: Optional list of real tag/layer names (case-insensitive) to exclude
+            (e.g. ``["Roof", "Upper Floor"]``). Unknown tag names return an error listing
+            available tags.
         include_hidden: Include entities/tags marked hidden in the model (default False;
             tags excluded via ``scene`` or ``hide_tags`` remain hidden).
-        cut_z_mm: Optional horizontal section-cut height in mm (keeps geometry with
-            ``z <= cut_z_mm`` so a ``"top"`` plan view reveals walls and openings).
-        cut_plane: Optional general section plane — either
-            ``{"normal": [nx, ny, nz], "offset_mm": d}`` (or ``"point_mm": [x, y, z]``)
-            or ``{"axis": "x"|"y"|"z", "value_mm": v, "keep": "below"|"above"}``.
+        cut_z_mm: Optional horizontal section-cut height in mm (keeps ``z <= cut_z_mm``).
+        cut_plane: Optional general section plane — ``{"normal": [nx, ny, nz],
+            "offset_mm": d}`` (normal is scaled to length 1 before testing
+            ``unit_normal · p <= offset_mm``, so ``offset_mm`` is the signed distance in
+            mm along the unit normal; or pass ``"point_mm": [x, y, z]``), or
+            ``{"axis": "x"|"y"|"z", "value_mm": v, "keep": "below"|"above"}``.
         show_edges: Draw depth-tested hard model edges on top (default True).
-        show_dimensions: Draw header bar with overall W x D x H mm, scale bar, and
-            XYZ triad (default True).
+        show_dimensions: Draw header bar with overall model/target size in mm, bottom
+            scale bar (parallel views), and XYZ triad (default True).
         background: Background hex colour (default ``"#f4f6f8"``).
         max_triangles: Triangle ceiling before refusing oversized files (default 250000).
     """
@@ -2194,6 +2215,12 @@ def file_view(
         path,
         view=view or None,
         scene=scene,
+        eye_mm=eye_mm,
+        target_mm=target_mm,
+        up=up,
+        fov=fov,
+        ortho_height_mm=ortho_height_mm,
+        focus=focus,
         width=width,
         height=height,
         out_path=out_path,

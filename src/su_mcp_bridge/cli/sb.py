@@ -630,7 +630,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_imp.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_view = file_sub.add_parser(
-        "view", help="Render an offline parallel-projection PNG of a .skp file (no SketchUp)"
+        "view", help="Render an offline PNG of a .skp file (parallel or perspective; no SketchUp)"
     )
     p_f_view.add_argument("path", help="Path to source .skp file")
     p_f_view.add_argument(
@@ -639,18 +639,52 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Parallel view preset: top, bottom, front, back, left, right, "
             "iso_se, iso_sw, iso_ne, iso_nw, iso_*_bottom "
-            "(default: iso_se, or the saved camera of --scene)"
+            "(default: iso_se, or the saved camera of --scene / --eye)"
         ),
     )
     p_f_view.add_argument(
         "--scene",
         default=None,
-        help="Saved SketchUp scene name (uses its hidden tags and camera unless --view is set)",
+        help="Saved SketchUp scene name (uses its hidden tags and real perspective/parallel camera unless --view or --eye is set)",
+    )
+    p_f_view.add_argument(
+        "--eye",
+        default=None,
+        help="Custom camera eye point in mm as 'x,y,z' (perspective unless --ortho-height is set)",
+    )
+    p_f_view.add_argument(
+        "--target-point",
+        dest="target_point",
+        default=None,
+        help="Custom camera look-at point in mm as 'x,y,z' (defaults to --focus or model centre)",
+    )
+    p_f_view.add_argument(
+        "--up",
+        default=None,
+        help="Optional camera up vector as 'ux,uy,uz' (default: 0,0,1)",
+    )
+    p_f_view.add_argument(
+        "--fov",
+        type=float,
+        default=None,
+        help="Vertical field of view in degrees (1..175; default 45 with --eye)",
+    )
+    p_f_view.add_argument(
+        "--ortho-height",
+        dest="ortho_height",
+        type=float,
+        default=None,
+        help="Parallel viewport height in mm (renders in parallel projection instead of perspective)",
+    )
+    p_f_view.add_argument(
+        "--focus",
+        default=None,
+        help="Zoom to a part/definition name or 'x0,y0,z0,x1,y1,z1' box in mm while keeping surrounding geometry visible",
     )
     p_f_view.add_argument(
         "--out",
         default="",
-        help="Destination PNG path (default: <stem>_<view_or_scene>.png next to input .skp)",
+        help="Destination .png path (must end in .png and differ from input .skp; default: <stem>_<view_or_scene>.png)",
     )
     p_f_view.add_argument(
         "--width", type=int, default=1024, help="Image width in px (default: 1024)"
@@ -659,15 +693,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--height", type=int, default=768, help="Image height in px (default: 768)"
     )
     p_f_view.add_argument(
-        "--target", default=None, help="Isolate and zoom to instance/definition/root"
+        "--target",
+        default=None,
+        help="Isolate (hide everything else) and zoom to instance/definition/root",
     )
-    p_f_view.add_argument("--tag", default=None, help="Isolate and zoom to a tag/layer")
+    p_f_view.add_argument("--tag", default=None, help="Isolate and zoom to a real tag/layer")
     p_f_view.add_argument(
         "--hide-tag",
         dest="hide_tags",
         action="append",
         default=None,
-        help="Exclude a tag/layer from the view (repeatable or comma-separated)",
+        help="Exclude a real tag/layer from the view (repeatable or comma-separated)",
     )
     p_f_view.add_argument(
         "--include-hidden",
@@ -684,7 +720,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_view.add_argument(
         "--cut-plane",
         default=None,
-        help="General section plane as 'nx,ny,nz,offset_mm' (keeps n·p <= offset_mm)",
+        help=(
+            "General section plane as 'nx,ny,nz,offset_mm'. The normal (nx,ny,nz) is scaled "
+            "to length 1 before testing unit_normal·p <= offset_mm, so offset_mm is the "
+            "signed distance in mm along that unit normal (not divided by |n|)."
+        ),
     )
     p_f_view.add_argument("--no-edges", action="store_true", default=False, help="Omit model edges")
     p_f_view.add_argument(
@@ -1764,6 +1804,8 @@ def cmd_file(args):
                 suffix_raw = str(args.view)
             elif args.scene:
                 suffix_raw = str(args.scene)
+            elif args.eye:
+                suffix_raw = "custom"
             else:
                 suffix_raw = "iso_se"
             safe_suffix = "_".join(
@@ -1775,6 +1817,12 @@ def cmd_file(args):
             args.path,
             view=args.view or None,
             scene=args.scene,
+            eye_mm=args.eye,
+            target_mm=args.target_point,
+            up=args.up,
+            fov=args.fov,
+            ortho_height_mm=args.ortho_height,
+            focus=args.focus,
             width=args.width,
             height=args.height,
             out_path=out_png,
