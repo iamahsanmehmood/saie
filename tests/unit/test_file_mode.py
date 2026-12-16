@@ -363,8 +363,19 @@ def test_file_tree_hierarchy_and_paging(vff_building: pathlib.Path):
     p1 = file_tree(str(vff_building), limit=2, offset=0)
     p2 = file_tree(str(vff_building), limit=2, offset=2)
     p3 = file_tree(str(vff_building), limit=2, offset=4)
-    assert p1["page"] == {"offset": 0, "limit": 2, "returned": 2, "total": 6, "has_more": True}
-    assert p2["page"] == {"offset": 2, "limit": 2, "returned": 2, "total": 6, "has_more": True}
+    assert p1["page"]["offset"] == 0
+    assert p1["page"]["limit"] == 2
+    assert p1["page"]["returned"] == 2
+    assert p1["page"]["total"] == 6
+    assert p1["page"]["has_more"] is True
+    assert p1["page"]["next_offset"] == 2
+    assert "offset=2" in p1["page"]["hint"]
+    assert p2["page"]["offset"] == 2
+    assert p2["page"]["limit"] == 2
+    assert p2["page"]["returned"] == 2
+    assert p2["page"]["total"] == 6
+    assert p2["page"]["has_more"] is True
+    assert p2["page"]["next_offset"] == 4
     assert p3["page"] == {"offset": 4, "limit": 2, "returned": 2, "total": 6, "has_more": False}
     combined = [n["path"] for n in p1["nodes"] + p2["nodes"] + p3["nodes"]]
     assert combined == paths

@@ -13,6 +13,7 @@ where useful for cross-checking against SketchUp's native C API.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import os
 import pathlib
@@ -964,6 +965,7 @@ def file_tree(
     type_filter: str | None = None,
     max_depth: int | None = None,
     include_attrs: bool = False,
+    include_matrices: bool = True,
 ) -> dict[str, Any]:
     """Return the paged hierarchy of groups and component instances in a ``.skp`` file."""
     if offset < 0:
@@ -972,6 +974,8 @@ def file_tree(
         return {"error": f"limit must be >= 0, got {limit}"}
     if max_depth is not None and max_depth < 0:
         return {"error": f"max_depth must be >= 0, got {max_depth}"}
+
+    effective_limit = None if (limit is None or limit == 0) else limit
 
     norm_filter: str | None = None
     if type_filter:
@@ -1053,6 +1057,16 @@ def file_tree(
                 tf, te, td = _subtree_counts(child_defn, sub_active)
                 bbox = _BBox()
                 _collect_definition_bounds(child_defn, model, world_mat, bbox, set(sub_active))
+                transform_dict: dict[str, Any] = {
+                    "position_mm": [
+                        round(world_mat[9] * INCHES_TO_MM, 4),
+                        round(world_mat[10] * INCHES_TO_MM, 4),
+                        round(world_mat[11] * INCHES_TO_MM, 4),
+                    ],
+                }
+                if include_matrices:
+                    transform_dict["world_matrix_mm"] = _matrix_to_4x4_mm(world_mat)
+                    transform_dict["local_matrix_mm"] = _matrix_to_4x4_mm(local_mat)
                 node: dict[str, Any] = {
                     "path": full_path,
                     "parent_path": parent_path,
@@ -1067,15 +1081,7 @@ def file_tree(
                     "own_tag": inst.layer or DEFAULT_TAG,
                     "material": eff_mat,
                     "hidden": bool(inst.hidden),
-                    "transform": {
-                        "position_mm": [
-                            round(world_mat[9] * INCHES_TO_MM, 4),
-                            round(world_mat[10] * INCHES_TO_MM, 4),
-                            round(world_mat[11] * INCHES_TO_MM, 4),
-                        ],
-                        "world_matrix_mm": _matrix_to_4x4_mm(world_mat),
-                        "local_matrix_mm": _matrix_to_4x4_mm(local_mat),
-                    },
+                    "transform": transform_dict,
                     "counts": {
                         "faces": len(child_defn.faces),
                         "edges": len(child_defn.edges),
@@ -1103,12 +1109,30 @@ def file_tree(
     _walk(model.root, _IDENTITY_MAT, "", DEFAULT_TAG, None, 0, set())
 
     total_count = len(all_nodes)
-    page_nodes = all_nodes[offset:] if limit is None else all_nodes[offset : offset + limit]
-    has_more = (offset + len(page_nodes) < total_count) if limit is not None else False
+    page_nodes = (
+        all_nodes[offset:]
+        if effective_limit is None
+        else all_nodes[offset : offset + effective_limit]
+    )
+    has_more = (offset + len(page_nodes) < total_count) if effective_limit is not None else False
+    next_offset = (offset + len(page_nodes)) if has_more else None
+    page_info: dict[str, Any] = {
+        "offset": offset,
+        "limit": effective_limit,
+        "returned": len(page_nodes),
+        "total": total_count,
+        "has_more": has_more,
+    }
+    if has_more:
+        page_info["next_offset"] = next_offset
+        page_info["hint"] = (
+            f"Showing {len(page_nodes)} of {total_count} nodes (offset={offset}). "
+            f"Pass offset={next_offset}, limit={effective_limit} for the next page, "
+            "or filter with max_depth=... / type_filter='component'."
+        )
 
     return {
         "path": str(resolved),
-        "nodes": page_nodes,
         "summary": {
             "total_nodes": total_count,
             "returned_nodes": len(page_nodes),
@@ -1118,13 +1142,8 @@ def file_tree(
             "root_edges": len(model.root.edges),
             "max_depth_seen": max(0, max_depth_seen) if total_groups + total_components > 0 else 0,
         },
-        "page": {
-            "offset": offset,
-            "limit": limit,
-            "returned": len(page_nodes),
-            "total": total_count,
-            "has_more": has_more,
-        },
+        "page": page_info,
+        "nodes": page_nodes,
     }
 
 
@@ -1674,12 +1693,94 @@ def _compute_quantities_from_model(
 def file_quantities(
     path: str,
     include_hidden: bool = True,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    """Compute builder takeoff totals across all placed geometry in a ``.skp`` file."""
+    """Compute builder takeoff totals across all placed geometry in a ``.skp`` file.
+
+    When *limit* is a positive integer, ``solid_volumes`` and
+    ``instance_counts_by_definition`` (and any material/tag table exceeding *limit*)
+    are paged from *offset* while ``totals`` always reflects the entire model.
+    Pass ``limit=0`` or ``limit=None`` for all rows.
+    """
+    if offset < 0:
+        return {"error": f"offset must be >= 0, got {offset}"}
+    if limit is not None and limit < 0:
+        return {"error": f"limit must be >= 0, got {limit}"}
+
     resolved, _skp, model, err = _open_and_parse(path)
     if err is not None or resolved is None or model is None:
         return err or {"error": "Unable to parse .skp file."}
-    return _compute_quantities_from_model(resolved, model, include_hidden=include_hidden)
+
+    result = _compute_quantities_from_model(resolved, model, include_hidden=include_hidden)
+    effective_limit = None if (limit is None or limit == 0) else int(limit)
+    if effective_limit is None and offset == 0:
+        return result
+
+    all_solids: list[dict[str, Any]] = result["solid_volumes"]
+    all_defs_items = list(result["instance_counts_by_definition"].items())
+    all_mat_items = list(result["face_area_by_material"].items())
+    all_tag_face_items = list(result["face_area_by_tag"].items())
+    all_tag_edge_items = list(result["edge_length_by_tag"].items())
+
+    end = None if effective_limit is None else offset + effective_limit
+    paged_solids = all_solids[offset:end]
+    paged_defs = dict(all_defs_items[offset:end])
+    paged_mats = (
+        dict(all_mat_items[:effective_limit])
+        if effective_limit is not None
+        else dict(all_mat_items)
+    )
+    paged_tag_faces = (
+        dict(all_tag_face_items[:effective_limit])
+        if effective_limit is not None
+        else dict(all_tag_face_items)
+    )
+    paged_tag_edges = (
+        dict(all_tag_edge_items[:effective_limit])
+        if effective_limit is not None
+        else dict(all_tag_edge_items)
+    )
+
+    solids_more = (offset + len(paged_solids)) < len(all_solids)
+    defs_more = (offset + len(paged_defs)) < len(all_defs_items)
+    has_more = solids_more or defs_more
+    next_offset = (offset + effective_limit) if (has_more and effective_limit is not None) else None
+
+    page_info: dict[str, Any] = {
+        "offset": offset,
+        "limit": effective_limit,
+        "solid_volumes_returned": len(paged_solids),
+        "solid_volumes_total": len(all_solids),
+        "definitions_returned": len(paged_defs),
+        "definitions_total": len(all_defs_items),
+        "has_more": has_more,
+        "next_offset": next_offset,
+    }
+    if has_more:
+        page_info["hint"] = (
+            f"Showing up to {effective_limit} rows from offset={offset} "
+            f"({len(paged_solids)}/{len(all_solids)} solids, "
+            f"{len(paged_defs)}/{len(all_defs_items)} definitions). "
+            f"Totals above cover the full model. Pass offset={next_offset}, "
+            f"limit={effective_limit} for the next page, or limit=0 for all rows."
+        )
+
+    paged_result: dict[str, Any] = {
+        "path": result["path"],
+        "include_hidden": result["include_hidden"],
+        "totals": result["totals"],
+        "page": page_info,
+        "face_area_by_material": paged_mats,
+        "face_area_by_tag": paged_tag_faces,
+        "edge_length_by_tag": paged_tag_edges,
+        "instance_counts_by_definition": paged_defs,
+        "solid_volumes": paged_solids,
+    }
+    if "hidden_skipped" in result:
+        paged_result["hidden_skipped"] = result["hidden_skipped"]
+    return paged_result
 
 
 # ---------------------------------------------------------------------------
@@ -3842,17 +3943,209 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
     )
 
 
+def _check_built_plan_geometry(
+    normalized: dict[str, Any],
+    *,
+    max_items: int = 50,
+) -> tuple[dict[str, Any], list[str]]:
+    """Inspect a normalized build plan for non-closed solids, doubled faces, and duplicate instances.
+
+    Runs in-memory on the normalized plan (no disk re-parse) and returns
+    ``(geometry_check_summary, warnings)`` — advisory only, never refuses a build.
+    """
+
+    def _qpt(pt: tuple[float, float, float]) -> tuple[int, int, int]:
+        # 1e-4 in ~= 0.0025 mm
+        return (
+            int(round(pt[0] * 10_000.0)),
+            int(round(pt[1] * 10_000.0)),
+            int(round(pt[2] * 10_000.0)),
+        )
+
+    def _face_sig(f: dict[str, Any]) -> tuple[Any, ...]:
+        outer = tuple(sorted(_qpt(p) for p in f["points"]))
+        holes = tuple(sorted(tuple(sorted(_qpt(p) for p in h)) for h in (f.get("holes") or [])))
+        return (outer, holes)
+
+    def _check_face_set(
+        owner_name: str,
+        faces: list[dict[str, Any]],
+        *,
+        check_solid: bool,
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        doubled: list[dict[str, Any]] = []
+        seen_sigs: dict[tuple[Any, ...], list[int]] = {}
+        undirected: dict[tuple[tuple[int, int, int], tuple[int, int, int]], int] = {}
+        directed: dict[tuple[tuple[int, int, int], tuple[int, int, int]], int] = {}
+
+        for idx, f in enumerate(faces):
+            sig = _face_sig(f)
+            seen_sigs.setdefault(sig, []).append(idx)
+
+            if check_solid:
+                loops = [f["points"], *(f.get("holes") or [])]
+                for lp in loops:
+                    n_lp = len(lp)
+                    for i in range(n_lp):
+                        u = _qpt(lp[i])
+                        v = _qpt(lp[(i + 1) % n_lp])
+                        if u == v:
+                            continue
+                        uk = (u, v) if u < v else (v, u)
+                        undirected[uk] = undirected.get(uk, 0) + 1
+                        directed[(u, v)] = directed.get((u, v), 0) + 1
+
+        for idxs in seen_sigs.values():
+            if len(idxs) > 1:
+                doubled.append({"definition": owner_name, "face_indices": idxs})
+
+        non_solid_entry: dict[str, Any] | None = None
+        if check_solid and faces:
+            open_edges = sum(1 for c in undirected.values() if c == 1)
+            non_manifold_edges = sum(1 for c in undirected.values() if c > 2)
+            bad_winding = 0
+            if open_edges == 0 and non_manifold_edges == 0:
+                for (u, v), cnt in directed.items():
+                    if cnt != 1 or directed.get((v, u), 0) != 1:
+                        bad_winding += 1
+            if open_edges > 0 or non_manifold_edges > 0 or bad_winding > 0:
+                reasons: list[str] = []
+                if open_edges:
+                    reasons.append(f"open edges: {open_edges}")
+                if non_manifold_edges:
+                    reasons.append(f"non-manifold edges: {non_manifold_edges}")
+                if bad_winding:
+                    reasons.append(f"inconsistent face winding: {bad_winding // 2 or bad_winding}")
+                non_solid_entry = {
+                    "name": owner_name,
+                    "face_count": len(faces),
+                    "reason": ", ".join(reasons),
+                }
+        return non_solid_entry, doubled
+
+    def _check_dup_instances(owner_name: str, insts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        seen_inst: dict[tuple[Any, ...], list[tuple[int, str]]] = {}
+        for idx, inst in enumerate(insts):
+            t = inst["translation"]
+            m = inst.get("matrix3x3")
+            m_key = (
+                tuple(int(round(v * 10_000.0)) for v in m)
+                if m is not None
+                else (10_000, 0, 0, 0, 10_000, 0, 0, 0, 10_000)
+            )
+            key = (inst["definition"], _qpt(t), m_key)
+            seen_inst.setdefault(key, []).append((idx, inst.get("name") or f"#{idx}"))
+        dups: list[dict[str, Any]] = []
+        for (def_name, _t, _m), entries in seen_inst.items():
+            if len(entries) > 1:
+                dups.append(
+                    {
+                        "parent": owner_name,
+                        "definition": def_name,
+                        "instance_indices": [i for i, _ in entries],
+                        "instance_names": [nm for _, nm in entries],
+                    }
+                )
+        return dups
+
+    checked_defs = 0
+    solid_defs = 0
+    non_solids: list[dict[str, Any]] = []
+    doubled_faces: list[dict[str, Any]] = []
+    dup_instances: list[dict[str, Any]] = []
+
+    defs_by_name = normalized["definitions_by_name"]
+    for def_name in normalized["definitions_order"]:
+        d_spec = defs_by_name[def_name]
+        if d_spec["faces"]:
+            checked_defs += 1
+            ns, df = _check_face_set(def_name, d_spec["faces"], check_solid=True)
+            if ns is None:
+                solid_defs += 1
+            else:
+                non_solids.append(ns)
+            doubled_faces.extend(df)
+        if d_spec["instances"]:
+            dup_instances.extend(_check_dup_instances(def_name, d_spec["instances"]))
+
+    if normalized["faces"]:
+        _ns_root, df_root = _check_face_set("root", normalized["faces"], check_solid=False)
+        doubled_faces.extend(df_root)
+    if normalized["instances"]:
+        dup_instances.extend(_check_dup_instances("root", normalized["instances"]))
+
+    warnings: list[str] = []
+    for item in non_solids[:max_items]:
+        warnings.append(f"Definition {item['name']!r} is not a closed solid ({item['reason']}).")
+    if len(non_solids) > max_items:
+        warnings.append(f"... and {len(non_solids) - max_items} more non-solid definition(s).")
+
+    for item in doubled_faces[:max_items]:
+        idxs = ", ".join(str(i) for i in item["face_indices"])
+        warnings.append(
+            f"Definition {item['definition']!r} has doubled face(s) at face indices [{idxs}]."
+        )
+    if len(doubled_faces) > max_items:
+        warnings.append(f"... and {len(doubled_faces) - max_items} more doubled face group(s).")
+
+    for item in dup_instances[:max_items]:
+        names = ", ".join(repr(n) for n in item["instance_names"])
+        warnings.append(
+            f"Duplicate coincident instance of {item['definition']!r} in {item['parent']!r}: {names}."
+        )
+    if len(dup_instances) > max_items:
+        warnings.append(
+            f"... and {len(dup_instances) - max_items} more duplicate instance group(s)."
+        )
+
+    summary = {
+        "checked_definitions": checked_defs,
+        "solid_definitions": solid_defs,
+        "non_solid_count": len(non_solids),
+        "non_solid_definitions": non_solids[:max_items],
+        "doubled_face_count": len(doubled_faces),
+        "doubled_faces": doubled_faces[:max_items],
+        "duplicate_instance_count": len(dup_instances),
+        "duplicate_instances": dup_instances[:max_items],
+    }
+    return summary, warnings
+
+
 def file_build(
-    plan: dict[str, Any],
-    out_path: str,
+    plan: dict[str, Any] | None = None,
+    out_path: str = "",
     overwrite: bool = False,
+    *,
+    plan_path: str | None = None,
 ) -> dict[str, Any]:
     """Build and write a new ``.skp`` file from a declarative JSON geometry plan.
 
-    Uses OpenSKP's public writer (``openskp.create_vff()`` or ``openskp.create()``).
-    Validates the full plan before touching disk, and never overwrites an existing
-    file unless ``overwrite=True``.
+    Accepts either an in-memory ``plan`` dict or ``plan_path`` pointing to a JSON file
+    on disk. Uses OpenSKP's public writer (``openskp.create_vff()`` or
+    ``openskp.create()``). Validates the full plan before touching disk, never
+    overwrites an existing file unless ``overwrite=True``, and reports any non-closed
+    definitions, doubled faces, or duplicate coincident instances as advisory
+    ``warnings`` in the reply.
     """
+    if plan is not None and plan_path is not None and str(plan_path).strip():
+        return {"error": "Specify either plan or plan_path, not both."}
+
+    if plan is None:
+        if plan_path is None or not str(plan_path).strip():
+            return {"error": "Either plan (dict) or plan_path (JSON file path) is required."}
+        try:
+            src_plan = pathlib.Path(plan_path).expanduser().resolve()
+            raw_text = src_plan.read_text(encoding="utf-8")
+        except OSError as exc:
+            return {"error": f"Failed to read plan_path {plan_path!r}: {exc}"}
+        try:
+            loaded = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            return {"error": f"Invalid JSON in plan_path {plan_path!r}: {exc}"}
+        if not isinstance(loaded, dict):
+            return {"error": f"plan_path {plan_path!r} must contain a JSON object at top level."}
+        plan = loaded
+
     out_str = (out_path or "").strip()
     if not out_str:
         return {"error": "out_path is required and must end with '.skp'."}
@@ -4014,6 +4307,8 @@ def file_build(
         total_faces += cf
         total_instances += 1 + ci
 
+    geom_check, warnings = _check_built_plan_geometry(normalized)
+
     return {
         "status": "built",
         "output_path": str(dst),
@@ -4030,4 +4325,6 @@ def file_build(
             "total_faces": total_faces,
             "scenes": len(normalized["scenes"]),
         },
+        "geometry_check": geom_check,
+        "warnings": warnings,
     }

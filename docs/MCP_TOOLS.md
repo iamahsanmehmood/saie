@@ -294,17 +294,18 @@ These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using O
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
 
-### `file_tree(path, limit=None, offset=0, type_filter=None, max_depth=None, include_attrs=False)`
-Return the paged hierarchy of placed groups and component instances with unique `path`, `parent_path`, `depth`, `name`, `definition_name`, `kind` (`"group"` or `"component"`), `tag`, `material`, `hidden`, `transform` (`position_mm`, `world_matrix_mm`, `local_matrix_mm`), `counts`, `bounds_mm`, `is_solid`, and a `"page"` envelope matching `deep_scan` (`offset`, `limit`, `returned`, `total`, `has_more`).
+### `file_tree(path, limit=100, offset=0, type_filter=None, max_depth=None, include_attrs=False, include_matrices=False)`
+Return the paged hierarchy of placed groups and component instances with `summary` and `page` (`offset`, `limit`, `returned`, `total`, `has_more`, `next_offset`, `hint`) returned **first**, followed by `nodes` (default 100 nodes per page; pass `limit=0` for all). Each node includes `path`, `parent_path`, `depth`, `name`, `definition_name`, `kind` (`"group"` or `"component"`), `tag`, `material`, `hidden`, `transform` (`position_mm`, plus `world_matrix_mm`/`local_matrix_mm` when `include_matrices=True`), `counts`, `bounds_mm`, and `is_solid`.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path` | str | *(required)* | Path to a `.skp` file on disk |
-| `limit` | int \| None | `None` | Max nodes per page (omit for all) |
+| `limit` | int \| None | `100` | Max nodes per page (`0` for all) |
 | `offset` | int | `0` | Skip first N nodes |
 | `type_filter` | str \| None | `None` | Filter by `"group"` or `"component"` |
 | `max_depth` | int \| None | `None` | Maximum nesting depth (`0` = root-level instances only) |
 | `include_attrs` | bool | `False` | Embed instance and definition attribute dictionaries under `"attrs"` |
+| `include_matrices` | bool | `False` | Include 4×4 `world_matrix_mm` and `local_matrix_mm` on every node |
 
 ### `file_inspect(path, target, kind="auto")`
 Inspect one definition, placed instance, or the model root (`"root"`) in full detail: every face with area (`area_m2`, `area_mm2`, `area_in2`, accounting for holes), front/back materials, tag, normal, and attribute dictionaries; every edge with length (`length_m`, `length_mm`, `length_in`), endpoints, tag, and soft/smooth/hidden flags; materials used; bounds; solid status and volume; attribute dictionaries; and direct child instances. Placed instances are measured in world space (including scaling/rotation); definitions are measured in local space.
@@ -315,13 +316,15 @@ Inspect one definition, placed instance, or the model root (`"root"`) in full de
 | `target` | str | *(required)* | Instance path (e.g. `"WallAssembly / BrickPanel"`), instance name or GUID, definition name or GUID, or `"root"` |
 | `kind` | str | `"auto"` | Lookup scope: `"auto"`, `"instance"`, or `"definition"` |
 
-### `file_quantities(path, include_hidden=True)`
-Compute builder takeoff totals over all placed geometry in world space: `face_area_by_material` (resolving face material then enclosing instance material, or `"<default>"`), `face_area_by_tag`, `edge_length_by_tag`, `instance_counts_by_definition`, and `solid_volumes` for every closed manifold group or component instance.
+### `file_quantities(path, include_hidden=True, limit=100, offset=0)`
+Compute builder takeoff totals over all placed geometry in world space: always returns full-model `totals` and `page` metadata **first**, followed by paged rows (default 100; pass `limit=0` for all) for `solid_volumes` and `instance_counts_by_definition`, plus `face_area_by_material`, `face_area_by_tag`, and `edge_length_by_tag`.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path` | str | *(required)* | Path to a `.skp` file on disk |
 | `include_hidden` | bool | `True` | Include hidden instances, faces, edges, and hidden tags; set `False` to exclude them |
+| `limit` | int \| None | `100` | Max rows per paged table (`0` for all rows) |
+| `offset` | int | `0` | Starting row offset for paged tables |
 
 ### `file_export(path, format, out_path="", output_path="", output_dir="", units="mm", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0)`
 Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
@@ -366,16 +369,17 @@ Scrub provenance metadata from a `.skp` file into a **new** output file via `ope
 | `remove` | list[str] \| str \| None | `None` | Categories to remove instead of defaults (`contributor`, `paths`, `definition-load-times`); optional categories: `location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`, or `"all"` |
 | `keep` | list[str] \| str \| None | `None` | Categories to keep even when selected for removal |
 
-### `file_build(plan, out_path, overwrite=False)`
-Write a new `.skp` file from a declarative JSON geometry plan using OpenSKP's writer (`openskp.create_vff()` for `"vff"` or `openskp.create()` for `"classic"`), without SketchUp running. Supports reusable definitions (with acyclic nesting in any declaration order), placed instances with transforms (`translation` plus `matrix3x3` or `rotation`/`scale`), faces with optional holes, materials (RGB/RGBA or `#RRGGBB`/`#RRGGBBAA` + optional `opacity`), tags, scenes, and attribute dictionaries.
+### `file_build(plan=None, out_path="", overwrite=False, plan_path=None)`
+Write a new `.skp` file from a declarative JSON geometry plan using OpenSKP's writer (`openskp.create_vff()` for `"vff"` or `openskp.create()` for `"classic"`), without SketchUp running. Accepts either an inline `plan` dict or `plan_path` pointing to a JSON file on disk (recommended for large models). Supports reusable definitions (with acyclic nesting in any declaration order), placed instances with transforms (`translation` plus `matrix3x3` or `rotation`/`scale`), faces with optional holes, materials (RGB/RGBA or `#RRGGBB`/`#RRGGBBAA` + optional `opacity`), tags, scenes, and attribute dictionaries.
 
-Validates the full plan before touching disk — rejecting unknown keys, faces or holes with fewer than 3 points, non-finite numbers (`NaN`/`Infinity`), booleans in numeric slots, unknown material/tag/definition references, empty definitions or empty root models, singular matrices, zero rotation axis/scale, conflicting transform keys, and cyclic definitions. Strictly refuses to overwrite an existing file unless `overwrite=True`. The plan describes explicit geometry only; it does not auto-frame or invent members. See [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md) and [docs/file_build_plan.schema.json](file_build_plan.schema.json).
+Validates the full plan before touching disk — rejecting unknown keys, faces or holes with fewer than 3 points, non-finite numbers (`NaN`/`Infinity`), booleans in numeric slots, unknown material/tag/definition references, empty definitions or empty root models, singular matrices, zero rotation axis/scale, conflicting transform keys, and cyclic definitions. Strictly refuses to overwrite an existing file unless `overwrite=True`. After writing, runs an advisory `geometry_check` reporting any non-closed definitions, doubled faces, or duplicate coincident instances in `warnings` (without refusing the build). See [docs/FILE_BUILD_SCHEMA.md](FILE_BUILD_SCHEMA.md) and [docs/file_build_plan.schema.json](file_build_plan.schema.json).
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
-| `plan` | dict | *(required)* | Declarative JSON geometry plan (`units`, `format`, `materials`, `tags`, `definitions`, `faces`, `instances`, `scenes`, `attributes`) |
-| `out_path` | str | *(required)* | Destination `.skp` file path |
+| `plan` | dict \| None | `None` | Inline declarative JSON geometry plan (omit when using `plan_path`) |
+| `out_path` | str | `""` | Destination `.skp` file path |
 | `overwrite` | bool | `False` | Allow replacing an existing `out_path` (refused by default) |
+| `plan_path` | str \| None | `None` | Path to a JSON geometry plan file on disk (omit when using `plan`) |
 
 ### `file_import_mesh(mesh_path, out_skp, input_units="auto", up_axis="auto", component_name="", merge_coplanar=True, coplanar_angle_deg=0.5, soften_angle_deg=20.0, center_bottom=True, format="vff", overwrite=False, attributes=None)`
 Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or Wavefront OBJ (`.obj` + optional `.mtl`) mesh directly in Python/NumPy without extra third-party mesh dependencies and write a single-component `.skp` via OpenSKP's writer, offline without SketchUp. Converts coordinates to mm (reporting `assumed_input_units` and `input_units_used`), shifts the component origin to the bottom centre, merges coplanar same-material triangles into clean polygonal faces (preserving holes and enforcing OpenSKP's strict planarity tolerance), softens and smooths shared edges whose dihedral angle is `<= soften_angle_deg`, preserves material names and RGB/opacity values, optionally attaches attribute dictionaries to the component definition and instance, and refuses to overwrite an existing `out_skp` unless `overwrite=True`.
@@ -397,7 +401,7 @@ Read a glTF 2.0 binary (`.glb`), glTF 2.0 JSON + external `.bin` (`.gltf`), or W
 | `overwrite` | bool | `False` | Allow replacing an existing `out_skp` (refused by default) |
 | `attributes` | dict \| None | `None` | Optional `{dict_name: {key: value}}` attributes attached to the component definition and placed instance |
 
-### `file_view(path, view="", scene=None, eye_mm=None, target_mm=None, up=None, fov=None, ortho_height_mm=None, focus=None, width=1024, height=768, out_path="", target=None, tag=None, hide_tags=None, include_hidden=False, cut_z_mm=None, cut_plane=None, show_edges=True, show_dimensions=True, background="#f4f6f8", max_triangles=250000)`
+### `file_view(path, view="", scene=None, eye_mm=None, target_mm=None, up=None, fov=None, ortho_height_mm=None, focus=None, width=1024, height=768, out_path="", target=None, tag=None, hide_tags=None, include_hidden=False, cut_z_mm=None, cut_plane=None, show_edges=True, show_dimensions=True, background="#f4f6f8", max_triangles=1000000)`
 Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` using NumPy and Pillow (no SketchUp, no GPU). Uses a per-pixel depth buffer for occlusion, front/back material colours (handling mirrored components with negative determinant), exact per-pixel depth-sorted (A-buffer) transparency, simple two-light shading, and scale-aware depth-tested model edges on top (lightened on narrow/small parts). Supports standard parallel views, saved SketchUp scenes (real perspective with near-plane clipping for perspective scenes, parallel for parallel scenes), free camera placement (`eye_mm`, `target_mm`, `up`, `fov`, `ortho_height_mm`), context-preserving zoom (`focus`), `target`/`tag` isolation, explicit `hide_tags` exclusion, and section cuts. Returns the PNG inline (like `view_snapshot`) alongside JSON metadata containing the exact `overall_dimensions_mm`, `bounds_mm`, `camera`, `counts`, `filter`, `cut`, and `render_ms`. Refuses `out_path` values that do not end in `.png` or match the input `.skp`, validates `tag` / `hide_tags` against real model tags, suggests closest names for unknown `target` / `focus`, and refuses files exceeding `max_triangles`.
 
 | Param | Type | Default | Notes |
@@ -422,7 +426,7 @@ Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` u
 | `show_edges` | bool | `True` | Draw depth-tested hard model edges (and cut edges) on top |
 | `show_dimensions` | bool | `True` | Draw top header with overall `W x D x H mm`, bottom scale bar, and XYZ axis triad |
 | `background` | str | `"#f4f6f8"` | Background hex colour |
-| `max_triangles` | int | `250000` | Triangle ceiling before refusing oversized files |
+| `max_triangles` | int | `1000000` | Triangle ceiling before refusing oversized files (errors report exact triangle count and a sufficient `max_triangles`) |
 
 ---
 

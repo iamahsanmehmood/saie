@@ -6,6 +6,22 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — Live Bridge WebSocket Ping/Pong, Stale Port Fallback & `component.place` Rotation; Big-Model MCP Defaults
+- **WebSocket Ping/Pong handling (`ruby_plugin/su_mcp_bridge/transport.rb`):** Answered RFC 6455 Ping frames (opcode `9`) with Pong frames (opcode `10`) echoing the payload, ignored Pong frames (`10`) cleanly instead of passing control frames to the JSON-RPC dispatcher, drained control frames in `poll` without delaying queued requests, and added clean `close` / optional `write_port_file: false` support.
+- **Bridge client resilience (`src/su_mcp_bridge/transport/ws_client.py`):**
+  - Added parallel non-blocking TCP port probing (`_probe_tcp_ports`, ~0.3 s across all candidates) and `candidate_bridge_ports(...)`: fails fast in ~1.7 s on Windows when SketchUp is closed (down from ~7.6 s on `main`), falls back across `9876..9885` in ~0.35 s when a stale `~/.su_mcp_port` does not answer (prioritizing the file port when multiple instances listen), and locks onto the first successfully connected port so a later disconnect never jumps to another open SketchUp window.
+  - Updated `_receive_matching(...)` disconnect errors to clear the dead socket and explicitly warn the caller that the in-flight command was already sent and may or may not have executed in SketchUp.
+- **Component rotation placement fix (`ruby_plugin/su_mcp_bridge/ops/component.rb`):** Fixed `ops.component.place` rotating around `position` after translating to `position` (which shifted rotated parts to `2*P - R(P)` instead of `P`); now rotates and scales around local origin `(0, 0, 0)` before translating to `position`.
+- **Live build show recipe (`skills/sketchup-modelling/SKILL.md`):** Documented building modular `.skp` part files offline with `file_build` and placing them via `batch_operations` (`view.set_camera` + `ops.component.place` + `ops.layer.assign`), including the definition-count note when shared profiles appear across multiple part files.
+- **Bounded MCP defaults for large models (`file_tree`, `file_quantities`):**
+  - Defaulted MCP `file_tree` to `limit=100` (with `include_matrices=False`) and MCP `file_quantities` to `limit=100`, placing `summary`/`totals` and `page` metadata (`has_more`, `next_offset`, `hint`) first in the response so multi-thousand-part models return concise, bounded replies instead of multi-megabyte JSON dumps.
+- **`file_view` large-model ceiling & header safety (`src/su_mcp_bridge/core/file_view.py`):**
+  - Raised default `max_triangles` from `250,000` to `1,000,000`, and updated over-limit errors to report the exact `total_triangles` and `suggested_max_triangles` needed to render the view.
+  - Shortened HUD hidden-tag lists to `"Hidden: N tags"` when more than 2 tags are hidden, and added pixel-width truncation so left header text can never collide with `"Model size: ..."`.
+- **`file_build` `plan_path` & post-build geometry warnings (`src/su_mcp_bridge/core/file_mode.py`, `server.py`):**
+  - Added `plan_path` parameter to `file_build` so MCP clients can build directly from a JSON file on disk without passing multi-megabyte plans through tool arguments.
+  - Added advisory `geometry_check` and `warnings` in `file_build`'s reply reporting non-closed definitions, doubled faces, and duplicate coincident instances by name (without refusing the build).
+
 ### Added — Offline `.skp` Software Renderer (`file_view`, `saie file view`)
 - **New `src/su_mcp_bridge/core/file_view.py` module, MCP tool `file_view` (93 MCP tools total / 23 offline), and CLI `saie file view <path>`:**
   - Renders PNG images directly from `openskp.SkpFile.parse()` using only existing dependencies (`openskp`, `numpy`, `Pillow`, `mapbox_earcut`) — no SketchUp, no GPU, and immune to openskp #903 (`build_scene()` shifting nested parts under far-away components).

@@ -21,8 +21,12 @@ here; it would just complicate the call sites.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import os
+import select
+import socket
 import time
 import uuid
 from typing import Any
@@ -71,6 +75,7 @@ class BridgeConnectionError(BridgeError):
 # ---------------------------------------------------------------------------
 
 DEFAULT_BRIDGE_PORT: int = 9876
+DEFAULT_PORT_RANGE: int = 10
 
 
 def _parse_valid_port(raw: str | None) -> int | None:
@@ -131,6 +136,124 @@ def resolve_bridge_port(
     return default_port
 
 
+def candidate_bridge_ports(
+    port: int | None = None,
+    *,
+    default_port: int | None = None,
+    port_range: int | None = None,
+    port_file: str | os.PathLike[str] | None = None,
+) -> list[int]:
+    """Return ordered TCP ports to try when connecting to the SketchUp bridge.
+
+    If an explicit *port* or valid ``SKETCHUP_PORT`` environment variable is supplied,
+    only that port is returned. Otherwise returns the port from ``~/.su_mcp_port``
+    (if valid) followed by the default port range (``9876..9885``) so a stale
+    ``~/.su_mcp_port`` file falls back cleanly to the live SketchUp bridge.
+    """
+    if port is not None:
+        return [int(port)]
+
+    env_raw = os.environ.get("SKETCHUP_PORT")
+    if env_raw is not None and env_raw.strip():
+        env_port = _parse_valid_port(env_raw)
+        if env_port is not None:
+            return [env_port]
+
+    base_port = DEFAULT_BRIDGE_PORT if default_port is None else int(default_port)
+    span = DEFAULT_PORT_RANGE if port_range is None else int(port_range)
+    primary = resolve_bridge_port(None, default_port=base_port, port_file=port_file)
+    ports: list[int] = [primary]
+    for p in range(base_port, base_port + max(1, span)):
+        if p not in ports:
+            ports.append(p)
+    return ports
+
+
+_IN_PROGRESS_ERRNOS: set[int] = {
+    errno.EINPROGRESS,
+    errno.EWOULDBLOCK,
+    getattr(errno, "WSAEWOULDBLOCK", 10035),
+    getattr(errno, "WSAEINPROGRESS", 10036),
+}
+
+
+def _probe_tcp_ports(host: str, ports: list[int], timeout_s: float = 0.3) -> list[int]:
+    """Probe all *ports* on *host* in parallel with a short non-blocking TCP connect.
+
+    Returns the subset of *ports* that answered, preserving the caller's priority order
+    (so the port from ``~/.su_mcp_port`` always comes first when several ports listen).
+    Exits immediately as soon as ``ports[0]`` answers.
+    """
+    if not ports:
+        return []
+
+    # Resolve host once; prefer IPv4 since SketchUp's bridge binds 127.0.0.1.
+    family = socket.AF_INET
+    connect_host = host
+    try:
+        infos = socket.getaddrinfo(host, ports[0], type=socket.SOCK_STREAM)
+        ipv4 = [i for i in infos if i[0] == socket.AF_INET]
+        chosen = ipv4[0] if ipv4 else infos[0]
+        family = chosen[0]
+        connect_host = str(chosen[4][0])
+    except OSError:
+        return []
+
+    primary_port = ports[0]
+    socks: dict[socket.socket, int] = {}
+    open_ports: set[int] = set()
+
+    try:
+        for p in ports:
+            s = socket.socket(family, socket.SOCK_STREAM)
+            s.setblocking(False)
+            try:
+                err = s.connect_ex((connect_host, p))
+            except OSError:
+                s.close()
+                continue
+            if err == 0:
+                open_ports.add(p)
+                s.close()
+                if p == primary_port:
+                    return [primary_port]
+            elif err in _IN_PROGRESS_ERRNOS:
+                socks[s] = p
+            else:
+                s.close()
+
+        pending = set(socks.keys())
+        deadline = time.monotonic() + max(0.05, float(timeout_s))
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            _, writable, exceptional = select.select([], list(pending), list(pending), remaining)
+            if not writable and not exceptional:
+                break
+            for s in writable:
+                p = socks[s]
+                try:
+                    so_err = s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                except OSError:
+                    so_err = -1
+                if so_err == 0:
+                    open_ports.add(p)
+                pending.discard(s)
+                s.close()
+                if p == primary_port and so_err == 0:
+                    return [primary_port]
+            for s in exceptional:
+                pending.discard(s)
+                s.close()
+    finally:
+        for s in list(socks.keys()):
+            with contextlib.suppress(OSError):
+                s.close()
+
+    return [p for p in ports if p in open_ports]
+
+
 # ---------------------------------------------------------------------------
 # Client
 # ---------------------------------------------------------------------------
@@ -153,8 +276,9 @@ class SketchUpWSClient:
 
     DEFAULT_TIMEOUT_S: float = 30.0
     HANDSHAKE_TIMEOUT_S: float = 5.0
+    TCP_PROBE_TIMEOUT_S: float = 0.3
     MAX_RECONNECT_ATTEMPTS: int = 3
-    RECONNECT_BACKOFF_S: float = 0.5
+    RECONNECT_BACKOFF_S: float = 0.25
 
     # Adaptive timeout constants — used by batch_timeout() below.
     _BATCH_BASE_S: float = 15.0  # minimum for any batch
@@ -166,13 +290,18 @@ class SketchUpWSClient:
         host: str = "127.0.0.1",
         port: int | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
+        *,
+        port_file: str | os.PathLike[str] | None = None,
     ):
-        # Precedence: explicit port= -> SKETCHUP_PORT env -> ~/.su_mcp_port -> 9876
-        resolved_port = resolve_bridge_port(port)
+        # Precedence: explicit port= -> SKETCHUP_PORT env -> ~/.su_mcp_port -> 9876..9885
+        candidates = candidate_bridge_ports(port, port_file=port_file)
+        resolved_port = candidates[0]
 
         self.host = host
         self.port = resolved_port
         self.uri = f"ws://{host}:{resolved_port}"
+        self._candidate_ports: list[int] = candidates
+        self._locked_port: int | None = None
         self.timeout = timeout
         self._ws = None
         # Buffer for out-of-order or server-pushed messages we haven't claimed yet.
@@ -205,32 +334,84 @@ class SketchUpWSClient:
     # -- lifecycle -----------------------------------------------------------
 
     def connect(self) -> None:
-        """Open the WebSocket. Idempotent: no-op if already connected."""
+        """Open the WebSocket. Idempotent: no-op if already connected.
+
+        Before opening a WebSocket, probes all candidate ports in parallel with a
+        short plain TCP connect (~0.3 s) so closed ports fail quickly on Windows and
+        stale ``~/.su_mcp_port`` files fall back to the live SketchUp port in < 1 s.
+        Once a connection succeeds on a port, this client locks to that port and will
+        never switch to another SketchUp instance if that port stops answering.
+        """
         if self._ws is not None:
             return
         last_err: Exception | None = None
+
+        if self._locked_port is not None:
+            ports_to_try = [self._locked_port]
+        else:
+            ports_to_try = list(self._candidate_ports)
+            if self.port in ports_to_try:
+                ports_to_try.remove(self.port)
+            ports_to_try.insert(0, self.port)
+
+        fallback_mode = len(ports_to_try) > 1
+        is_loopback = self.host in ("127.0.0.1", "localhost", "::1")
+        tcp_timeout = (
+            self.TCP_PROBE_TIMEOUT_S if is_loopback else max(self.TCP_PROBE_TIMEOUT_S, 1.0)
+        )
+
         for attempt in range(1, self.MAX_RECONNECT_ATTEMPTS + 1):
-            try:
-                self._ws = ws_connect(
-                    self.uri,
-                    open_timeout=self.HANDSHAKE_TIMEOUT_S,
-                )
-                log.info("Connected to bridge at %s (attempt %d)", self.uri, attempt)
-                return
-            except (OSError, WebSocketException) as e:
-                last_err = e
-                if attempt < self.MAX_RECONNECT_ATTEMPTS:
-                    backoff = self.RECONNECT_BACKOFF_S * attempt
-                    log.warning(
-                        "Connect to %s failed (%s); retrying in %.1fs",
-                        self.uri,
-                        e,
-                        backoff,
+            live_ports = _probe_tcp_ports(self.host, ports_to_try, timeout_s=tcp_timeout)
+            for cand_port in live_ports:
+                cand_uri = f"ws://{self.host}:{cand_port}"
+                try:
+                    self._ws = ws_connect(
+                        cand_uri,
+                        open_timeout=self.HANDSHAKE_TIMEOUT_S,
                     )
-                    time.sleep(backoff)
-                    continue
+                    if cand_port != self.port:
+                        log.warning(
+                            "Port %d did not answer (stale port file); connected on fallback %s",
+                            self.port,
+                            cand_uri,
+                        )
+                        self.port = cand_port
+                        self.uri = cand_uri
+                    else:
+                        log.info("Connected to bridge at %s (attempt %d)", cand_uri, attempt)
+                    # Lock onto this SketchUp instance so later drops never jump to another window.
+                    self._locked_port = cand_port
+                    self._candidate_ports = [cand_port]
+                    return
+                except (OSError, WebSocketException) as e:
+                    last_err = e
+                    log.debug("WebSocket handshake to %s failed (%s)", cand_uri, e)
+            if not live_ports:
+                last_err = ConnectionRefusedError(
+                    f"No TCP listener answered on {self.host} port(s) {ports_to_try}"
+                )
+            if attempt < self.MAX_RECONNECT_ATTEMPTS:
+                backoff = self.RECONNECT_BACKOFF_S * attempt
+                log.warning(
+                    "Connect to %s failed (%s); retrying in %.2fs",
+                    self.uri,
+                    last_err,
+                    backoff,
+                )
+                time.sleep(backoff)
+
+        if self._locked_port is not None:
+            raise BridgeConnectionError(
+                f"SketchUp bridge on locked port {self._locked_port} ({self.uri}) "
+                f"stopped answering after {self.MAX_RECONNECT_ATTEMPTS} attempts; "
+                f"refusing to switch to another SketchUp instance: {last_err}"
+            ) from last_err
+
+        tried_desc = (
+            f"{self.uri} (and fallback ports {ports_to_try[1:]})" if fallback_mode else self.uri
+        )
         raise BridgeConnectionError(
-            f"Could not connect to SketchUp bridge at {self.uri} after "
+            f"Could not connect to SketchUp bridge at {tried_desc} after "
             f"{self.MAX_RECONNECT_ATTEMPTS} attempts: {last_err}"
         ) from last_err
 
@@ -296,7 +477,7 @@ class SketchUpWSClient:
             self._ws.send(wire)
 
         # Wait for the response with the matching id. Drop / log other messages.
-        res = self._receive_matching(req_id, effective_timeout)
+        res = self._receive_matching(req_id, effective_timeout, method=method)
 
         # Post-process: Convert PNG captures to WebP automatically to save bandwidth/storage.
         if method == "view.capture" and isinstance(res, dict) and res.get("path"):
@@ -310,7 +491,13 @@ class SketchUpWSClient:
 
     # -- internals -----------------------------------------------------------
 
-    def _receive_matching(self, expected_id: str, timeout: float) -> Any:
+    def _receive_matching(
+        self,
+        expected_id: str,
+        timeout: float,
+        *,
+        method: str | None = None,
+    ) -> Any:
         # Check if we already buffered the response while reading earlier.
         if expected_id in self._pending:
             response = self._pending.pop(expected_id)
@@ -331,8 +518,15 @@ class SketchUpWSClient:
                     f"recv timed out after {timeout:.1f}s for id={expected_id}"
                 ) from e
             except (ConnectionClosed, OSError, WebSocketException) as e:
+                # Reset socket so the next call reconnects cleanly, and clearly warn the
+                # caller that the in-flight request may or may not have executed.
+                self._ws = None
+                self._pending.clear()
+                cmd_desc = f"{method!r} (id={expected_id})" if method else f"id={expected_id}"
                 raise BridgeConnectionError(
-                    f"WebSocket closed while waiting for id={expected_id}: {e}"
+                    f"WebSocket closed while waiting for response to {cmd_desc}: {e}. "
+                    "The request was already sent, so the command may or may not have run "
+                    "in SketchUp; inspect the model state before retrying."
                 ) from e
 
             try:

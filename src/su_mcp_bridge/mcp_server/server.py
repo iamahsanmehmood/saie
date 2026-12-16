@@ -1804,24 +1804,27 @@ def file_info(path: str) -> str:
 @mcp.tool()
 def file_tree(
     path: str,
-    limit: int | None = None,
+    limit: int | None = 100,
     offset: int = 0,
     type_filter: str | None = None,
     max_depth: int | None = None,
     include_attrs: bool = False,
+    include_matrices: bool = False,
 ) -> str:
     """Return the paged hierarchy of groups and component instances in a .skp file.
 
-    Works offline on disk without SketchUp. Supports limit/offset pagination
-    matching deep_scan, plus optional type filtering and depth limiting.
+    Works offline without SketchUp. Returns summary totals and page info first,
+    defaulting to 100 nodes per page (pass ``limit=0`` for all nodes, or step with
+    ``offset`` / ``limit``). Set ``include_matrices=True`` if you need full 4x4 matrices.
 
     Args:
         path: Path to a .skp file on disk.
-        limit: Max nodes to return per page (omit for all).
+        limit: Max nodes per page (default 100; pass 0 for all).
         offset: Skip the first N nodes (default 0).
         type_filter: Optional filter: "group" or "component".
         max_depth: Optional maximum nesting depth (0 = root-level instances only).
-        include_attrs: If True, include instance and definition attribute dictionaries.
+        include_attrs: Include instance/definition attribute dictionaries (default False).
+        include_matrices: Include 4x4 world/local matrices on every node (default False).
     """
     from su_mcp_bridge.core.file_mode import file_tree as _file_tree
 
@@ -1832,6 +1835,7 @@ def file_tree(
         type_filter=type_filter,
         max_depth=max_depth,
         include_attrs=include_attrs,
+        include_matrices=include_matrices,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -1863,21 +1867,25 @@ def file_inspect(
 def file_quantities(
     path: str,
     include_hidden: bool = True,
+    limit: int | None = 100,
+    offset: int = 0,
 ) -> str:
     """Compute builder takeoff totals from a .skp file on disk without SketchUp.
 
-    Returns face area by material and by tag, edge length by tag, placed instance
-    counts by definition, and volumes of all closed manifold solids.
+    Always returns full-model ``totals`` first, followed by paged rows (default 100)
+    for ``solid_volumes`` and ``instance_counts_by_definition`` plus material/tag
+    summaries. Step through rows with ``offset`` / ``limit`` or pass ``limit=0`` for all.
 
     Args:
         path: Path to a .skp file on disk.
-        include_hidden: If True (default), include hidden entities and hidden tags;
-            set False to exclude hidden instances, faces, edges, and hidden tags.
+        include_hidden: Include hidden entities and hidden tags (default True).
+        limit: Max rows per table page (default 100; pass 0 for all).
+        offset: Starting row offset for paged tables (default 0).
     """
     from su_mcp_bridge.core.file_mode import file_quantities as _file_quantities
 
     return json.dumps(
-        _file_quantities(path, include_hidden=include_hidden),
+        _file_quantities(path, include_hidden=include_hidden, limit=limit, offset=offset),
         indent=2,
         ensure_ascii=False,
     )
@@ -2027,35 +2035,28 @@ def file_scrub(
 
 @mcp.tool()
 def file_build(
-    plan: dict[str, Any],
-    out_path: str,
+    plan: dict[str, Any] | None = None,
+    out_path: str = "",
     overwrite: bool = False,
+    plan_path: str | None = None,
 ) -> str:
     """Write a new .skp file from a declarative JSON geometry plan without SketchUp.
 
-    Uses OpenSKP's writer to build definitions, placed instances with transforms,
-    faces (with optional holes), materials with colours/opacity, tags, scenes,
-    and attribute dictionaries in a single call. The plan describes explicit
-    geometry only (no automatic framing or layout generation).
-
-    Validates the full plan before touching disk (rejects unknown keys, faces or
-    holes with fewer than 3 points, non-finite numbers, unknown references,
-    singular transforms, and cyclic definitions). Never overwrites an existing
-    file unless ``overwrite=True``.
-
-    See ``docs/FILE_BUILD_SCHEMA.md`` and ``docs/file_build_plan.schema.json``
-    for the full JSON plan schema.
+    Pass either an inline ``plan`` dict or ``plan_path`` pointing to a JSON plan file
+    on disk (recommended for large models). Validates before writing, never overwrites
+    unless ``overwrite=True``, and reports any non-closed definitions, doubled faces,
+    or duplicate coincident instances in ``warnings`` and ``geometry_check``.
+    See ``docs/FILE_BUILD_SCHEMA.md``.
 
     Args:
-        plan: Declarative JSON geometry plan dictionary (``units``, ``format``,
-            ``materials``, ``tags``, ``definitions``, ``faces``, ``instances``,
-            ``scenes``, ``attributes``).
+        plan: Inline JSON geometry plan dict (omit if using ``plan_path``).
         out_path: Destination ``.skp`` file path.
-        overwrite: If True, allow replacing an existing ``out_path`` (default False).
+        overwrite: Allow replacing an existing ``out_path`` (default False).
+        plan_path: Path to a JSON geometry plan file on disk (omit if using ``plan``).
     """
     from su_mcp_bridge.core.file_mode import file_build as _file_build
 
-    result = _file_build(plan=plan, out_path=out_path, overwrite=overwrite)
+    result = _file_build(plan=plan, out_path=out_path, overwrite=overwrite, plan_path=plan_path)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
@@ -2145,7 +2146,7 @@ def file_view(
     show_edges: bool = True,
     show_dimensions: bool = True,
     background: str = "#f4f6f8",
-    max_triangles: int = 250_000,
+    max_triangles: int = 1_000_000,
 ):
     """Render an offline PNG of a .skp file (no SketchUp, no GPU).
 
@@ -2207,7 +2208,7 @@ def file_view(
         show_dimensions: Draw header bar with overall model/target size in mm, bottom
             scale bar (parallel views), and XYZ triad (default True).
         background: Background hex colour (default ``"#f4f6f8"``).
-        max_triangles: Triangle ceiling before refusing oversized files (default 250000).
+        max_triangles: Triangle ceiling before refusing oversized files (default 1000000).
     """
     from su_mcp_bridge.core.file_view import file_view as _file_view
 

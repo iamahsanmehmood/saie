@@ -453,6 +453,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Exclude hidden instances, faces, edges, and hidden tags",
     )
+    p_f_qty.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Max rows per paged table (0 or omit for all)",
+    )
+    p_f_qty.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Starting row offset for paged tables (default: 0)",
+    )
     p_f_qty.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_exp = file_sub.add_parser(
@@ -737,8 +749,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_view.add_argument(
         "--max-triangles",
         type=int,
-        default=250_000,
-        help="Max triangles before refusing oversized files (default: 250000)",
+        default=1_000_000,
+        help="Max triangles before refusing oversized files (default: 1000000)",
     )
     p_f_view.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -1578,7 +1590,12 @@ def cmd_file(args):
         return
 
     if subcmd == "quantities":
-        result = file_quantities(args.path, include_hidden=not args.exclude_hidden)
+        result = file_quantities(
+            args.path,
+            include_hidden=not args.exclude_hidden,
+            limit=args.limit,
+            offset=args.offset,
+        )
         _emit_file_result(result, as_json)
         if as_json:
             return
@@ -1739,6 +1756,8 @@ def cmd_file(args):
             f"({c['root_instances']} root), {c['total_faces']} faces, "
             f"{c['materials']} materials, {c['tags']} tags, {c['scenes']} scenes"
         )
+        for w in result.get("warnings", []):
+            print(f"Warning: {w}")
         return
 
     if subcmd == "import-mesh":

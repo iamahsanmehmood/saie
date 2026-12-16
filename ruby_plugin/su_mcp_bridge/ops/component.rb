@@ -52,8 +52,12 @@ module SUMCPBridge
           position = snap if snap
         end
 
+        # Rotate and scale around the component's local origin (0,0,0), then translate
+        # to `position`. Rotating about `position` after translating would apply a second
+        # offset (2*P - R(P)) whenever position != (0,0,0) and rot_deg != 0.
+        origin = Geom::Point3d.new(0, 0, 0)
         tr = Geom::Transformation.translation(position)
-        tr = tr * Geom::Transformation.rotation(position, COMP_Z_AXIS, rot_deg.degrees)
+        tr = tr * Geom::Transformation.rotation(origin, COMP_Z_AXIS, rot_deg.degrees)
         tr = tr * Geom::Transformation.scaling(scale[0], scale[1], scale[2])
 
         model.start_operation("Place component #{ai_id}", true)
