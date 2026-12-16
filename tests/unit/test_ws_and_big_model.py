@@ -34,6 +34,26 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
+def _free_contiguous_port_base(count: int = 10) -> int:
+    """Find a contiguous block of *count* unused loopback TCP ports."""
+    for base in range(46100, 49000, count + 2):
+        socks: list[socket.socket] = []
+        ok = True
+        try:
+            for offset in range(count):
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.bind(("127.0.0.1", base + offset))
+                socks.append(s)
+        except OSError:
+            ok = False
+        finally:
+            for s in socks:
+                s.close()
+        if ok:
+            return base
+    raise RuntimeError(f"Could not allocate {count} contiguous free ports")
+
+
 def _box_faces(
     x0: float,
     y0: float,
@@ -63,12 +83,12 @@ def _box_faces(
 
 
 def test_ws_stale_port_file_fallback(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
-    """If ~/.su_mcp_port holds a dead port, SketchUpWSClient falls back to the default range."""
+    """Stale port file falls back to the live SketchUp port across 10 ports in under 2 s."""
     monkeypatch.delenv("SKETCHUP_PORT", raising=False)
 
-    # Pick a live server port and point DEFAULT_BRIDGE_PORT right at it, while putting
-    # a dead port into the temp port file (simulating stale ~/.su_mcp_port=9877 vs live 9876).
-    dead_port = _free_port()
+    base = _free_contiguous_port_base(10)
+    dead_port = base + 7  # stale ~/.su_mcp_port
+    live_port = base + 2  # live SketchUp in the 10-port range
     port_file = tmp_path / ".su_mcp_port"
     port_file.write_text(str(dead_port), encoding="utf-8")
 
@@ -77,23 +97,24 @@ def test_ws_stale_port_file_fallback(tmp_path: pathlib.Path, monkeypatch: pytest
             msg = json.loads(raw)
             ws.send(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"ok": True}}))
 
-    server = ws_serve(_handler, "127.0.0.1", 0)
-    live_port = server.socket.getsockname()[1]
+    server = ws_serve(_handler, "127.0.0.1", live_port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
     try:
-        monkeypatch.setattr(ws_client, "DEFAULT_BRIDGE_PORT", live_port)
-        monkeypatch.setattr(ws_client, "DEFAULT_PORT_RANGE", 3)
+        monkeypatch.setattr(ws_client, "DEFAULT_BRIDGE_PORT", base)
+        monkeypatch.setattr(ws_client, "DEFAULT_PORT_RANGE", 10)
 
         cands = ws_client.candidate_bridge_ports(port_file=port_file)
+        assert len(cands) == 10
         assert cands[0] == dead_port
         assert live_port in cands
 
+        t0 = time.perf_counter()
         client = ws_client.SketchUpWSClient(port_file=port_file, timeout=5.0)
-        client.MAX_RECONNECT_ATTEMPTS = 1
-        client.HANDSHAKE_TIMEOUT_S = 1.0
         with client:
+            elapsed = time.perf_counter() - t0
+            assert elapsed < 2.0, f"stale port fallback took {elapsed:.2f}s (must be < 2.0s)"
             assert client.port == live_port
             assert client.uri == f"ws://127.0.0.1:{live_port}"
             assert client.send_request("ping") == {"ok": True}
@@ -101,12 +122,94 @@ def test_ws_stale_port_file_fallback(tmp_path: pathlib.Path, monkeypatch: pytest
         # Explicit port override must stay strict and never fall back silently
         strict_client = ws_client.SketchUpWSClient(port=dead_port, timeout=2.0)
         strict_client.MAX_RECONNECT_ATTEMPTS = 1
-        strict_client.HANDSHAKE_TIMEOUT_S = 0.5
         with pytest.raises(ws_client.BridgeConnectionError):
             strict_client.connect()
     finally:
         server.shutdown()
         thread.join(timeout=5.0)
+
+
+def test_ws_closed_ports_fail_fast_under_3s(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """With SketchUp closed (10 dead ports, default retries), connect() fails in under 3 s."""
+    monkeypatch.delenv("SKETCHUP_PORT", raising=False)
+    base = _free_contiguous_port_base(10)
+    port_file = tmp_path / ".su_mcp_port"
+    port_file.write_text(str(base + 5), encoding="utf-8")
+
+    monkeypatch.setattr(ws_client, "DEFAULT_BRIDGE_PORT", base)
+    monkeypatch.setattr(ws_client, "DEFAULT_PORT_RANGE", 10)
+
+    t0 = time.perf_counter()
+    client = ws_client.SketchUpWSClient(port_file=port_file, timeout=5.0)
+    with pytest.raises(ws_client.BridgeConnectionError):
+        client.connect()
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 3.0, f"closed-port connect() took {elapsed:.2f}s (must be < 3.0s)"
+
+
+def test_ws_file_port_priority_and_sticky_lock_with_two_instances(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Port from file wins when multiple SketchUps listen, and client never jumps to the other."""
+    monkeypatch.delenv("SKETCHUP_PORT", raising=False)
+    base = _free_contiguous_port_base(10)
+    port_other = base  # earlier in default range
+    port_file_choice = base + 3  # listed in ~/.su_mcp_port — must win over port_other
+    port_file = tmp_path / ".su_mcp_port"
+    port_file.write_text(str(port_file_choice), encoding="utf-8")
+
+    hits_primary: list[str] = []
+    hits_other: list[str] = []
+
+    def _make_handler(bucket: list[str], tag: str):
+        def _handler(ws):
+            for raw in ws:
+                msg = json.loads(raw)
+                bucket.append(msg["method"])
+                ws.send(
+                    json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"instance": tag}})
+                )
+
+        return _handler
+
+    srv_primary = ws_serve(_make_handler(hits_primary, "A"), "127.0.0.1", port_file_choice)
+    srv_other = ws_serve(_make_handler(hits_other, "B"), "127.0.0.1", port_other)
+    t_prim = threading.Thread(target=srv_primary.serve_forever, daemon=True)
+    t_oth = threading.Thread(target=srv_other.serve_forever, daemon=True)
+    t_prim.start()
+    t_oth.start()
+
+    try:
+        monkeypatch.setattr(ws_client, "DEFAULT_BRIDGE_PORT", base)
+        monkeypatch.setattr(ws_client, "DEFAULT_PORT_RANGE", 10)
+
+        client = ws_client.SketchUpWSClient(port_file=port_file, timeout=5.0)
+        client.connect()
+        # 1. File port must win even though port_other is earlier in 9876..9885
+        assert client.port == port_file_choice
+        assert client.send_request("ping") == {"instance": "A"}
+        assert hits_primary == ["ping"]
+        assert hits_other == []
+
+        # 2. Now first SketchUp closes while second SketchUp stays alive:
+        #    client MUST stay locked to port_file_choice and refuse to switch to port_other.
+        client.disconnect()
+        srv_primary.shutdown()
+        t_prim.join(timeout=5.0)
+
+        with pytest.raises(ws_client.BridgeConnectionError) as exc_info:
+            client.send_request("ops.wall.create", {"ai_id": "W1"})
+        err_msg = str(exc_info.value)
+        assert str(port_file_choice) in err_msg
+        assert "refusing to switch" in err_msg.lower()
+        assert hits_other == [], f"client wrongly switched to other SketchUp: {hits_other}"
+    finally:
+        srv_primary.shutdown()
+        srv_other.shutdown()
+        t_prim.join(timeout=5.0)
+        t_oth.join(timeout=5.0)
 
 
 def test_ws_mid_command_disconnect_warns_execution_ambiguity():
