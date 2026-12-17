@@ -204,6 +204,8 @@ def test_ws_file_port_priority_and_sticky_lock_with_two_instances(
         err_msg = str(exc_info.value)
         assert str(port_file_choice) in err_msg
         assert "refusing to switch" in err_msg.lower()
+        assert "open that model" in err_msg.lower()
+        assert "restart" in err_msg.lower()
         assert hits_other == [], f"client wrongly switched to other SketchUp: {hits_other}"
     finally:
         srv_primary.shutdown()

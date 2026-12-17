@@ -572,12 +572,23 @@ def build_parser() -> argparse.ArgumentParser:
         "build", help="Write a new .skp file from a declarative JSON geometry plan"
     )
     p_f_build.add_argument("plan", help="Path to JSON plan file (see docs/FILE_BUILD_SCHEMA.md)")
-    p_f_build.add_argument("out_path", help="Destination .skp file path")
+    p_f_build.add_argument(
+        "out_path",
+        nargs="?",
+        default="",
+        help="Destination .skp file path (optional when --dry-run is used)",
+    )
     p_f_build.add_argument(
         "--overwrite",
         action="store_true",
         default=False,
         help="Allow overwriting an existing .skp file",
+    )
+    p_f_build.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Validate the plan (geometry, shapes, textures, references) without writing any file",
     )
     p_f_build.add_argument("--json", action="store_true", help="Output raw JSON")
 
@@ -1733,24 +1744,36 @@ def cmd_file(args):
         return
 
     if subcmd == "build":
-        try:
-            with open(args.plan, encoding="utf-8") as fh:
-                plan_data = json.load(fh)
-        except OSError as exc:
-            _emit_file_result({"error": f"Failed to read plan file {args.plan!r}: {exc}"}, as_json)
+        if not args.dry_run and not (args.out_path or "").strip():
+            _emit_file_result(
+                {"error": "out_path is required unless --dry-run is passed."},
+                as_json,
+            )
             return
-        except json.JSONDecodeError as exc:
-            _emit_file_result({"error": f"Invalid JSON in plan file {args.plan!r}: {exc}"}, as_json)
-            return
-        result = file_build(plan_data, out_path=args.out_path, overwrite=args.overwrite)
+        result = file_build(
+            out_path=args.out_path,
+            overwrite=args.overwrite,
+            plan_path=args.plan,
+            dry_run=args.dry_run,
+        )
+        if "error" in result and "overwrite=True" in result["error"]:
+            result = {
+                **result,
+                "error": result["error"].replace("overwrite=True", "--overwrite"),
+            }
         _emit_file_result(result, as_json)
         if as_json:
             return
         c = result["counts"]
-        print(
-            f"Built {result['format'].upper()} .skp: {result['output_path']} "
-            f"({result['size_bytes']} bytes, units={result['units']})"
-        )
+        if result.get("dry_run"):
+            print(
+                f"Dry-run valid ({result['format'].upper()}, units={result['units']}): {args.plan}"
+            )
+        else:
+            print(
+                f"Built {result['format'].upper()} .skp: {result['output_path']} "
+                f"({result['size_bytes']} bytes, units={result['units']})"
+            )
         print(
             f"Counts: {c['definitions']} definitions, {c['total_instances']} placed instances "
             f"({c['root_instances']} root), {c['total_faces']} faces, "

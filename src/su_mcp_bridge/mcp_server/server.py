@@ -2039,24 +2039,31 @@ def file_build(
     out_path: str = "",
     overwrite: bool = False,
     plan_path: str | None = None,
+    dry_run: bool = False,
 ) -> str:
     """Write a new .skp file from a declarative JSON geometry plan without SketchUp.
 
     Pass either an inline ``plan`` dict or ``plan_path`` pointing to a JSON plan file
-    on disk (recommended for large models). Validates before writing, never overwrites
-    unless ``overwrite=True``, and reports any non-closed definitions, doubled faces,
-    or duplicate coincident instances in ``warnings`` and ``geometry_check``.
+    on disk (recommended for large models). Supports ready-made ``shapes`` (``box``,
+    ``extrude``, ``cylinder``, ``cone``, ``sphere``, ``revolve``, ``sweep``),
+    instance ``array`` (``linear``, ``grid``, ``radial``), textured materials, and
+    ``dry_run=True`` validation without writing disk bytes. Never overwrites unless
+    ``overwrite=True``, and reports any non-closed definitions, doubled faces, or
+    duplicate coincident instances in ``warnings`` and ``geometry_check``.
     See ``docs/FILE_BUILD_SCHEMA.md``.
 
     Args:
         plan: Inline JSON geometry plan dict (omit if using ``plan_path``).
-        out_path: Destination ``.skp`` file path.
+        out_path: Destination ``.skp`` file path (optional when ``dry_run=True``).
         overwrite: Allow replacing an existing ``out_path`` (default False).
         plan_path: Path to a JSON geometry plan file on disk (omit if using ``plan``).
+        dry_run: Validate geometry, shapes, textures, and references without writing ``out_path``.
     """
     from su_mcp_bridge.core.file_mode import file_build as _file_build
 
-    result = _file_build(plan=plan, out_path=out_path, overwrite=overwrite, plan_path=plan_path)
+    result = _file_build(
+        plan=plan, out_path=out_path, overwrite=overwrite, plan_path=plan_path, dry_run=dry_run
+    )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 

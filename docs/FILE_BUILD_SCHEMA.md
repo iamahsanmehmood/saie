@@ -12,8 +12,9 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 
 - **Pure geometry contract:** A plan declares explicit materials, tags, reusable definitions, placed instances with transforms, faces (including inner cutout holes), optional scenes, and optional attribute dictionaries. It does **not** automatically frame walls, size members, or apply domain-specific generation rules.
 - **Fast large-model authoring:** Because reusable components are defined once and placed via lightweight transform instances, an agent can emit thousands of members in a single tool call and then inspect (`file_info`, `file_quantities`, `file_tree`), export (`file_export`), or open (`open_file`) the resulting `.skp`.
-- **Fail-fast validation:** The entire plan is validated before creating directories or writing bytes. Unknown keys, non-finite numbers (`NaN` / `Infinity`), faces or holes with fewer than 3 points, unknown material/tag/definition references, singular transforms, and cyclic definition nesting all return clear JSON-path error messages.
-- **Overwrite safety:** `file_build` refuses to overwrite an existing file at `out_path` unless `overwrite=True` (or `--overwrite` in CLI) is explicitly passed.
+- **Fail-fast validation:** The entire plan is validated before creating directories or writing bytes. Unknown keys, non-finite numbers (`NaN` / `Infinity`), faces or holes with fewer than 3 points, collinear/self-intersecting faces, non-coplanar vertices (unless `auto_triangulate=true` without holes), holes outside/crossing the outer boundary or overlapping each other, invalid shape/array/texture inputs, unknown material/tag/definition references, singular transforms, and cyclic definition nesting all return clear JSON-path error messages reported in the plan's declared `units`.
+- **Display units:** `units` (`"mm"`, `"m"`, `"in"`) both scales plan coordinates internally to SketchUp inches and configures the output `.skp` model's SketchUp display units (`Millimeter`, `Meter`, `Inches`) for both `"vff"` and `"classic"` formats.
+- **Overwrite safety & dry-run:** `file_build` refuses to overwrite an existing file at `out_path` unless `overwrite=True` (or `--overwrite` in CLI) is explicitly passed. Pass `dry_run=True` (or `--dry-run` on CLI, with optional `out_path`) to validate all geometry, shapes, textures, and references without writing any file.
 
 ---
 
@@ -28,10 +29,11 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 | `tags` | `list[str \| Tag]` | `[]` | Named tags (layers). Each item may be a plain string or `{name, color?, hidden?, attributes?}`. `"Layer0"` always exists implicitly. |
 | `definitions` | `list[Definition]` | `[]` | Reusable component or group definitions. May reference other definitions acyclically in any order (emitted in topological order automatically). |
 | `faces` | `list[Face]` | `[]` | Optional root-level loose faces. |
-| `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions`. |
+| `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`). |
+| `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions` (each optionally expanded via `array`). |
 | `scenes` | `list[Scene]` | `[]` | Optional saved camera scenes. |
 
-At least one root `face` or one root `instance` is required, and every declared `definition` must contain at least one `face` or one child `instance`.
+At least one root `face`, root `shape`, or root `instance` is required, and every declared `definition` must contain at least one `face`, `shape`, or child `instance`.
 
 ---
 
@@ -41,7 +43,16 @@ At least one root `face` or one root `instance` is required, and every declared 
 ```json
 { "name": "Steel", "color": [150, 160, 170], "opacity": 1.0 }
 ```
-- Required: `name` (unique non-empty string), `color` (`[r, g, b]` / `[r, g, b, a]` ints 0–255, or hex string `"#RRGGBB"` / `"RRGGBB"` / `"#RRGGBBAA"`).
+Textured material (real tile size in millimeters; mapped cleanly onto all `shapes` using metric `front_uv` coordinates):
+```json
+{
+  "name": "Brick",
+  "texture": { "path": "textures/brick.png", "width_mm": 600, "height_mm": 300 },
+  "opacity": 1.0
+}
+```
+- Required: `name` (unique non-empty string) plus at least one of `color` (`[r, g, b]` / `[r, g, b, a]` ints 0–255, or hex string `"#RRGGBB"` / `"RRGGBB"` / `"#RRGGBBAA"`) or `texture` (`{"path": ..., "width_mm"?: number, "height_mm"?: number}`).
+- Note on `texture`: supports PNG and JPEG for `"vff"` (and PNG, JPEG, or TIFF for `"classic"`). Relative `path` values resolve relative to `plan_path`'s directory when `plan_path` is used. If only one of `width_mm` or `height_mm` is omitted, it is derived from the image aspect ratio; if both are omitted, `width_mm` defaults to `1000.0` preserving aspect ratio.
 - Optional: `opacity` (`0.0 <= opacity <= 1.0`), `attributes`.
 
 ### Tag
@@ -60,10 +71,27 @@ Or simply `"Studs"` as a string inside `tags`. `"Layer0"` is built in.
   "tag": "Slab"
 }
 ```
-- `points`: required array of at least **3** finite `[x, y, z]` points.
-- `holes`: optional array of inner cutout loops, each with at least **3** finite `[x, y, z]` points.
-- Optional flags: `material`, `back_material`, `tag`, `hidden`, `soft_edges`, `smooth_edges`, `hidden_edges`, `auto_triangulate`, `attributes`.
+- `points`: required array of at least **3** finite `[x, y, z]` points. **Faces must be flat (coplanar):** every vertex in `points` and `holes` must lie in the fitted plane (unless `auto_triangulate=true` is set without holes).
+- **Point winding order (which way round):** list `points` **counter-clockwise (CCW)** when looking at the **front face** from outside the solid (right-hand rule: curling fingers in vertex order points the thumb out of the front face).
+- `holes`: optional array of coplanar inner cutout loops strictly inside the outer polygon (must not cross the outer boundary or intersect each other), each with at least **3** finite `[x, y, z]` points.
+- Optional edge & triangulation flags:
+  - `soft_edges` (default `false`): hides newly created boundary edges in SketchUp's wireframe display and groups connected faces into a single surface for selection.
+  - `smooth_edges` (default `false`): blends vertex normals across newly created shared edges so curved tessellated meshes shade smoothly instead of faceted.
+  - `hidden_edges` (default `false`): sets SketchUp's edge hidden flag on newly created edges.
+  - `auto_triangulate` (default `false`): subdivides non-planar or complex boundaries into triangles during `.skp` writing (cannot be combined with `holes`).
+- Optional metadata/visibility: `material`, `back_material`, `tag`, `hidden`, `attributes`.
 - *SketchUp tagging best practice:* leave raw faces on `"Layer0"` (omit `face.tag`) and assign `tag` on enclosing group/component `instances`. OpenSKP writes face layer references into the `.skp` file, and its reader resolves tag names on instances (used by `file_quantities` and `file_tree`).
+
+### Shape (`shapes` array in root or `definition`)
+Ready-made parametric solids expanded into exact closed manifold meshes with outward-wound faces, shared canonical vertices, soft/smooth curved seams (with sharp cap rims), and metric texture `front_uv` pins. All common keys `material`, `back_material`, `tag`, `hidden`, `attributes` are optional on every shape.
+
+- **`box`**: `{"type": "box", "origin"?: [x,y,z], "size": [dx,dy,dz], "centered"?: false}` or `{"type": "box", "min": [x0,y0,z0], "max": [x1,y1,z1]}`.
+- **`extrude`**: any flat outline (2D `[[u,v], ...]` with `plane?: "xy"|"xz"|"yz"` and `origin?: [x,y,z]`, or 3D coplanar `[[x,y,z], ...]`), optional `holes`, along either `vector: [vx,vy,vz]` (oblique allowed) or `height` (+ optional `direction`), with optional `smooth?: true`, `smooth_angle_deg?: 35`.
+- **`cylinder`**: `{"type": "cylinder", "radius": r, "height": h, "origin"?: [0,0,0], "axis"?: [0,0,1], "segments"?: 24, "smooth"?: true}` or endpoints `"start": [x0,y0,z0], "end": [x1,y1,z1]`.
+- **`cone`**: truncated frustum or pointed cone with `radius` / `bottom_radius`, optional `top_radius` (default `0`), `segments` (default `24`), `smooth` (default `true`), and either `height`/`origin`/`axis` or `start`/`end`.
+- **`sphere`**: `{"type": "sphere", "radius": r, "center"?: [0,0,0], "segments"?: 24, "rings"?: 12, "smooth"?: true}`.
+- **`revolve`**: profile (`[[r, h], ...]` with `r >= 0`, or coplanar half-plane 3D points) revolved around `origin` + `axis` by `angle_deg` (`0 < angle_deg <= 360`, default `360`; `start_angle_deg` optional, `segments` default `24`, `smooth` default `true`). Partial revolves `< 360` include sharp start/end caps.
+- **`sweep`**: cross-section (`radius` + optional `segments` default `16`, or 2D `profile` `[[u,v], ...]` + optional `holes`) swept cleanly without twist along 3D `path` (`>= 2` points; `closed?: false`, `up?: [x,y,z]`, `smooth`).
 
 ### Instance
 ```json
@@ -73,6 +101,7 @@ Or simply `"Studs"` as a string inside `tags`. `"Layer0"` is built in.
   "translation": [600, 0, 2],
   "rotation": { "axis": [0, 0, 1], "angle_deg": 90 },
   "scale": [1.0, 1.0, 1.0],
+  "array": { "type": "linear", "count": 5, "step": [600, 0, 0] },
   "material": "Steel",
   "tag": "Studs"
 }
@@ -83,6 +112,10 @@ Or simply `"Studs"` as a string inside `tags`. `"Layer0"` is built in.
   - `matrix3x3`: 9 finite numbers in **row-major** order `[m00, m01, m02, m10, m11, m12, m20, m21, m22]` (or nested 3×3 `[[...], [...], [...]]`). Must be non-singular (`|det| > 1e-12`).
   - `rotation`: `{"axis": [ax, ay, az], "angle_deg": degrees}` (non-zero axis, right-hand rule).
   - `scale`: non-zero uniform number or `[sx, sy, sz]` (composed as `R @ diag(sx, sy, sz)` when combined with `rotation`).
+- `array` (optional repetition with numbered names `{base}_{i}`):
+  - `linear`: `{"type": "linear", "count": n, "step": [dx, dy, dz]}`
+  - `grid`: `{"type": "grid", "counts": [nx, ny[, nz]], "steps": [[...], [...][, [...]]]}`
+  - `radial`: `{"type": "radial", "count": n, "center"?: [0,0,0], "axis"?: [0,0,1], "angle_deg"?: 360, "step_deg"?: deg, "rotate"?: true}`
 - Optional: `name`, `material`, `tag`, `hidden`, `attributes`.
 
 ### Definition
@@ -90,13 +123,14 @@ Or simply `"Studs"` as a string inside `tags`. `"Layer0"` is built in.
 {
   "name": "Wall_Panel_1",
   "is_group": true,
+  "shapes": [ { "type": "box", "size": [2400, 90, 2700] } ],
   "faces": [],
   "instances": [ ... ],
   "attributes": { "bim": { "role": "wall_panel" } }
 }
 ```
-- Required: `name` (unique non-empty string) and at least one `face` or one child `instance`.
-- Optional: `is_group` (`false` = component, `true` = group), `always_faces_camera`, `shadows_face_sun`, `faces`, `instances`, `attributes`.
+- Required: `name` (unique non-empty string) and at least one `face`, `shape`, or child `instance`.
+- Optional: `is_group` (`false` = component, `true` = group), `always_faces_camera`, `shadows_face_sun`, `faces`, `shapes`, `instances`, `attributes`.
 - Definitions may reference other definitions in any order; cyclic chains (`A -> B -> A`) are rejected during validation.
 
 ### Scene
