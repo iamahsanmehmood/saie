@@ -39,6 +39,17 @@ from openskp.export import obj as openskp_obj
 from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
+from su_mcp_bridge.core.plan_shapes import (
+    BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
+)
+from su_mcp_bridge.core.plan_shapes import (
+    create_builder_with_units,
+    expand_instance_array,
+    expand_shape_spec,
+    validate_face_geometry,
+    validate_texture_spec,
+)
+
 INCHES_TO_MM = 25.4
 INCHES_TO_M = 0.0254
 INCHES2_TO_MM2 = INCHES_TO_MM * INCHES_TO_MM  # 645.16
@@ -3115,12 +3126,6 @@ def compare_saved_file(
 # Tool 9: file_build (declarative JSON geometry plan -> .skp via OpenSKP)
 # ---------------------------------------------------------------------------
 
-_BUILD_UNIT_TO_INCHES: dict[str, float] = {
-    "mm": 1.0 / INCHES_TO_MM,
-    "m": 1.0 / INCHES_TO_M,
-    "in": 1.0,
-}
-
 _BUILD_TOP_KEYS = frozenset(
     {
         "units",
@@ -3130,11 +3135,12 @@ _BUILD_TOP_KEYS = frozenset(
         "tags",
         "definitions",
         "faces",
+        "shapes",
         "instances",
         "scenes",
     }
 )
-_BUILD_MATERIAL_KEYS = frozenset({"name", "color", "opacity", "attributes"})
+_BUILD_MATERIAL_KEYS = frozenset({"name", "color", "opacity", "texture", "attributes"})
 _BUILD_TAG_KEYS = frozenset({"name", "color", "hidden", "attributes"})
 _BUILD_DEF_KEYS = frozenset(
     {
@@ -3143,6 +3149,7 @@ _BUILD_DEF_KEYS = frozenset(
         "always_faces_camera",
         "shadows_face_sun",
         "faces",
+        "shapes",
         "instances",
         "attributes",
     }
@@ -3170,6 +3177,7 @@ _BUILD_INST_KEYS = frozenset(
         "matrix3x3",
         "rotation",
         "scale",
+        "array",
         "material",
         "tag",
         "hidden",
@@ -3446,9 +3454,28 @@ def _parse_instance_linear_matrix(
     )
 
 
+def _matmul3(
+    a: tuple[float, float, float, float, float, float, float, float, float],
+    b: tuple[float, float, float, float, float, float, float, float, float],
+) -> tuple[float, float, float, float, float, float, float, float, float]:
+    """Multiply two row-major 3x3 matrices."""
+    return (
+        a[0] * b[0] + a[1] * b[3] + a[2] * b[6],
+        a[0] * b[1] + a[1] * b[4] + a[2] * b[7],
+        a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+        a[3] * b[0] + a[4] * b[3] + a[5] * b[6],
+        a[3] * b[1] + a[4] * b[4] + a[5] * b[7],
+        a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+        a[6] * b[0] + a[7] * b[3] + a[8] * b[6],
+        a[6] * b[1] + a[7] * b[4] + a[8] * b[7],
+        a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+    )
+
+
 def _validate_face_spec(
     raw: Any,
     ctx: str,
+    units: str,
     unit_scale: float,
     valid_materials: set[str],
     valid_tags: set[str],
@@ -3473,6 +3500,7 @@ def _validate_face_spec(
         return None
 
     holes_out: list[list[tuple[float, float, float]]] = []
+    holes_valid_syntax = True
     holes_raw = raw.get("holes")
     if holes_raw is not None:
         if not isinstance(holes_raw, list):
@@ -3482,6 +3510,7 @@ def _validate_face_spec(
             if not isinstance(h_ring, list) or len(h_ring) < 3:
                 got = len(h_ring) if isinstance(h_ring, list) else type(h_ring).__name__
                 errors.append(f"{ctx}.holes[{h_idx}]: hole must have at least 3 points, got {got}")
+                holes_valid_syntax = False
                 continue
             ring_pts: list[tuple[float, float, float]] = []
             for p_idx, p in enumerate(h_ring):
@@ -3490,6 +3519,8 @@ def _validate_face_spec(
                     ring_pts.append(pt)
             if len(ring_pts) == len(h_ring):
                 holes_out.append(ring_pts)
+            else:
+                holes_valid_syntax = False
 
     mat_name = raw.get("material")
     if mat_name is not None and (not isinstance(mat_name, str) or mat_name not in valid_materials):
@@ -3509,6 +3540,12 @@ def _validate_face_spec(
         if flag in raw and not isinstance(raw[flag], bool):
             errors.append(f"{ctx}.{flag}: expected boolean, got {type(raw[flag]).__name__}")
 
+    auto_tri = bool(raw.get("auto_triangulate", False))
+    if auto_tri and holes_out:
+        errors.append(f"{ctx}: auto_triangulate=true cannot be combined with holes")
+    elif holes_valid_syntax:
+        validate_face_geometry(pts, holes_out, ctx, units, unit_scale, auto_tri, errors)
+
     attrs = _parse_attr_dicts(raw.get("attributes"), f"{ctx}.attributes", errors)
 
     return {
@@ -3521,7 +3558,7 @@ def _validate_face_spec(
         "soft_edges": bool(raw.get("soft_edges", False)),
         "smooth_edges": bool(raw.get("smooth_edges", False)),
         "hidden_edges": bool(raw.get("hidden_edges", False)),
-        "auto_triangulate": bool(raw.get("auto_triangulate", False)),
+        "auto_triangulate": auto_tri,
         "attribute_dicts": attrs,
     }
 
@@ -3534,16 +3571,16 @@ def _validate_instance_spec(
     valid_materials: set[str],
     valid_tags: set[str],
     errors: list[str],
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     if not isinstance(raw, dict):
         errors.append(f"{ctx}: expected an instance object, got {type(raw).__name__}")
-        return None
+        return []
     _check_unknown_keys(raw, _BUILD_INST_KEYS, ctx, errors)
 
     def_name = raw.get("definition")
     if not isinstance(def_name, str) or not def_name:
         errors.append(f"{ctx}.definition: required non-empty definition name")
-        return None
+        return []
     if def_name not in valid_defs:
         errors.append(f"{ctx}.definition: unknown definition {def_name!r}")
 
@@ -3572,7 +3609,7 @@ def _validate_instance_spec(
 
     attrs = _parse_attr_dicts(raw.get("attributes"), f"{ctx}.attributes", errors)
 
-    return {
+    base_inst = {
         "definition": def_name,
         "name": inst_name,
         "translation": translation,
@@ -3582,6 +3619,17 @@ def _validate_instance_spec(
         "hidden": bool(raw.get("hidden", False)),
         "attribute_dicts": attrs,
     }
+    if "array" in raw and raw["array"] is not None:
+        return expand_instance_array(
+            base_inst,
+            raw["array"],
+            ctx,
+            unit_scale,
+            _rodrigues_matrix3x3,
+            _matmul3,
+            errors,
+        )
+    return [base_inst]
 
 
 def _toposort_definitions(
@@ -3617,11 +3665,15 @@ def _toposort_definitions(
     return order
 
 
-def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
+def validate_build_plan(
+    plan: Any,
+    *,
+    plan_dir: pathlib.Path | None = None,
+) -> tuple[dict[str, Any] | None, list[str]]:
     """Validate and normalize a declarative ``file_build`` JSON geometry plan.
 
     Returns ``(normalized_plan, [])`` on success or ``(None, errors)`` on any
-    schema, numeric, reference, or cycle violation.
+    schema, numeric, geometry, texture, reference, or cycle violation.
     """
     errors: list[str] = []
     if not isinstance(plan, dict):
@@ -3632,6 +3684,7 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
     units = plan.get("units", "mm")
     if not isinstance(units, str) or units not in _BUILD_UNIT_TO_INCHES:
         errors.append(f"plan.units: expected one of 'mm', 'm', 'in', got {units!r}")
+        units = "mm"
         unit_scale = 1.0 / INCHES_TO_MM
     else:
         unit_scale = _BUILD_UNIT_TO_INCHES[units]
@@ -3639,12 +3692,17 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
     fmt = plan.get("format", "vff")
     if not isinstance(fmt, str) or fmt not in ("vff", "classic"):
         errors.append(f"plan.format: expected 'vff' or 'classic', got {fmt!r}")
+        fmt_for_tex = "vff"
+    else:
+        fmt_for_tex = fmt
 
     model_attrs = _parse_attr_dicts(plan.get("attributes"), "plan.attributes", errors)
 
-    # 1. Materials
+    # 1. Materials (solid RGB/RGBA or image texture with physical width_mm/height_mm)
     materials_out: list[dict[str, Any]] = []
     valid_materials: set[str] = set()
+    material_uv_sizes: dict[str, tuple[float, float] | None] = {}
+    plan_has_textures = False
     raw_materials = plan.get("materials", [])
     if not isinstance(raw_materials, list):
         errors.append("plan.materials: expected a list")
@@ -3662,10 +3720,17 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
             if name in valid_materials:
                 errors.append(f"{ctx}.name: duplicate material name {name!r}")
                 continue
-            if "color" not in m:
-                errors.append(f"{ctx}.color: required color")
+            has_color = "color" in m and m["color"] is not None
+            has_texture = "texture" in m and m["texture"] is not None
+            if not has_color and not has_texture:
+                errors.append(f"{ctx}: required 'color' or 'texture'")
                 continue
-            rgba = _parse_color_rgba(m["color"], f"{ctx}.color", errors)
+            rgba = _parse_color_rgba(m["color"], f"{ctx}.color", errors) if has_color else None
+            tex_spec = (
+                validate_texture_spec(m["texture"], f"{ctx}.texture", fmt_for_tex, plan_dir, errors)
+                if has_texture
+                else None
+            )
             opacity: float | None = None
             if "opacity" in m and m["opacity"] is not None:
                 op = _finite_number(m["opacity"], f"{ctx}.opacity", errors)
@@ -3676,11 +3741,20 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
                         opacity = op
             attrs = _parse_attr_dicts(m.get("attributes"), f"{ctx}.attributes", errors)
             valid_materials.add(name)
-            if rgba is not None:
+            if tex_spec is not None:
+                material_uv_sizes[name] = (
+                    tex_spec["applied_width_in"],
+                    tex_spec["applied_height_in"],
+                )
+                plan_has_textures = True
+            else:
+                material_uv_sizes[name] = None
+            if rgba is not None or tex_spec is not None:
                 materials_out.append(
                     {
                         "name": name,
                         "rgba": rgba,
+                        "texture": tex_spec,
                         "opacity": opacity,
                         "attribute_dicts": attrs,
                     }
@@ -3766,14 +3840,15 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
 
     # 4. Validate definition bodies
     defs_by_name: dict[str, dict[str, Any]] = {}
+    shape_count = 0
     for idx, d in enumerate(raw_defs):
         if not isinstance(d, dict):
             continue
-        ctx = f"definitions[{idx}]"
-        _check_unknown_keys(d, _BUILD_DEF_KEYS, ctx, errors)
         name = d.get("name")
         if not isinstance(name, str) or not name.strip() or name in defs_by_name:
             continue
+        ctx = f'definitions[{idx}] "{name}"'
+        _check_unknown_keys(d, _BUILD_DEF_KEYS, ctx, errors)
         for flag in ("is_group", "always_faces_camera", "shadows_face_sun"):
             if flag in d and not isinstance(d[flag], bool):
                 errors.append(f"{ctx}.{flag}: expected boolean, got {type(d[flag]).__name__}")
@@ -3785,10 +3860,37 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
         else:
             for f_idx, f_raw in enumerate(raw_def_faces):
                 f_spec = _validate_face_spec(
-                    f_raw, f"{ctx}.faces[{f_idx}]", unit_scale, valid_materials, valid_tags, errors
+                    f_raw,
+                    f"{ctx}.faces[{f_idx}]",
+                    units,
+                    unit_scale,
+                    valid_materials,
+                    valid_tags,
+                    errors,
                 )
                 if f_spec is not None:
                     def_faces.append(f_spec)
+
+        raw_def_shapes = d.get("shapes", [])
+        if not isinstance(raw_def_shapes, list):
+            errors.append(f"{ctx}.shapes: expected a list")
+        else:
+            for s_idx, s_raw in enumerate(raw_def_shapes):
+                shape_count += 1
+                def_faces.extend(
+                    expand_shape_spec(
+                        s_raw,
+                        f"{ctx}.shapes[{s_idx}]",
+                        units,
+                        unit_scale,
+                        valid_materials,
+                        valid_tags,
+                        material_uv_sizes,
+                        plan_has_textures,
+                        _parse_attr_dicts,
+                        errors,
+                    )
+                )
 
         def_insts: list[dict[str, Any]] = []
         raw_def_insts = d.get("instances", [])
@@ -3796,21 +3898,21 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
             errors.append(f"{ctx}.instances: expected a list")
         else:
             for i_idx, i_raw in enumerate(raw_def_insts):
-                i_spec = _validate_instance_spec(
-                    i_raw,
-                    f"{ctx}.instances[{i_idx}]",
-                    unit_scale,
-                    valid_defs,
-                    valid_materials,
-                    valid_tags,
-                    errors,
+                def_insts.extend(
+                    _validate_instance_spec(
+                        i_raw,
+                        f"{ctx}.instances[{i_idx}]",
+                        unit_scale,
+                        valid_defs,
+                        valid_materials,
+                        valid_tags,
+                        errors,
+                    )
                 )
-                if i_spec is not None:
-                    def_insts.append(i_spec)
 
-        if not raw_def_faces and not raw_def_insts:
+        if not raw_def_faces and not raw_def_shapes and not raw_def_insts:
             errors.append(
-                f"{ctx} ({name!r}): definition must contain at least one face or one child instance"
+                f"{ctx}: definition must contain at least one face, shape, or child instance"
             )
 
         attrs = _parse_attr_dicts(d.get("attributes"), f"{ctx}.attributes", errors)
@@ -3826,7 +3928,7 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
 
     def_order = _toposort_definitions(defs_by_name, errors)
 
-    # 5. Root faces & instances
+    # 5. Root faces, shapes & instances
     root_faces: list[dict[str, Any]] = []
     raw_root_faces = plan.get("faces", [])
     if not isinstance(raw_root_faces, list):
@@ -3834,10 +3936,37 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
     else:
         for f_idx, f_raw in enumerate(raw_root_faces):
             f_spec = _validate_face_spec(
-                f_raw, f"faces[{f_idx}]", unit_scale, valid_materials, valid_tags, errors
+                f_raw,
+                f"faces[{f_idx}]",
+                units,
+                unit_scale,
+                valid_materials,
+                valid_tags,
+                errors,
             )
             if f_spec is not None:
                 root_faces.append(f_spec)
+
+    raw_root_shapes = plan.get("shapes", [])
+    if not isinstance(raw_root_shapes, list):
+        errors.append("plan.shapes: expected a list")
+    else:
+        for s_idx, s_raw in enumerate(raw_root_shapes):
+            shape_count += 1
+            root_faces.extend(
+                expand_shape_spec(
+                    s_raw,
+                    f"shapes[{s_idx}]",
+                    units,
+                    unit_scale,
+                    valid_materials,
+                    valid_tags,
+                    material_uv_sizes,
+                    plan_has_textures,
+                    _parse_attr_dicts,
+                    errors,
+                )
+            )
 
     root_insts: list[dict[str, Any]] = []
     raw_root_insts = plan.get("instances", [])
@@ -3845,20 +3974,20 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
         errors.append("plan.instances: expected a list")
     else:
         for i_idx, i_raw in enumerate(raw_root_insts):
-            i_spec = _validate_instance_spec(
-                i_raw,
-                f"instances[{i_idx}]",
-                unit_scale,
-                valid_defs,
-                valid_materials,
-                valid_tags,
-                errors,
+            root_insts.extend(
+                _validate_instance_spec(
+                    i_raw,
+                    f"instances[{i_idx}]",
+                    unit_scale,
+                    valid_defs,
+                    valid_materials,
+                    valid_tags,
+                    errors,
+                )
             )
-            if i_spec is not None:
-                root_insts.append(i_spec)
 
-    if not raw_root_faces and not raw_root_insts:
-        errors.append("plan: model must contain at least one root face or one root instance")
+    if not raw_root_faces and not raw_root_shapes and not raw_root_insts:
+        errors.append("plan: model must contain at least one root face, shape, or root instance")
 
     # 6. Scenes
     scenes_out: list[dict[str, Any]] = []
@@ -3938,6 +4067,7 @@ def validate_build_plan(plan: Any) -> tuple[dict[str, Any] | None, list[str]]:
             "faces": root_faces,
             "instances": root_insts,
             "scenes": scenes_out,
+            "shape_count": shape_count,
         },
         [],
     )
@@ -4117,24 +4247,28 @@ def file_build(
     overwrite: bool = False,
     *,
     plan_path: str | None = None,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Build and write a new ``.skp`` file from a declarative JSON geometry plan.
 
     Accepts either an in-memory ``plan`` dict or ``plan_path`` pointing to a JSON file
     on disk. Uses OpenSKP's public writer (``openskp.create_vff()`` or
-    ``openskp.create()``). Validates the full plan before touching disk, never
-    overwrites an existing file unless ``overwrite=True``, and reports any non-closed
-    definitions, doubled faces, or duplicate coincident instances as advisory
-    ``warnings`` in the reply.
+    ``openskp.create()``). Validates the full plan before touching disk (and supports
+    ``dry_run=True`` to validate without writing), sets the model's display units from
+    ``plan["units"]``, never overwrites an existing file unless ``overwrite=True``,
+    and reports any non-closed definitions, doubled faces, or duplicate coincident
+    instances as advisory ``warnings`` in the reply.
     """
     if plan is not None and plan_path is not None and str(plan_path).strip():
         return {"error": "Specify either plan or plan_path, not both."}
 
+    plan_dir: pathlib.Path | None = None
     if plan is None:
         if plan_path is None or not str(plan_path).strip():
             return {"error": "Either plan (dict) or plan_path (JSON file path) is required."}
         try:
             src_plan = pathlib.Path(plan_path).expanduser().resolve()
+            plan_dir = src_plan.parent
             raw_text = src_plan.read_text(encoding="utf-8")
         except OSError as exc:
             return {"error": f"Failed to read plan_path {plan_path!r}: {exc}"}
@@ -4147,56 +4281,122 @@ def file_build(
         plan = loaded
 
     out_str = (out_path or "").strip()
-    if not out_str:
-        return {"error": "out_path is required and must end with '.skp'."}
-    try:
-        dst = pathlib.Path(out_str).expanduser().resolve()
-    except OSError as exc:
-        return {"error": f"Invalid out_path {out_path!r}: {exc}"}
+    dst: pathlib.Path | None = None
+    if not dry_run:
+        if not out_str:
+            return {"error": "out_path is required and must end with '.skp'."}
+        try:
+            dst = pathlib.Path(out_str).expanduser().resolve()
+        except OSError as exc:
+            return {"error": f"Invalid out_path {out_path!r}: {exc}"}
 
-    if dst.exists() and dst.is_dir():
-        return {
-            "error": f"out_path is a directory, not a .skp file: {dst}",
-            "output_path": str(dst),
-        }
-    if dst.suffix.lower() != ".skp":
-        ext = dst.suffix or "<none>"
-        return {
-            "error": f"out_path must have a '.skp' extension, got {ext!r}: {dst}",
-            "output_path": str(dst),
-        }
-    if dst.exists() and not overwrite:
-        return {
-            "error": (
-                f"Refusing to overwrite existing file: {dst} (pass overwrite=True to replace it)."
-            ),
-            "output_path": str(dst),
-        }
+        if dst.exists() and dst.is_dir():
+            return {
+                "error": f"out_path is a directory, not a .skp file: {dst}",
+                "output_path": str(dst),
+            }
+        if dst.suffix.lower() != ".skp":
+            ext = dst.suffix or "<none>"
+            return {
+                "error": f"out_path must have a '.skp' extension, got {ext!r}: {dst}",
+                "output_path": str(dst),
+            }
+        if dst.exists() and not overwrite:
+            return {
+                "error": (
+                    f"Refusing to overwrite existing file: {dst} (pass overwrite=True to replace it)."
+                ),
+                "output_path": str(dst),
+            }
+    elif out_str:
+        try:
+            dst = pathlib.Path(out_str).expanduser().resolve()
+        except OSError as exc:
+            return {"error": f"Invalid out_path {out_path!r}: {exc}"}
 
-    normalized, errors = validate_build_plan(plan)
+    normalized, errors = validate_build_plan(plan, plan_dir=plan_dir)
     if errors or normalized is None:
         return {
             "error": f"Invalid build plan ({len(errors)} error(s)): {errors[0]}",
             "validation_errors": errors,
         }
 
+    # Count recursive placed instances and faces (definitions_order is child-before-parent)
+    defs_by_name = normalized["definitions_by_name"]
+    memo: dict[str, tuple[int, int]] = {}
+    for def_name in normalized["definitions_order"]:
+        spec = defs_by_name[def_name]
+        f_cnt = len(spec["faces"])
+        i_cnt = 0
+        for child in spec["instances"]:
+            cf, ci = memo[child["definition"]]
+            f_cnt += cf
+            i_cnt += 1 + ci
+        memo[def_name] = (f_cnt, i_cnt)
+
+    total_faces = len(normalized["faces"])
+    total_instances = 0
+    for inst in normalized["instances"]:
+        cf, ci = memo[inst["definition"]]
+        total_faces += cf
+        total_instances += 1 + ci
+
+    counts_summary = {
+        "materials": len(normalized["materials"]),
+        "tags": len(normalized["tags"]) + 1,  # includes Layer0
+        "definitions": len(normalized["definitions_order"]),
+        "shapes": normalized.get("shape_count", 0),
+        "root_instances": len(normalized["instances"]),
+        "total_instances": total_instances,
+        "root_faces": len(normalized["faces"]),
+        "total_faces": total_faces,
+        "scenes": len(normalized["scenes"]),
+    }
+
+    if dry_run:
+        geom_check, warnings = _check_built_plan_geometry(normalized)
+        res_dry: dict[str, Any] = {
+            "status": "valid",
+            "dry_run": True,
+            "format": normalized["format"],
+            "units": normalized["units"],
+            "counts": counts_summary,
+            "geometry_check": geom_check,
+            "warnings": warnings,
+        }
+        if dst is not None:
+            res_dry["output_path"] = str(dst)
+        return res_dry
+
+    assert dst is not None
     fmt = normalized["format"]
     try:
-        if fmt == "classic":
-            builder: Any = openskp.create(attribute_dicts=normalized["attribute_dicts"])
-        else:
-            builder = openskp.create_vff()
-            if normalized["attribute_dicts"]:
-                builder.set_model_attributes(attribute_dicts=normalized["attribute_dicts"])
+        builder = create_builder_with_units(fmt, normalized["units"], normalized["attribute_dicts"])
 
         mat_ids: dict[str, int] = {}
         for m in normalized["materials"]:
-            mat_ids[m["name"]] = builder.add_material(
-                m["name"],
-                m["rgba"],
-                opacity=m["opacity"],
-                attribute_dicts=m["attribute_dicts"],
-            )
+            if m["texture"] is not None:
+                tex = m["texture"]
+                tex_kwargs: dict[str, Any] = {
+                    "applied_width": tex["applied_width_in"],
+                    "applied_height": tex["applied_height_in"],
+                    "opacity": m["opacity"],
+                    "attribute_dicts": m["attribute_dicts"],
+                }
+                if fmt == "vff" and m["rgba"] is not None:
+                    tex_kwargs["average_color"] = m["rgba"]
+                mat_ids[m["name"]] = builder.add_texture_material(
+                    m["name"],
+                    tex["path"],
+                    **tex_kwargs,
+                )
+            else:
+                mat_ids[m["name"]] = builder.add_material(
+                    m["name"],
+                    m["rgba"],
+                    opacity=m["opacity"],
+                    attribute_dicts=m["attribute_dicts"],
+                )
 
         tag_ids: dict[str, int] = {}
         for t in normalized["tags"]:
@@ -4208,6 +4408,9 @@ def file_build(
             )
 
         def _emit_face(target: Any, f: dict[str, Any]) -> None:
+            face_kwargs: dict[str, Any] = {}
+            if f.get("front_uv") is not None:
+                face_kwargs["front_uv"] = f["front_uv"]
             target.add_face(
                 f["points"],
                 material=mat_ids[f["material"]] if f["material"] is not None else None,
@@ -4222,6 +4425,7 @@ def file_build(
                 auto_triangulate=f["auto_triangulate"],
                 holes=f["holes"],
                 attribute_dicts=f["attribute_dicts"],
+                **face_kwargs,
             )
 
         def _emit_instance(target: Any, inst: dict[str, Any], def_map: dict[str, Any]) -> None:
@@ -4237,7 +4441,6 @@ def file_build(
             )
 
         def_builders: dict[str, Any] = {}
-        defs_by_name = normalized["definitions_by_name"]
         for def_name in normalized["definitions_order"]:
             d_spec = defs_by_name[def_name]
             with builder.add_component_definition(
@@ -4288,25 +4491,6 @@ def file_build(
             "output_path": str(dst),
         }
 
-    # Count recursive placed instances and faces written (definitions_order is child-before-parent)
-    memo: dict[str, tuple[int, int]] = {}
-    for def_name in normalized["definitions_order"]:
-        spec = defs_by_name[def_name]
-        f_cnt = len(spec["faces"])
-        i_cnt = 0
-        for child in spec["instances"]:
-            cf, ci = memo[child["definition"]]
-            f_cnt += cf
-            i_cnt += 1 + ci
-        memo[def_name] = (f_cnt, i_cnt)
-
-    total_faces = len(normalized["faces"])
-    total_instances = 0
-    for inst in normalized["instances"]:
-        cf, ci = memo[inst["definition"]]
-        total_faces += cf
-        total_instances += 1 + ci
-
     geom_check, warnings = _check_built_plan_geometry(normalized)
 
     return {
@@ -4315,16 +4499,7 @@ def file_build(
         "size_bytes": dst.stat().st_size if dst.exists() else 0,
         "format": fmt,
         "units": normalized["units"],
-        "counts": {
-            "materials": len(normalized["materials"]),
-            "tags": len(normalized["tags"]) + 1,  # includes Layer0
-            "definitions": len(normalized["definitions_order"]),
-            "root_instances": len(normalized["instances"]),
-            "total_instances": total_instances,
-            "root_faces": len(normalized["faces"]),
-            "total_faces": total_faces,
-            "scenes": len(normalized["scenes"]),
-        },
+        "counts": counts_summary,
         "geometry_check": geom_check,
         "warnings": warnings,
     }

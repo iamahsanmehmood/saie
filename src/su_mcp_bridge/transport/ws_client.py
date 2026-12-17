@@ -404,7 +404,9 @@ class SketchUpWSClient:
             raise BridgeConnectionError(
                 f"SketchUp bridge on locked port {self._locked_port} ({self.uri}) "
                 f"stopped answering after {self.MAX_RECONNECT_ATTEMPTS} attempts; "
-                f"refusing to switch to another SketchUp instance: {last_err}"
+                f"refusing to switch to another SketchUp instance. Open that model in "
+                f"SketchUp again on port {self._locked_port}, or restart the MCP server "
+                f"(or create a new SketchUpWSClient) to connect to another window: {last_err}"
             ) from last_err
 
         tried_desc = (

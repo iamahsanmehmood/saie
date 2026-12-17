@@ -58,6 +58,13 @@
         "$ref": "#/$defs/face"
       }
     },
+    "shapes": {
+      "type": "array",
+      "description": "Optional root-level ready-made parametric solid shapes.",
+      "items": {
+        "$ref": "#/$defs/shape"
+      }
+    },
     "instances": {
       "type": "array",
       "description": "Root-level placed component or group instances.",
@@ -116,13 +123,24 @@
       },
       "description": "Map of attribute dictionary name -> {key: scalar value}."
     },
+    "materialTexture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "width_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "height_mm": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
     "material": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "color"],
+      "required": ["name"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "color": { "$ref": "#/$defs/rgbOrRgba" },
+        "texture": { "$ref": "#/$defs/materialTexture" },
         "opacity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
         "attributes": { "$ref": "#/$defs/attributeDictionaries" }
       }
@@ -205,7 +223,30 @@
           ],
           "description": "Non-zero uniform scale or [sx, sy, sz] axis scale. Mutually exclusive with matrix3x3."
         },
+        "array": { "$ref": "#/$defs/instanceArray" },
         "material": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "hidden": { "type": "boolean", "default": false },
+        "attributes": { "$ref": "#/$defs/attributeDictionaries" }
+      }
+    },
+    "instanceArray": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["linear", "grid", "radial"] }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["box", "extrude", "cylinder", "cone", "sphere", "revolve", "sweep"]
+        },
+        "material": { "type": "string", "minLength": 1 },
+        "back_material": { "type": "string", "minLength": 1 },
         "tag": { "type": "string", "minLength": 1 },
         "hidden": { "type": "boolean", "default": false },
         "attributes": { "$ref": "#/$defs/attributeDictionaries" }
@@ -223,6 +264,10 @@
         "faces": {
           "type": "array",
           "items": { "$ref": "#/$defs/face" }
+        },
+        "shapes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/shape" }
         },
         "instances": {
           "type": "array",

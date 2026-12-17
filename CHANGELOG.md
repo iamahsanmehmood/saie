@@ -6,6 +6,19 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Ready-Made Shapes, Instance Arrays & Textured Materials in `file_build` (`d/plan-shapes`)
+- **Parametric `shapes` in `file_build` (`src/su_mcp_bridge/core/plan_shapes.py`):** Added closed, outward-wound solid shape primitives usable in both `definitions` and the root plan `shapes` list:
+  - `box` (`origin`/`size`/`centered` or `min`/`max`), `extrude` (2D `xy`/`xz`/`yz` or 3D coplanar outline + inner `holes`, along any orthogonal or oblique vector), `cylinder`, `cone` (pointed and truncated frustum), `sphere`, `revolve` (full 360° or capped partial outline rotated around an axis), and `sweep` (circular radius or 2D profile + optional holes swept along a twist-free Bishop-frame mitered 3D path, open or `closed=True`).
+  - Rounded surfaces (`cylinder`, `cone`, `sphere`, `revolve`, `radius` `sweep`, and smooth extruded arcs) mark curved seams `soft_edges=True, smooth_edges=True` while keeping flat cap rims sharp; verified against analytical volume and surface-area formulas across plain, 3D-rotated, and negatively scaled (mirrored) placements and opened with SketchUp 2025's C library (`SketchUpAPI.dll`).
+  - Rewrote the `single_room_house` brief (`evals/single_room_house/shapes_plan.json`, 4,925 bytes vs 40,925 bytes raw faces — 8.3× smaller) passing all 8/8 eval checks.
+- **Instance `array` expansion:** Added `linear`, 2D/3D `grid`, and `radial` (full or partial arc, with `rotate=True/False`) arrays on instances generating numbered names (`Name_1`, `Grid_1_2`, etc.).
+- **Textured materials & real-world mm UVs:** Extended `materials` with optional `"texture": {"path", "width_mm", "height_mm"}` (PNG/JPEG for `"vff"`, PNG/JPEG/TIFF for `"classic"`), embedding images cleanly and mapping metric `front_uv` coordinates across all shapes (both directly painted and instance-painted).
+- **Pre-write geometry validation, display units & `--dry-run`:**
+  - `validate_build_plan` now checks coplanarity, collinearity/degeneracy, outer-loop self-intersection, hole containment/boundary crossing, and hole-to-hole overlap BEFORE touching disk, reporting every bad face with its JSON path in the plan's declared units.
+  - `file_build` propagates `plan["units"]` (`mm`, `m`, `in`) to the `.skp` model's display units for both `"vff"` and `"classic"` formats, adds `dry_run=True` (`saie file build --dry-run`), and prints `--overwrite` in CLI overwrite refusal errors.
+- **Sticky-lock error guidance (`src/su_mcp_bridge/transport/ws_client.py`):** Added actionable recovery steps (re-open that model in SketchUp on the locked port, or restart the MCP server / create a new `SketchUpWSClient` to connect to another window) when the locked SketchUp port stops answering.
+- **Docs & skills:** Updated `docs/FILE_BUILD_SCHEMA.md` (including coplanarity, CCW front-face winding, and `soft_edges` / `smooth_edges` / `auto_triangulate`), `docs/file_build_plan.schema.json`, `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, and `skills/sketchup-modelling/SKILL.md`.
+
 ### Fixed — Live Bridge WebSocket Ping/Pong, Stale Port Fallback & `component.place` Rotation; Big-Model MCP Defaults
 - **WebSocket Ping/Pong handling (`ruby_plugin/su_mcp_bridge/transport.rb`):** Answered RFC 6455 Ping frames (opcode `9`) with Pong frames (opcode `10`) echoing the payload, ignored Pong frames (`10`) cleanly instead of passing control frames to the JSON-RPC dispatcher, drained control frames in `poll` without delaying queued requests, and added clean `close` / optional `write_port_file: false` support.
 - **Bridge client resilience (`src/su_mcp_bridge/transport/ws_client.py`):**
