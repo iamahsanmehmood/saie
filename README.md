@@ -376,6 +376,18 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
 
 ---
 
+## Custom work
+
+Want Claude or another AI assistant to work inside your own design software,
+or SAIE extended for your firm's standards, components and drawing rules?
+I build custom MCP servers and AI tools for SketchUp, CAD and BIM.
+
+Reach me on [Upwork](https://www.upwork.com/freelancers/~013b870f45cd7e4345) or
+[Fiverr](https://www.fiverr.com/me_ahsanmehmood) with what you need, and I'll reply
+with a fixed price.
+
+---
+
 ## License & Author
 
 [MIT](LICENSE) — © 2026 **Ahsan Mehmood** ([@iamahsanmehmood](https://github.com/iamahsanmehmood)).
