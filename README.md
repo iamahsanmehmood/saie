@@ -26,11 +26,32 @@ SAIE connects **Claude Desktop, Claude Code, Cursor, Cline, Ollama, and CLI work
 
 ### Built with SAIE
 
+<div align="center">
+<img src="docs/images/saie-villa.gif" width="720" alt="A two-storey villa assembles part by part, then turns into its own light steel frame"/>
+</div>
+
+**Watch the two-minute film:**
+
+https://github.com/user-attachments/assets/2b38c108-3a05-417a-89bd-c0db39dc8ae9
+
+An AI agent built this villa from one written request, offline, without SketchUp. It then looked at its own work and corrected it:
+
+| | First version | After the agent's review |
+|---|---|---|
+| Placed components and groups | 922 | 1,201 |
+| Faces | 13,349 | 15,835 |
+| Balcony roof | nothing holding it up | three posts |
+| Way into the shower | 350 mm | 750 mm |
+
+The agent opened 87 pictures of the model in ten minutes to find these. An agent then built a light steel frame for the same villa: 995 members in 38 wall panels, a floor and a roof. `saie file build` flagged 16 parts that were not closed solids, and the agent repaired all 16. The frame shows modelling and checking only: its sections are assumed, not engineered.
+
 | Garden side | Ground floor, with the roof and upper floor hidden |
 |---|---|
 | ![Two-storey white villa with a glass-railed balcony, a terrace and a pool](docs/images/villa-garden.jpg) | ![View into the ground floor: living room, dining table, kitchen with an island, and stairs](docs/images/villa-ground-floor.jpg) |
 
-An AI agent built this villa from one written request, offline, without SketchUp: 922 placed components and groups and 13,349 faces in one `.skp` file. The agent wrote its own 546-line Python script to generate the JSON plan, and `saie file build` turned that plan into the file. The pictures were rendered in Blender from SAIE's GLB export. Ready-made shapes and building parts, so that an agent does not need its own script, are the next step.
+The agent wrote its own Python script to generate the JSON plan, and `saie file build` turned that plan into the `.skp` file. The pictures and the film were rendered in Blender from SAIE's GLB export. Ready-made shapes were added to `file_build` after this villa was made ([docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md)); ready-made building parts are the next step.
+
+<sub>Film music: "Horizons" by Scott Buckley, www.scottbuckley.com.au, CC BY 4.0.</sub>
 
 ### What Ships Today
 
