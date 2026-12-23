@@ -43,9 +43,11 @@ from su_mcp_bridge.core.plan_shapes import (
     BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
 )
 from su_mcp_bridge.core.plan_shapes import (
+    MEMBER_ATTRIBUTE_DICT,
     create_builder_with_units,
     expand_instance_array,
     expand_shape_spec,
+    member_attributes,
     validate_face_geometry,
     validate_texture_spec,
 )
@@ -3916,6 +3918,10 @@ def validate_build_plan(
             )
 
         attrs = _parse_attr_dicts(d.get("attributes"), f"{ctx}.attributes", errors)
+        if not raw_def_faces and not raw_def_insts:
+            member = member_attributes(raw_def_shapes, unit_scale)
+            if member and all(dict_name != MEMBER_ATTRIBUTE_DICT for dict_name, _ in attrs):
+                attrs = (*attrs, (MEMBER_ATTRIBUTE_DICT, member))
         defs_by_name[name] = {
             "name": name,
             "is_group": bool(d.get("is_group", False)),

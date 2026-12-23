@@ -1761,6 +1761,12 @@ def cmd_file(args):
                 **result,
                 "error": result["error"].replace("overwrite=True", "--overwrite"),
             }
+        if not as_json and len(result.get("validation_errors", [])) > 1:
+            problems = result["validation_errors"]
+            result = {
+                "error": f"Invalid build plan ({len(problems)} error(s)):\n  "
+                + "\n  ".join(problems)
+            }
         _emit_file_result(result, as_json)
         if as_json:
             return

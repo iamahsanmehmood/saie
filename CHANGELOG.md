@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Beams, Columns and Studs by Section Name in `file_build`
+- **`member` shape (`src/su_mcp_bridge/core/sections.py`, `plan_shapes.py`):** `{"type": "member", "section": "IPE 200", "start": [...], "end": [...]}` builds a closed solid with the real profile, with `align`, `roll_deg` and `up`. Knows IPE, HEA/HEB/HEM, UPE, UPN, angles, SHS/RHS/CHS, HSS, common W shapes, SSMA studs and tracks, lipped channels and US lumber. An unknown name fails before writing and lists the nearest sizes.
+- A definition that is exactly one `member` carries its section, length and mass in a `saie_member` attribute dictionary. Every table row is tested against its published mass per metre.
+- `saie file build` prints every problem in an invalid plan, not only the first one.
+
 ### Added — Ready-Made Shapes, Instance Arrays & Textured Materials in `file_build` (`d/plan-shapes`)
 - **Parametric `shapes` in `file_build` (`src/su_mcp_bridge/core/plan_shapes.py`):** Added closed, outward-wound solid shape primitives usable in both `definitions` and the root plan `shapes` list:
   - `box` (`origin`/`size`/`centered` or `min`/`max`), `extrude` (2D `xy`/`xz`/`yz` or 3D coplanar outline + inner `holes`, along any orthogonal or oblique vector), `cylinder`, `cone` (pointed and truncated frustum), `sphere`, `revolve` (full 360° or capped partial outline rotated around an axis), and `sweep` (circular radius or 2D profile + optional holes swept along a twist-free Bishop-frame mitered 3D path, open or `closed=True`).
