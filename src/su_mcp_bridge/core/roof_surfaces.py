@@ -25,6 +25,9 @@ Point3 = tuple[float, float, float]
 Plane = tuple[float, float, float]
 
 _MAX_RECT_CORNERS = 40
+# In grid steps: corners closer than this are one corner. Three planes that cross at a flat
+# angle meet several steps apart once each crossing is rounded to the grid.
+_SAME_CORNER = 30
 
 
 class SurfaceError(ValueError):
@@ -69,36 +72,76 @@ class Mesh:
 
     def __init__(self, facets: Iterable[Facet], tolerance: float, seeds: Iterable[Point2] = ()):
         self.tolerance = tolerance
+        self.near = _SAME_CORNER * tolerance
+        facets, seeds = list(facets), list(seeds)
+        for _ in range(10):
+            pinched = self._lay(facets, seeds)
+            if pinched is None:
+                break
+            facets = pinched
+        else:
+            raise SurfaceError("the roof surfaces are too intricate")
+        starts = [p for p, _ in self.boundary()]
+        if len(set(starts)) < len(starts):
+            x, y = next(p for i, p in enumerate(starts) if p in starts[:i])
+            raise SurfaceError(f"the edge of the roof touches itself at ({x:g}, {y:g})")
+
+    def _lay(self, facets: list[Facet], seeds: list[Point2]) -> list[Facet] | None:
+        """Make the faces, or return the facets with one that touches itself cut in two."""
         self.nodes: list[Point2] = []
         self._cells: dict[tuple[int, int], list[int]] = {}
         self._heights: dict[Point2, float] = {}
         self.faces: list[MeshFace] = []
         for p in seeds:
             self._node(p)
-        rings: list[tuple[Plane, list[list[Point2]]]] = []
+        rings: list[tuple[Facet, list[list[Point2]]]] = []
         for facet in facets:
             area = orient(facet.area)
             loops = [self._loop(r.coords) for r in (area.exterior, *area.interiors)]
             if len(loops[0]) >= 3:
-                rings.append((facet.plane, [r for r in loops if len(r) >= 3]))
-        for plane, loops in rings:
+                rings.append((facet, [r for r in loops if len(r) >= 3]))
+        for facet, loops in rings:
             full = [self._with_nodes_between(loop) for loop in loops]
-            for p in itertools.chain(*full):
-                z = height_at(plane, p)
-                if abs(self._heights.setdefault(p, z) - z) > 100 * tolerance:
+            corners = list(itertools.chain(*full))
+            if len(set(corners)) < len(corners):
+                node = next(p for i, p in enumerate(corners) if p in corners[:i])
+                return [f for f in facets if f is not facet] + self._split(facet, node)
+            for p in corners:
+                z = height_at(facet.plane, p)
+                if abs(self._heights.setdefault(p, z) - z) > 1000 * self.tolerance:
                     raise SurfaceError(
                         f"two roof surfaces do not meet at ({p[0]:g}, {p[1]:g}): "
                         f"{self._heights[p]:.4g} and {z:.4g} high"
                     )
             self.faces.append(MeshFace(full[0], full[1:]))
+        return None
+
+    def _split(self, facet: Facet, p: Point2) -> list[Facet]:
+        """Cut a facet along a line through ``p`` that really divides it."""
+        x0, y0, x1, y1 = facet.area.bounds
+        whole = (x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+        pieces: list[Polygon] = []
+        for axis in (0, 1):
+            low, high = list(whole), list(whole)
+            low[axis + 2] = high[axis] = p[axis]
+            pieces = [
+                piece
+                for half in (low, high)
+                for piece in _polygons(
+                    _cut(facet.area, shapely.box(*half), self.tolerance), self.tolerance
+                )
+            ]
+            if len(pieces) > 1:
+                break
+        return [Facet(piece, facet.plane) for piece in pieces]
 
     def _node(self, p: Sequence[float]) -> Point2:
         """The shared corner at ``p``: one that is already there, or a new one."""
-        size = 4 * self.tolerance
+        size = self.near
         cx, cy = math.floor(p[0] / size), math.floor(p[1] / size)
         for i, j in itertools.product((-1, 0, 1), repeat=2):
             for k in self._cells.get((cx + i, cy + j), ()):
-                if math.dist(self.nodes[k], p[:2]) <= 3 * self.tolerance:
+                if math.dist(self.nodes[k], p[:2]) <= self.near:
                     return self.nodes[k]
         node = (float(p[0]), float(p[1]))
         self._cells.setdefault((cx, cy), []).append(len(self.nodes))
@@ -121,7 +164,7 @@ class Mesh:
         length = math.hypot(dx, dy)
         if length == 0:
             return []
-        near = 3 * self.tolerance
+        near = self.near
         found = []
         for node in self.nodes:
             x, y = node[0] - p[0], node[1] - p[1]
@@ -440,21 +483,63 @@ def _right_angled(
         )
     # Each rectangle has its own ridge. The longer side is tried first; a short wing may need
     # its ridge the other way to run into the main roof.
-    choices = []
-    for r in rectangles:
-        along = longer_side(r)
-        choices.append((along, (-along[1], along[0])))
-    if len(choices) > 6:
-        raise SurfaceError("the outline has too many wings for a ready-made gable roof")
-    for turned in sorted(itertools.product((0, 1), repeat=len(choices)), key=sum):
-        pieces = [
-            lowest(_grown(r, overhang), gable_planes(r, slope, base, c[t], None), tolerance)
-            for r, c, t in zip(rectangles, choices, turned, strict=True)
-        ]
+    if len(rectangles) > 6:
+        raise SurfaceError(
+            "the outline has too many wings for a ready-made gable roof; give 'direction' for one "
+            "ridge over everything"
+        )
+    boxes = [(*r[0], *r[2]) for r in rectangles]
+    longer = [0 if b[2] - b[0] >= b[3] - b[1] - 1e-9 else 1 for b in boxes]
+    whole = _grown(outline, overhang)
+    for turned in sorted(itertools.product((0, 1), repeat=len(boxes)), key=sum):
+        axes = [a ^ t for a, t in zip(longer, turned, strict=True)]
+        pieces = []
+        for r, axis, area in zip(
+            rectangles, axes, _wing_areas(boxes, axes, overhang, tolerance), strict=True
+        ):
+            along = (1.0, 0.0) if axis == 0 else (0.0, 1.0)
+            if area is not None:
+                planes = gable_planes(r, slope, base, along, None)
+                pieces.append(lowest(area, planes, tolerance))
         facets = highest(pieces, tolerance)
         try:
             Mesh(facets, tolerance)
         except SurfaceError:
             continue
-        return facets
-    raise SurfaceError("the gables of this outline do not run into each other")
+        if abs(sum(f.area.area for f in facets) - whole.area) < 1e-6 * whole.area:
+            return facets
+    raise SurfaceError(
+        "the gables of this outline do not run into each other; give 'direction' for one ridge over "
+        "everything"
+    )
+
+
+def _wing_areas(
+    boxes: list[tuple[float, ...]], axes: list[int], overhang: float, tolerance: float
+) -> list[Polygon | None]:
+    """What each gable covers. A wing that ends at the eave of a wider one stops at its ridge.
+
+    Otherwise the wing would run through and show a gable on the far side, above the wall.
+    """
+    ends = [list(b) for b in boxes]
+    grow = [[-overhang, -overhang, overhang, overhang] for _ in boxes]
+    half = [(b[3 - a] - b[1 - a]) / 2 for b, a in zip(boxes, axes, strict=True)]
+    order = sorted(range(len(boxes)), key=lambda i: -round(half[i] / (10 * tolerance)))
+    near = 20 * tolerance
+    for place, i in enumerate(order):
+        along, across = axes[i], 1 - axes[i]
+        for side, j in itertools.product((along, along + 2), order[:place]):
+            if (
+                axes[j] == across
+                and grow[i][side] != 0.0
+                and abs(boxes[i][side] - boxes[j][side]) < near
+                and ends[j][across] < boxes[i][across] + near
+                and ends[j][across + 2] > boxes[i][across + 2] - near
+            ):
+                ends[i][side] = (boxes[j][along] + boxes[j][along + 2]) / 2
+                grow[i][side] = 0.0
+    areas: list[Polygon | None] = []
+    for e, g, axis in zip(ends, grow, axes, strict=True):
+        x0, y0, x1, y1 = (u + v for u, v in zip(e, g, strict=True))
+        areas.append(shapely.box(x0, y0, x1, y1) if e[axis + 2] - e[axis] > near else None)
+    return areas

@@ -25,7 +25,7 @@ import dataclasses
 import difflib
 import itertools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
@@ -855,7 +855,7 @@ class _PartExpander:
                 surface.mesh()
             except SurfaceError as exc:
                 self.errors.append(
-                    f'{ctx}: {exc}. Give the roof surfaces yourself with "form": "free", or '
+                    f'{ctx}: {exc}. Or give the roof surfaces yourself with "form": "free", or '
                     "combine several roofs"
                 )
                 return None
@@ -866,6 +866,11 @@ class _PartExpander:
             return None
         if holes:
             surface = surface.without([Polygon(h) for h in holes])
+            try:
+                surface.mesh()
+            except SurfaceError as exc:
+                self.errors.append(f"{ctx}.holes: {exc}")
+                return None
         rise = thickness * math.hypot(1.0, slope)
         return _Roof(ctx, raw, name, form, surface, rise, thickness, pitch, outline)
 
@@ -923,6 +928,14 @@ class _PartExpander:
             return None
         return surface
 
+    def roof_over(self, wall: _Wall, roof: _Roof, corners: Iterable[Point2] = ()) -> Mesh | None:
+        """The part of the roof above a wall."""
+        try:
+            return roof.surface.mesh(wall.footprint(), corners)
+        except SurfaceError as exc:
+            self.errors.append(f'{wall.ctx}.up_to: does not fit under "{roof.name}": {exc}')
+            return None
+
     def raise_walls(self, walls: list[_Wall], roofs: list[_Roof]) -> None:
         """Heights of the walls that run up to a roof."""
         for wall in walls:
@@ -941,11 +954,32 @@ class _PartExpander:
                     f"not at ({self.number_of(x)}, {self.number_of(y)})"
                 )
                 continue
-            heights = [z - wall.base for z in roof.surface.mesh(area).heights]
+            mesh = self.roof_over(wall, roof)
+            if mesh is None:
+                continue
+            heights = [z - wall.base for z in mesh.heights]
             wall.height, wall.low_height, wall.roof = max(heights), min(heights), roof
-            if wall.low_height < _MIN_GAP_MM * self.mm:
+            foot = -wall.cover
+            speck = 0.01 * self.mm
+            if wall.low_height < foot - speck or wall.height < foot + self.mm:
                 self.errors.append(
-                    f'{wall.ctx}.up_to: "{roof.name}" comes down to or below the foot of the wall'
+                    f'{wall.ctx}.up_to: "{roof.name}" comes down below the foot of the wall, by up '
+                    f"to {self.size(max(foot - wall.low_height, 0.0))}"
+                )
+                continue
+            # The wall may taper to nothing at an eave, but not across its middle
+            low = {c for c in mesh.nodes if mesh.height(c) - wall.base < foot + speck}
+            sides = {frozenset(e) for e in mesh.boundary()}
+            inner = {
+                frozenset(e)
+                for f in mesh.faces
+                for ring in (f.outer, *f.holes)
+                for e in zip(ring, [*ring[1:], ring[0]], strict=True)
+            } - sides
+            if any(e <= low for e in inner):
+                self.errors.append(
+                    f'{wall.ctx}.up_to: "{roof.name}" touches the foot of the wall part of the '
+                    "way; split the wall there"
                 )
 
     # -- walls: meeting each other ------------------------------------------
@@ -971,43 +1005,76 @@ class _PartExpander:
                 > self.mm
             ]
 
+        def stack(i: int, end: int) -> list[_Wall]:
+            """Walls standing on each other that together hide the end of a higher wall."""
+            wall = walls[i]
+            tol = self.mm
+            around = [
+                w
+                for k, w in enumerate(walls)
+                if k != i
+                and end in ends_inside(wall, w.footprint())
+                and not ends_inside(w, wall.footprint())
+            ]
+            level, used = wall.base - wall.cover, []
+            while level < wall.base + wall.height - tol:
+                for w in around:
+                    same_roof = wall.roof is not None and wall.roof is w.roof
+                    reach = math.inf if same_roof else w.base + w.low_height
+                    if w.base - w.cover <= level + tol and reach > level + tol:
+                        used.append(w)
+                        level = reach
+                        break
+                else:
+                    return []
+            return used
+
         for i, wall in enumerate(walls):
+            if wall.closed:
+                continue
+            done = set()
             for j, other in enumerate(walls):
-                if i == j or wall.closed or not covers(other, wall):
+                if i == j or not covers(other, wall):
                     continue
                 area = other.footprint()
                 for end in ends_inside(wall, area):
                     # Two ends meeting: the wall that comes later in the plan gives way
                     if j > i and covers(wall, other) and ends_inside(other, wall.footprint()):
                         continue
-                    seg, inner = (0, 1) if end == 0 else (wall.segments - 1, -2)
-                    hits: list[Point2] = []
-                    for side in (wall.front, wall.back):
-                        cut = LineString([side[inner], side[end]]).intersection(area)
-                        pieces = [g for g in getattr(cut, "geoms", [cut]) if not g.is_empty]
-                        if pieces:
-                            # The stretch that lies inside the other wall begins at its face
-                            tip = Point(side[end])
-                            piece = min(pieces, key=tip.distance)
-                            hits.append(
-                                max(piece.coords, key=lambda p, t=side[end]: math.dist(p, t))
-                            )
-                    if len(hits) != 2 or area.buffer(-self.mm * 0.01).intersects(LineString(hits)):
-                        continue
-                    moved = max(
-                        math.dist(hits[0], wall.front[end]), math.dist(hits[1], wall.back[end])
-                    )
-                    if moved < self.mm * 0.01:
-                        continue
-                    wall.front[end], wall.back[end] = hits
-                    where = "start" if end == 0 else "end"
-                    self.out.notes.append(
-                        f"{wall.ctx}: its {where} is shortened by {self.size(moved)} to meet "
-                        f'"{other.name}"'
-                    )
-                    lo, hi = wall.clear_range(seg)
-                    if hi - lo < self.mm:
-                        self.errors.append(f'{wall.ctx}: lies completely inside "{other.name}"')
+                    self.shorten(wall, end, area, other.name)
+                    done.add(end)
+            for end in {0, -1} - done:
+                used = stack(i, end)
+                if used:
+                    area = used[0].footprint()
+                    for w in used[1:]:
+                        area = area.intersection(w.footprint())
+                    self.shorten(wall, end, area, '" and "'.join(w.name for w in used))
+
+    def shorten(self, wall: _Wall, end: int, area: Polygon, other: str) -> None:
+        """Move an end (0 or -1) that lies in ``area`` back to where the wall enters it."""
+        seg, inner = (0, 1) if end == 0 else (wall.segments - 1, -2)
+        hits: list[Point2] = []
+        for side in (wall.front, wall.back):
+            cut = LineString([side[inner], side[end]]).intersection(area)
+            pieces = [g for g in getattr(cut, "geoms", [cut]) if not g.is_empty]
+            if pieces:
+                # The stretch that lies inside the other wall begins at its face
+                piece = min(pieces, key=Point(side[end]).distance)
+                hits.append(max(piece.coords, key=lambda p, t=side[end]: math.dist(p, t)))
+        if len(hits) != 2 or area.buffer(-self.mm * 0.01).intersects(LineString(hits)):
+            return
+        moved = max(math.dist(hits[0], wall.front[end]), math.dist(hits[1], wall.back[end]))
+        if moved < self.mm * 0.01:
+            return
+        wall.front[end], wall.back[end] = hits
+        where = "start" if end == 0 else "end"
+        self.out.notes.append(
+            f'{wall.ctx}: its {where} is shortened by {self.size(moved)} to meet "{other}"'
+        )
+        lo, hi = wall.clear_range(seg)
+        if hi - lo < self.mm:
+            self.errors.append(f'{wall.ctx}: lies completely inside "{other}"')
 
     def check_openings(self, wall: _Wall) -> None:
         gap = _MIN_GAP_MM * self.mm
@@ -1115,7 +1182,8 @@ class _PartExpander:
                 ):
                     self.out.warnings.append(
                         f'{b.ctx} overlaps "{a.name}": both fill the same space there. '
-                        "Draw walls that meet at a corner as one wall with a longer path."
+                        "Draw walls that meet at a corner as one wall with a longer path, and end "
+                        "a wall that is higher than the other at its face."
                     )
 
     def opening_area(self, wall: _Wall, o: _Opening, beyond: float) -> Polygon:
@@ -1195,11 +1263,34 @@ class _PartExpander:
         flip = wall.front_sign < 0
         top = wall.top
 
-        def edge(p: Point2, q: Point2) -> list[list[float]]:
-            """The wall's top edge from p to q."""
+        def under_roof(p: Point2) -> list[float]:
+            assert top is not None
+            z = top.height(p) - wall.base
+            return p3(p, z0 if abs(z - z0) < 0.01 * self.mm else z)
+
+        def runs(p: Point2, q: Point2) -> list[list[list[float]]]:
+            """The wall's top edge from p to q, in parts that leave out where it has no height."""
             if top is None:
-                return [p3(p, z1), p3(q, z1)]
-            return [p3(c, top.height(c) - wall.base) for c in (p, *top.between(p, q), q)]
+                return [[p3(p, z1), p3(q, z1)]]
+            line = [under_roof(c) for c in (p, *top.between(p, q), q)]
+            parts: list[list[list[float]]] = []
+            for a, b in itertools.pairwise(line):
+                if a[2] == b[2] == z0:
+                    continue
+                if parts and parts[-1][-1] is a and a[2] != z0:
+                    parts[-1].append(b)
+                else:
+                    parts.append([a, b])
+            return parts
+
+        def with_low_corners(loop: list[Point2]) -> list[Point2]:
+            """The foot of the wall, with a corner wherever the roof comes down to it."""
+            if top is None:
+                return loop
+            out: list[Point2] = []
+            for p, q in zip(loop, [*loop[1:], loop[0]], strict=True):
+                out += [p, *(c for c in top.between(p, q) if under_roof(c)[2] == z0)]
+            return out
 
         faces: list[dict[str, Any]] = []
 
@@ -1209,6 +1300,10 @@ class _PartExpander:
         def add(
             loop: list[list[float]], mat: str | None, holes: list[list[list[float]]] | None = None
         ) -> None:
+            # A side that tapers to nothing at an eave loses its height there
+            loop = [p for i, p in enumerate(loop) if p != loop[i - 1]]
+            if len(loop) < 3:
+                return
             # Loops are written for a front on the right of the path; the other case is mirrored
             face: dict[str, Any] = {"points": loop[::-1] if flip else loop}
             if holes:
@@ -1223,20 +1318,30 @@ class _PartExpander:
         for seg in range(wall.segments):
             nxt = (seg + 1) % n
             openings = sorted((o for o in wall.openings if o.segment == seg), key=lambda o: o.at)
-            sides: list[tuple[list[list[float]], list[list[list[float]]]]] = []
-            for loop, offset in ((wall.front, wall.front_offset), (wall.back, wall.back_offset)):
-                outline = [p3(loop[seg], z0)]
-                holes = []
-                for o in openings:
-                    ring = [p3(wall.at(seg, u, offset), z) for u, z in wall.hole(o)]
-                    if o.sill <= z0 + 1e-9:
-                        outline += ring
+            for loop, offset, is_front in (
+                (wall.front, wall.front_offset, True),
+                (wall.back, wall.back_offset, False),
+            ):
+                for run in runs(loop[seg], loop[nxt]):
+                    outline = [[*run[0][:2], z0]]
+                    holes = []
+                    for o in openings:
+                        ring = [p3(wall.at(seg, u, offset), z) for u, z in wall.hole(o)]
+                        if math.dist(run[0][:2], ring[0][:2]) > math.dist(
+                            run[0][:2], run[-1][:2]
+                        ) or math.dist(run[-1][:2], ring[0][:2]) > math.dist(
+                            run[0][:2], run[-1][:2]
+                        ):
+                            continue  # in another part of this side
+                        if o.sill <= z0 + 1e-9:
+                            outline += ring
+                        else:
+                            holes.append(ring)
+                    outline += [[*run[-1][:2], z0], *reversed(run)]
+                    if is_front:
+                        add(outline, material, holes)
                     else:
-                        holes.append(ring)
-                outline += [p3(loop[nxt], z0), *edge(loop[nxt], loop[seg])]
-                sides.append((outline, holes))
-            add(sides[0][0], material, sides[0][1])
-            add(sides[1][0][::-1], inside, [h[::-1] for h in sides[1][1]])
+                        add(outline[::-1], inside, [h[::-1] for h in holes])
             for o in openings:
                 notch = o.sill <= z0 + 1e-9
                 hole = wall.hole(o)
@@ -1268,10 +1373,7 @@ class _PartExpander:
         if top is not None:
             # Pieces of the roof's own facets, already the right way round
             for piece in top.faces:
-                rings = [
-                    [p3(c, top.height(c) - wall.base) for c in r]
-                    for r in (piece.outer, *piece.holes)
-                ]
+                rings = [[under_roof(c) for c in r] for r in (piece.outer, *piece.holes)]
                 face: dict[str, Any] = {"points": rings[0], "holes": rings[1:]}
                 if material is not None:
                     face["material"] = material
@@ -1282,11 +1384,13 @@ class _PartExpander:
             add([p3(p, z1) for p in (*front, *reversed(back))], material)
         if not wall.closed:
             for f, b, start in ((front[0], back[0], True), (front[-1], back[-1], False)):
-                cap = [p3(f, z0), *edge(f, b), p3(b, z0)]
-                add(cap if start else cap[::-1], material)
+                for run in runs(f, b):
+                    cap = [[*run[0][:2], z0], *run, [*run[-1][:2], z0]]
+                    add(cap if start else cap[::-1], material)
 
         if wall.closed and not gaps:
-            add([p3(p, z0) for p in reversed(front)], material, [[p3(p, z0) for p in back]])
+            rings = [with_low_corners(r) for r in (front[::-1], back)]
+            add([p3(p, z0) for p in rings[0]], material, [[p3(p, z0) for p in rings[1]]])
             return faces
         # The bottom is one strip from each door to the next
         starts: list[tuple[int, list[Point2]] | None] = [(g[0], g[2]) for g in gaps]
@@ -1307,7 +1411,7 @@ class _PartExpander:
                 *(reversed(end[1]) if end else []),
                 *(front[k] for k in reversed(corners)),
             ]
-            add([p3(p, z0) for p in strip], material)
+            add([p3(p, z0) for p in with_low_corners(strip)], material)
         return faces
 
     # -- doors and windows --------------------------------------------------
@@ -1845,8 +1949,9 @@ class _PartExpander:
         self.trim_ends(walls)
         for wall in walls:
             if wall.roof is not None:
-                corners = (*wall.front, *wall.back)
-                wall.top = wall.roof.surface.mesh(wall.footprint(), corners)
+                wall.top = self.roof_over(wall, wall.roof, (*wall.front, *wall.back))
+        if any(w.roof is not None and w.top is None for w in walls):
+            return []
         parapets = [p for p in map(self.read_parapet, roofs) if p is not None]
         for wall in walls:
             self.check_openings(wall)

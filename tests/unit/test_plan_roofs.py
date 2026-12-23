@@ -5,13 +5,20 @@ from __future__ import annotations
 import json
 import math
 import pathlib
+import random
 import re
 
 import pytest
 from shapely.geometry import Point, Polygon
 
 from su_mcp_bridge.core.file_mode import file_build, file_quantities, validate_build_plan
-from su_mcp_bridge.core.roof_surfaces import SurfaceError, height_at, make_surface
+from su_mcp_bridge.core.roof_surfaces import (
+    Facet,
+    Mesh,
+    SurfaceError,
+    height_at,
+    make_surface,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MM = 25.4
@@ -180,6 +187,35 @@ def test_forms_that_do_not_work_out_are_refused():
     z = [[0, 0], [6000, 0], [6000, 3000], [10000, 3000], [10000, 7000], [4000, 7000]]
     with pytest.raises(SurfaceError, match="do not run into each other"):
         make_surface("gable", [*z, [4000, 4000], [0, 4000]], 0.5, 0, 0, None, None, 1e-4)
+
+
+def test_facet_that_touches_itself_is_cut_in_two():
+    """A hole whose corner lies on the fold between two facets."""
+    hole = [(2000, 1500), (3000, 2000), (2000, 2500), (1000, 2000)]
+    left = Facet(Polygon([(0, 0), (3000, 0), (3000, 4000), (0, 4000)], [hole]), (0.1, 0.0, 0.0))
+    right = Facet(Polygon([(3000, 0), (6000, 0), (6000, 4000), (3000, 4000)]), (0.0, 0.0, 300.0))
+    mesh = Mesh([left, right], 1e-4)
+    assert len(mesh.faces) == 3
+    area = sum(Polygon(f.outer, f.holes).area for f in mesh.faces)
+    assert area == pytest.approx(6000 * 4000 - 1_000_000)
+    corners = [
+        Facet(Polygon([(i, i), (i + 9, i), (i + 9, i + 9), (i, i + 9)]), (0, 0, 0)) for i in (0, 9)
+    ]
+    with pytest.raises(SurfaceError, match="touches itself"):
+        Mesh(corners, 1e-4)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_houses_are_closed(seed: int):
+    """Any outline without inward corners, any pitch, in metres and millimetres."""
+    r = random.Random(seed)
+    angles = sorted(r.uniform(0, 2 * math.pi) for _ in range(r.randint(4, 9)))
+    size, scale = r.uniform(4000, 9000), r.choice([1, 0.001])
+    hull = Polygon([(size * math.cos(t), size * math.sin(t)) for t in angles]).convex_hull
+    points = [[x * scale, y * scale] for x, y in hull.exterior.coords[:-1]]
+    roof = _roof("hip", outline=points, base=3 * 1000 * scale, pitch_deg=r.choice([5, 30, 45, 70]))
+    plan = _plan(roof | {"overhang": r.choice([0, 350, 600]) * scale})
+    _ok(plan | {"units": "mm" if scale == 1 else "m"})
 
 
 # -- roofs and walls as solids -----------------------------------------------
@@ -382,7 +418,7 @@ def test_warnings_for_floors_and_roofs():
         ([_wall(R)], "there is no roof named 'Roof'"),
         ([_wall(R, height=1)], "give 'height' or 'up_to', not both"),
         ([_wall(R), _roof("flat", outline=L, base=2700)], "does not cover the whole wall"),
-        ([_wall(R), _roof("hip", outline=R, base=0)], "comes down to or below the foot"),
+        ([_wall(R), _roof("hip", outline=R, base=-9)], "comes down below the foot"),
         ([_roof("flat", outline=R, base=0, parapet={"height": 300})], "parapet"),
     ],
 )
@@ -402,3 +438,88 @@ def test_examples_in_the_docs_build():
     for plan in plans:
         _ok(plan)
         assert file_build(plan=plan, dry_run=True)["warnings"] == []
+
+
+# -- gables, wings and eaves -------------------------------------------------
+
+WINGED = [[0, 0], [12000, 0], [12000, 6000], [8500, 6000], [8500, 10000], [3500, 10000]]
+WINGED += [[3500, 6000], [0, 6000]]
+
+
+@pytest.mark.parametrize("turn", [0, 28.3])
+def test_narrow_wing_ends_against_the_main_roof(turn: float):
+    """No gable of the wing on the far side of the main roof."""
+    points = _turned(WINGED, turn)
+    surface = make_surface("gable", points, 1.0, 0, 500, None, None, 1e-4)
+    mesh = surface.mesh()
+    assert len(mesh.faces) == 4
+    front, ridge, wing = _turned([[6000, -500], [6000, 3000], [6000, 10500]], turn)
+    for p, height in ((front, -500), (ridge, 3000), (wing, 2500)):
+        assert [
+            height_at(f.plane, p) for f in surface.facets if f.area.buffer(0.01).covers(Point(p))
+        ] == pytest.approx(
+            [height] * sum(f.area.buffer(0.01).covers(Point(p)) for f in surface.facets), abs=0.05
+        )
+
+
+@pytest.mark.parametrize("outline", ["R", "L", "five"])
+@pytest.mark.parametrize("form", ["gable", "hip", "shed"])
+def test_upper_wall_tapers_to_nothing_at_the_eave(form: str, outline: str):
+    points = OUTLINES[outline]
+    lower = _wall(points, name="Lower", height=2600)
+    del lower["up_to"]
+    upper = _wall(points, name="Upper", base=2600)
+    inside = {
+        "type": "wall",
+        "name": "In",
+        "path": [[2500, 0], [2500, 5000 if outline == "five" else 6000]],
+    }
+    inside |= {"thickness": 100, "up_to": "Roof"}
+    parts = [lower, upper, _roof(form, outline=points, base=2600, overhang=300), inside]
+    n = _ok(_plan(*parts))
+    assert _z(_faces(n, "Upper"))[0] == pytest.approx(2600)
+    result = _reply(*parts)
+    if outline != "L":  # there the inside wall ends in the middle of the house
+        assert result["warnings"] == []
+        assert sum('to meet "Lower" and "Upper"' in x for x in result["notes"]) == 2
+
+
+def test_brick_gable_as_a_wall_of_its_own():
+    gable = {"type": "wall", "name": "Gable", "path": [[9000, 0], [9000, 6000]], "line": "right"}
+    gable |= {"thickness": 300, "base": 2600, "up_to": "Roof"}
+    n = _ok(_plan(gable, _roof("gable", outline=R, base=2600, overhang=300)))
+    assert _volume(_faces(n, "Gable")) == pytest.approx(300 * 3000 * 3000 * TAN30)
+    low = _errors(_plan(gable | {"base": 2700}, _roof("gable", outline=R, base=2600)))
+    assert any("comes down below the foot of the wall, by up to 100 mm" in e for e in low)
+
+
+def test_roof_that_touches_the_foot_half_way_is_refused():
+    facets = [
+        [[0, 0, 4000], [4000, 0, 3000], [4000, 6000, 3000], [0, 6000, 4000]],
+        [[4000, 0, 3000], [9000, 0, 4000], [9000, 6000, 4000], [4000, 6000, 3000]],
+    ]
+    wall = {"type": "wall", "name": "X", "path": [[1000, 3000], [8000, 3000]], "thickness": 200}
+    errors = _errors(_plan(wall | {"base": 3000, "up_to": "Roof"}, _roof("free", facets=facets)))
+    assert any("split the wall there" in e for e in errors)
+
+
+def test_scene_hides_a_tag_that_a_part_brings():
+    scene = {"name": "Plan", "eye": [0, 0, 9000], "target": [0, 1, 0], "hidden_tags": ["Roof"]}
+    _ok(_plan(_roof("flat", outline=R, base=0), scenes=[scene]))
+    errors = _errors(_plan(_roof("flat", outline=R), scenes=[scene]))
+    assert len(errors) == 1  # only the missing base, nothing about the scene
+
+
+def test_gable_eave_gable_along_one_straight_side():
+    """The upper wall is there in two parts, with the eave between them."""
+    u = [[0, 0], [14000, 0], [14000, 9000], [9000, 9000], [9000, 4000], [5000, 4000], [5000, 9000]]
+    u += [[0, 9000]]
+    window = {"kind": "window", "width": 600, "height": 500, "sill": 300}
+    door = {"kind": "door", "at": [2500, 0], "height": 1000, "width": 700}
+    openings = [window | {"at": [11500, 0]}, door]
+    for points, holes in ((u, openings), (u[::-1], openings)):
+        upper = _wall(points, name="Upper", base=2600, openings=holes)
+        n = _ok(_plan(upper, _roof("gable", outline=points, base=2600, overhang=300, pitch_deg=45)))
+        front = [f for f in _faces(n, "Upper") if all(abs(p[1]) < 1e-6 for p in f["points"])]
+        assert len(front) == 2
+        assert sorted(round(max(p[0] for p in f["points"])) for f in front) == [5000, 14000]
