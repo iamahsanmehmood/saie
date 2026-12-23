@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Walls with Doors and Windows in `file_build`
+- **`parts` (`src/su_mcp_bridge/core/plan_parts.py`):** a wall by its path, thickness and height, with `openings` of kind `door`, `window` or `opening`. The result is one closed solid with mitred corners, plus doors and windows with frame, leaf or glass and handle. Works in the plan and inside a definition.
+- Inside walls stop at the face of the wall they run into. Walls, doors and windows get their own tags, equal doors and windows share one component, and each carries its sizes in a `saie_part` attribute dictionary.
+- Openings take any outline (round, arched) and any component of the plan, not only the built-in doors and windows.
+- Openings that do not fit are refused with the values that would. The reply lists default sizes and shortened walls in `notes`.
+
 ### Added — Beams, Columns and Studs by Section Name in `file_build`
 - **`member` shape (`src/su_mcp_bridge/core/sections.py`, `plan_shapes.py`):** `{"type": "member", "section": "IPE 200", "start": [...], "end": [...]}` builds a closed solid with the real profile, with `align`, `roll_deg` and `up`. Knows IPE, HEA/HEB/HEM, UPE, UPN, angles, SHS/RHS/CHS, HSS, common W shapes, SSMA studs and tracks, lipped channels and US lumber. An unknown name fails before writing and lists the nearest sizes.
 - A definition that is exactly one `member` carries its section, length and mass in a `saie_member` attribute dictionary. Every table row is tested against its published mass per metre.

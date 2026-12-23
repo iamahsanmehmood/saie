@@ -727,6 +727,23 @@ def _make_face_spec(
     }
 
 
+def add_flat_texture_pins(
+    face: dict[str, Any],
+    material_uv_sizes: dict[str, tuple[float, float] | None],
+    plan_has_textures: bool,
+) -> None:
+    """Real-size texture placement for a flat face: upright on walls, along X/Y when level."""
+    uv_scale = _uv_scale_for_shape(face["material"], material_uv_sizes, plan_has_textures)
+    normal = _vunit(_newell_normal(face["points"]))
+    if abs(normal[2]) > 0.999:
+        u_axis: Point3 = (1.0, 0.0, 0.0)
+    else:
+        u_axis = _vunit(_vcross((0.0, 0.0, 1.0), normal))
+    face["front_uv"] = _planar_pins(
+        face["points"], (0.0, 0.0, 0.0), u_axis, _vcross(normal, u_axis), uv_scale
+    )
+
+
 def _uv_scale_for_shape(
     mat_name: str | None,
     material_uv_sizes: dict[str, tuple[float, float] | None],

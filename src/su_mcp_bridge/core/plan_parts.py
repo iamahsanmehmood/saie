@@ -1,0 +1,1299 @@
+"""Ready-made building parts for ``file_build`` plans.
+
+``parts`` entries describe a building element by its real sizes ("a wall along these
+points with a door and two windows"). They are expanded here into ordinary plan
+definitions and instances, which then pass through the same checks and the same writer as
+hand-written ones.
+
+A wall is **one closed solid** along its whole path: corners are mitred, and openings go
+through it with real reveals. Doors and windows are shared components drawn in
+the opening's own axes: x to the right and y into the wall, seen from the wall's front.
+
+Parts are shortcuts, never the only way: an opening takes any outline and any component of
+the plan, and free ``shapes`` and ``faces`` can stand beside every part.
+
+Default sizes are drawing defaults. Nothing here frames a wall, sizes a member or checks a
+building code.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import difflib
+import itertools
+import math
+from collections.abc import Callable
+from typing import Any
+
+from shapely.geometry import LineString, Point, Polygon
+from shapely.validation import explain_validity
+
+from su_mcp_bridge.core.plan_shapes import Point2, _finite_number, _parse_point2, _pos_number
+
+MM_PER_INCH = 25.4
+
+PART_TYPES = frozenset({"wall"})
+WALL_KEYS = frozenset(
+    {
+        "type",
+        "name",
+        "path",
+        "closed",
+        "line",
+        "front",
+        "thickness",
+        "height",
+        "base",
+        "cover_below",
+        "material",
+        "inside_material",
+        "tag",
+        "openings",
+        "attributes",
+    }
+)
+OPENING_KINDS = ("door", "window", "opening")
+_OPENING_COMMON = frozenset(
+    {"kind", "name", "segment", "at", "width", "height", "sill", "component", "tag"}
+)
+_FITTED = frozenset({"material", "frame_material", "glass_material", "handle", "tag"})
+OPENING_KEYS: dict[str, frozenset[str]] = {
+    "opening": _OPENING_COMMON | {"outline"},
+    "window": _OPENING_COMMON | _FITTED | {"panes", "outline"},
+    "door": _OPENING_COMMON | _FITTED | {"leaves", "leaf", "hinge", "swing", "open_deg"},
+}
+PART_ATTRIBUTE_DICT = "saie_part"
+
+# Drawing defaults in mm: (width, height, sill)
+DEFAULT_SIZES_MM = {"door": (900.0, 2100.0, 0.0), "window": (1200.0, 1200.0, 900.0)}
+DEFAULT_TAGS = {"wall": "Walls", "door": "Doors", "window": "Windows"}
+# Used only when a part needs them and the plan does not define a material of that name
+DEFAULT_MATERIALS: dict[str, dict[str, Any]] = {
+    "Window Frame": {"name": "Window Frame", "color": [238, 238, 235]},
+    "Door Frame": {"name": "Door Frame", "color": [238, 238, 235]},
+    "Door Leaf": {"name": "Door Leaf", "color": [160, 116, 76]},
+    "Glass": {"name": "Glass", "color": [178, 210, 222], "opacity": 0.35},
+    "Handle": {"name": "Handle", "color": [150, 154, 158]},
+}
+
+_FRAME_WIDTH_MM = 50.0
+_WINDOW_FRAME_DEPTH_MM = 70.0
+_DOOR_FRAME_DEPTH_MM = 100.0
+_LEAF_THICKNESS_MM = 40.0
+_LEAF_GAP_MM = 3.0
+_LEAF_FLOOR_GAP_MM = 5.0
+_GLASS_THICKNESS_MM = 24.0
+_GLASS_DOOR_STILE_MM = 100.0
+_MIN_PANE_MM = 100.0
+_MIN_LEAF_MM = 300.0
+_MIN_GAP_MM = 10.0  # least wall left between two openings, and beside a corner or an edge
+_MIN_CORNER_DEG = 15.0
+_ONE_LEAF_MAX_MM = 1200.0
+_ONE_PANE_MAX_MM = 1300.0
+
+
+@dataclasses.dataclass
+class ExpandedParts:
+    """What a plan's ``parts`` turned into: raw plan objects plus messages for the reply."""
+
+    definitions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    contexts: dict[str, str] = dataclasses.field(default_factory=dict)
+    materials: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    tags: list[str] = dataclasses.field(default_factory=list)
+    counts: dict[str, int] = dataclasses.field(default_factory=dict)
+    notes: list[str] = dataclasses.field(default_factory=list)
+    warnings: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class _Opening:
+    ctx: str
+    kind: str
+    raw: dict[str, Any]
+    name: str
+    segment: int
+    at: float
+    width: float
+    height: float
+    sill: float
+    # The hole seen from the front, from its lower left corner: x to the right, z up
+    outline: list[Point2]
+    free_form: bool = False
+    # Door leaves in the door's own x/y axes, as drawn and over their whole swing
+    leaves: list[tuple[Polygon, Polygon]] = dataclasses.field(default_factory=list)
+
+    @property
+    def end(self) -> float:
+        return self.at + self.width
+
+    @property
+    def head(self) -> float:
+        return self.sill + self.height
+
+
+@dataclasses.dataclass
+class _Wall:
+    """A parsed wall. ``front``/``back`` hold one plan point per path corner."""
+
+    ctx: str
+    raw: dict[str, Any]
+    name: str
+    path: list[Point2]
+    closed: bool
+    front_sign: float  # +1: the front is on the right-hand side of the path, -1: on the left
+    front_offset: float  # signed, to the right of the path
+    back_offset: float
+    thickness: float
+    height: float
+    base: float
+    cover: float
+    front: list[Point2]
+    back: list[Point2]
+    openings: list[_Opening] = dataclasses.field(default_factory=list)
+
+    @property
+    def segments(self) -> int:
+        return len(self.path) if self.closed else len(self.path) - 1
+
+    def direction(self, seg: int) -> Point2:
+        a, b = self.path[seg], self.path[(seg + 1) % len(self.path)]
+        length = math.dist(a, b)
+        return ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+
+    def along(self, seg: int, point: Point2) -> float:
+        d, origin = self.direction(seg), self.path[seg]
+        return (point[0] - origin[0]) * d[0] + (point[1] - origin[1]) * d[1]
+
+    def at(self, seg: int, distance: float, offset: float) -> Point2:
+        d, origin = self.direction(seg), self.path[seg]
+        return (
+            origin[0] + d[0] * distance + d[1] * offset,
+            origin[1] + d[1] * distance - d[0] * offset,
+        )
+
+    def hole(self, o: _Opening) -> list[Point2]:
+        """The hole as (distance along the path, height), up its left side first.
+
+        A hole that starts at the wall's foot begins and ends with its bottom edge.
+        """
+        loop = [(o.at + x if self.front_sign > 0 else o.end - x, o.sill + z) for x, z in o.outline]
+        if Polygon(loop).exterior.is_ccw:
+            loop.reverse()
+        n = len(loop)
+        for i in range(n):
+            if loop[i][1] == loop[i - 1][1] == o.sill and loop[i][0] < loop[i - 1][0]:
+                return [loop[(i + k) % n] for k in range(n)]
+        return loop
+
+    def clear_range(self, seg: int) -> tuple[float, float]:
+        """Part of a segment where both wall faces run straight, measured along the path."""
+        nxt = (seg + 1) % len(self.path)
+        return (
+            max(self.along(seg, self.front[seg]), self.along(seg, self.back[seg])),
+            min(self.along(seg, self.front[nxt]), self.along(seg, self.back[nxt])),
+        )
+
+    def footprint(self) -> Polygon:
+        if self.closed:
+            loops = sorted((self.front, self.back), key=lambda p: Polygon(p).area)
+            return Polygon(loops[1], [loops[0]])
+        return Polygon([*self.front, *reversed(self.back)])
+
+
+class _PartExpander:
+    def __init__(
+        self,
+        unit_scale: float,
+        units: str,
+        taken_names: set[str],
+        known_materials: set[str],
+        known_tags: set[str],
+        errors: list[str],
+    ) -> None:
+        self.mm = 1.0 / (unit_scale * MM_PER_INCH)  # plan units per mm
+        self.units = units
+        self.taken = set(taken_names)
+        self.components = frozenset(taken_names)
+        self.known_materials = known_materials
+        self.known_tags = known_tags
+        self.errors = errors
+        self.out = ExpandedParts()
+        self.shared: dict[tuple[Any, ...], str] = {}
+        self.defaults_used: dict[tuple[str, str], int] = {}
+
+    # -- small helpers ------------------------------------------------------
+
+    def size(self, value: float) -> str:
+        """A length in plan units, for messages and names."""
+        text = f"{value:.1f}" if self.units == "mm" else f"{value:.4f}"
+        return f"{text.rstrip('0').rstrip('.')} {self.units}"
+
+    def number_of(self, value: float) -> str:
+        return self.size(value).split(" ")[0]
+
+    def to_mm(self, value: float) -> float:
+        return round(value / self.mm, 3)
+
+    def unique(self, name: str) -> str:
+        candidate, n = name, 2
+        while candidate in self.taken:
+            candidate, n = f"{name} ({n})", n + 1
+        self.taken.add(candidate)
+        return candidate
+
+    def define(self, name: str, ctx: str, **body: Any) -> str:
+        name = self.unique(name)
+        self.out.definitions.append({"name": name, **body})
+        self.out.contexts[name] = ctx
+        return name
+
+    def share(self, key: tuple[Any, ...], make: Callable[[], str]) -> str:
+        """One definition for equal parts."""
+        if key not in self.shared:
+            self.shared[key] = make()
+        return self.shared[key]
+
+    def material(self, raw: dict[str, Any], key: str, default: str | None, ctx: str) -> str | None:
+        name = raw.get(key)
+        if name is None:
+            if default is not None and default not in self.known_materials:
+                self.known_materials.add(default)
+                self.out.materials.append(DEFAULT_MATERIALS[default])
+            return default
+        if not isinstance(name, str) or name not in self.known_materials:
+            self.errors.append(f"{ctx}.{key}: unknown material {name!r}")
+            return None
+        return name
+
+    def tag(self, raw: dict[str, Any], kind: str, ctx: str) -> str:
+        name = raw.get("tag")
+        if name is None:
+            name = DEFAULT_TAGS[kind]
+            if name not in self.known_tags:
+                self.known_tags.add(name)
+                self.out.tags.append(name)
+        elif not isinstance(name, str) or name not in self.known_tags:
+            self.errors.append(f"{ctx}.tag: unknown tag {name!r}")
+        return str(name)
+
+    def choice(self, raw: dict[str, Any], key: str, options: tuple[Any, ...], ctx: str) -> Any:
+        """``options[0]`` is the default."""
+        value = raw.get(key)
+        if value is None:
+            return options[0]
+        if value not in options or isinstance(value, bool) != isinstance(options[0], bool):
+            self.errors.append(
+                f"{ctx}.{key}: expected one of {', '.join(repr(o) for o in options)}, got {value!r}"
+            )
+            return options[0]
+        return value
+
+    def check_keys(self, raw: dict[str, Any], allowed: frozenset[str], what: str, ctx: str) -> None:
+        for key in sorted(set(raw) - allowed):
+            close = difflib.get_close_matches(str(key), allowed, n=1)
+            hint = f" (did you mean {close[0]!r}?)" if close else ""
+            self.errors.append(f"{ctx}: unknown key {key!r} for {what}{hint}")
+
+    # -- walls: reading -----------------------------------------------------
+
+    def read_wall(self, raw: dict[str, Any], ctx: str, index: int) -> _Wall | None:
+        before = len(self.errors)
+        self.check_keys(raw, WALL_KEYS, "wall", ctx)
+        name = raw.get("name", f"Wall {index + 1}")
+        if not isinstance(name, str) or not name.strip():
+            self.errors.append(f"{ctx}.name: expected a non-empty string")
+            name = f"Wall {index + 1}"
+        ctx = f'{ctx} "{name}"'
+        closed = self.choice(raw, "closed", (False, True), ctx)
+
+        path: list[Point2] = []
+        raw_path = raw.get("path")
+        need = 3 if closed else 2
+        if not isinstance(raw_path, list) or len(raw_path) < need:
+            self.errors.append(
+                f"{ctx}.path: expected a list of at least {need} [x, y] points"
+                + (" for a closed wall" if closed else "")
+            )
+        else:
+            for i, p in enumerate(raw_path):
+                pt = _parse_point2(p, f"{ctx}.path[{i}]", 1.0, self.errors)
+                if pt is not None:
+                    path.append(pt)
+
+        thickness = _pos_number(raw.get("thickness"), f"{ctx}.thickness", self.errors)
+        height = _pos_number(raw.get("height"), f"{ctx}.height", self.errors)
+        base = _finite_number(raw.get("base", 0.0), f"{ctx}.base", self.errors)
+        cover = _pos_number(
+            raw.get("cover_below", 0.0), f"{ctx}.cover_below", self.errors, allow_zero=True
+        )
+        raw_openings = raw.get("openings", [])
+        if not isinstance(raw_openings, list):
+            self.errors.append(f"{ctx}.openings: expected a list")
+        if "attributes" in raw and not isinstance(raw["attributes"], dict):
+            self.errors.append(f"{ctx}.attributes: expected an object")
+
+        if closed and "front" in raw:
+            self.errors.append(
+                f"{ctx}.front: only for an open wall; a closed wall's front is outside"
+            )
+        front = self.choice(raw, "front", ("right", "left"), ctx)
+        sides = ("center", "outside", "inside") if closed else ("center", "left", "right")
+        line = self.choice(raw, "line", sides, ctx)
+        if len(self.errors) > before or thickness is None or height is None:
+            return None
+        assert base is not None and cover is not None
+
+        n = len(path)
+        if closed and math.dist(path[0], path[-1]) < 1e-9:
+            self.errors.append(
+                f"{ctx}.path: do not repeat the first point; 'closed' joins the ends"
+            )
+            return None
+        for i in range(n if closed else n - 1):
+            if math.dist(path[i], path[(i + 1) % n]) < self.mm:
+                self.errors.append(f"{ctx}.path: points {i} and {(i + 1) % n} are the same")
+                return None
+
+        # Offsets are measured to the right of the path
+        if closed:
+            area = sum(
+                path[i][0] * path[(i + 1) % n][1] - path[(i + 1) % n][0] * path[i][1]
+                for i in range(n)
+            )
+            sign = 1.0 if area > 0 else -1.0
+            if line == "center":
+                offsets = (sign * thickness / 2, -sign * thickness / 2)
+            elif line == "outside":
+                offsets = (0.0, -sign * thickness)
+            else:
+                offsets = (sign * thickness, 0.0)
+        else:
+            sign = 1.0 if front == "right" else -1.0
+            right = {"center": thickness / 2, "left": thickness, "right": 0.0}[line]
+            offsets = (right, right - thickness) if sign > 0 else (right - thickness, right)
+
+        wall = _Wall(
+            ctx, raw, name, path, closed, sign, *offsets, thickness, height, base, cover, [], []
+        )
+        for i in range(n):
+            if closed or 0 < i < n - 1:
+                d1 = wall.direction((i - 1) % n)
+                d2 = wall.direction(i)
+                turn = 180.0 - math.degrees(
+                    math.acos(max(-1.0, min(1.0, d1[0] * d2[0] + d1[1] * d2[1])))
+                )
+                if turn < _MIN_CORNER_DEG:
+                    self.errors.append(
+                        f"{ctx}.path: the corner at point {i} is {turn:.1f} degrees; "
+                        f"walls need at least {_MIN_CORNER_DEG:g}"
+                    )
+                    return None
+            else:
+                d1 = d2 = wall.direction(0 if i == 0 else n - 2)
+            k = 1.0 + d1[0] * d2[0] + d1[1] * d2[1]
+            mitre = ((d1[1] + d2[1]) / k, -(d1[0] + d2[0]) / k)
+            for loop, offset in ((wall.front, offsets[0]), (wall.back, offsets[1])):
+                loop.append((path[i][0] + mitre[0] * offset, path[i][1] + mitre[1] * offset))
+
+        for seg in range(wall.segments):
+            lo, hi = wall.clear_range(seg)
+            if hi - lo < self.mm:
+                self.errors.append(
+                    f"{ctx}.path: segment {seg + 1} is too short for a wall "
+                    f"{self.size(thickness)} thick at its corners"
+                )
+        if len(self.errors) == before and not wall.footprint().is_valid:
+            self.errors.append(f"{ctx}.path: the wall crosses or touches itself; split it in two")
+        if len(self.errors) > before:
+            return None
+
+        for i, item in enumerate(raw_openings):
+            opening = self.read_opening(item, f"{ctx}.openings[{i}]", wall)
+            if opening is not None:
+                wall.openings.append(opening)
+        return wall
+
+    def read_opening(self, raw: Any, ctx: str, wall: _Wall) -> _Opening | None:
+        before = len(self.errors)
+        if not isinstance(raw, dict):
+            self.errors.append(f"{ctx}: expected an object, got {type(raw).__name__}")
+            return None
+        kind = raw.get("kind")
+        if kind not in OPENING_KINDS:
+            self.errors.append(
+                f"{ctx}.kind: expected one of {', '.join(map(repr, OPENING_KINDS))}, got {kind!r}"
+            )
+            return None
+        self.check_keys(raw, OPENING_KEYS[kind], kind, ctx)
+        component = raw.get("component")
+        if component is not None:
+            if not isinstance(component, str) or component not in self.components:
+                self.errors.append(f"{ctx}.component: unknown definition {component!r}")
+            unused = sorted(set(raw) & OPENING_KEYS[kind] - _OPENING_COMMON - {"outline"})
+            if unused:
+                self.errors.append(
+                    f"{ctx}: {', '.join(map(repr, unused))} only for a built-in {kind}; "
+                    "'component' takes its place"
+                )
+
+        at = raw.get("at")
+        point: Point2 | None = None
+        if isinstance(at, list):
+            point = _parse_point2(at, f"{ctx}.at", 1.0, self.errors)
+            if point is None:
+                return None
+        segment = raw.get("segment")
+        if segment is None and wall.segments == 1:
+            segment = 1
+        if (segment is not None or point is None) and (
+            isinstance(segment, bool)
+            or not isinstance(segment, int)
+            or not 1 <= segment <= wall.segments
+        ):
+            self.errors.append(
+                f"{ctx}.segment: expected a number from 1 to {wall.segments} "
+                f"(1 runs from path point 0 to 1), or 'at' as a point [x, y]; got {segment!r}"
+            )
+            return None
+
+        outline = None
+        if raw.get("outline") is not None:
+            outline = self.read_outline(raw, ctx)
+            if outline is None:
+                return None
+            raw = {
+                **raw,
+                "width": max(x for x, _ in outline),
+                "height": max(z for _, z in outline),
+            }
+
+        defaults = DEFAULT_SIZES_MM.get(kind)
+        sizes: list[float | None] = []
+        for i, key in enumerate(("width", "height", "sill")):
+            value = raw.get(key)
+            if value is None and key == "sill" and kind == "opening":
+                value = 0.0
+            if value is None and defaults is not None:
+                value = defaults[i] * self.mm
+                if value > 0:
+                    use = (kind, f"{key} {self.size(value)}")
+                    self.defaults_used[use] = self.defaults_used.get(use, 0) + 1
+            sizes.append(_pos_number(value, f"{ctx}.{key}", self.errors, allow_zero=key == "sill"))
+        width, height, sill = sizes
+        name = raw.get("name")
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            self.errors.append(f"{ctx}.name: expected a non-empty string")
+        if width is None or height is None or sill is None:
+            return None
+
+        if point is not None:
+            found = self.locate(wall, point, segment)
+            if isinstance(found, str):
+                self.errors.append(f"{ctx}.at: {found}")
+                return None
+            segment, middle = found
+            at = middle - width / 2
+        assert isinstance(segment, int)
+        seg_length = math.dist(wall.path[segment - 1], wall.path[segment % len(wall.path)])
+        if at == "center":
+            distance: float | None = (seg_length - width) / 2
+        else:
+            distance = _finite_number(at, f"{ctx}.at", self.errors)
+            if distance is None:
+                self.errors[-1] += (
+                    " (distance from the start of the segment, 'center', or a point [x, y])"
+                )
+        if len(self.errors) > before or distance is None:
+            return None
+        if not name:
+            number = 1 + sum(o.kind == kind for o in wall.openings)
+            name = f"{kind.capitalize()} {number}"
+        rectangle = [(0.0, 0.0), (0.0, height), (width, height), (width, 0.0)]
+        o = _Opening(
+            ctx, kind, raw, name, segment - 1, distance, width, height, sill, outline or rectangle
+        )
+        o.free_form = outline is not None
+        if sill <= -wall.cover + 1e-9:
+            low = [i for i, (_, z) in enumerate(o.outline) if z == 0.0]
+            n = len(o.outline)
+            if len(low) != 2 or (low[1] - low[0]) not in (1, n - 1):
+                self.errors.append(
+                    f"{ctx}.outline: at the foot of the wall it needs one straight bottom edge; "
+                    f"or raise it with a 'sill' of at least {self.size(_MIN_GAP_MM * self.mm)}"
+                )
+                return None
+        return o
+
+    def read_outline(self, raw: dict[str, Any], ctx: str) -> list[Point2] | None:
+        """A free hole shape, moved so that its lower left corner is at (0, 0)."""
+        for key in ("width", "height"):
+            if raw.get(key) is not None:
+                self.errors.append(f"{ctx}.{key}: not together with 'outline', which has its own")
+                return None
+        value = raw["outline"]
+        if not isinstance(value, list) or len(value) < 3:
+            self.errors.append(f"{ctx}.outline: expected a list of at least 3 [x, z] points")
+            return None
+        points: list[Point2] = []
+        for i, p in enumerate(value):
+            pt = _parse_point2(p, f"{ctx}.outline[{i}]", 1.0, self.errors)
+            if pt is None:
+                return None
+            points.append(pt)
+        n = len(points)
+        if any(math.dist(points[i], points[i - 1]) < 0.1 * self.mm for i in range(n)):
+            self.errors.append(f"{ctx}.outline: two points in a row are the same")
+            return None
+        shape = Polygon(points)
+        if not shape.is_valid or shape.area < 100 * self.mm**2:
+            why = explain_validity(shape) if not shape.is_valid else "it has no area"
+            self.errors.append(f"{ctx}.outline: not a simple shape ({why})")
+            return None
+        x0, z0 = min(p[0] for p in points), min(p[1] for p in points)
+        return [(x - x0, z - z0) for x, z in points]
+
+    def locate(self, wall: _Wall, point: Point2, segment: int | None) -> tuple[int, float] | str:
+        """The segment a plan point lies in and its distance along it, or what is wrong."""
+        low, high = sorted((wall.front_offset, wall.back_offset))
+        best: tuple[float, int, float] | None = None
+        for seg in range(wall.segments):
+            if segment is not None and seg != segment - 1:
+                continue
+            d, origin = wall.direction(seg), wall.path[seg]
+            along = wall.along(seg, point)
+            right = (point[0] - origin[0]) * d[1] - (point[1] - origin[1]) * d[0]
+            length = math.dist(origin, wall.path[(seg + 1) % len(wall.path)])
+            off = math.hypot(max(low - right, right - high, 0.0), max(-along, along - length, 0.0))
+            if best is None or off < best[0]:
+                best = (off, seg + 1, along)
+        assert best is not None
+        if best[0] > self.mm:
+            return (
+                f"the point is {self.size(best[0])} away from "
+                f"{'segment ' + str(segment) if segment is not None else 'the wall'}; "
+                "give a point on the wall, at the middle of the opening"
+            )
+        return best[1], best[2]
+
+    # -- walls: meeting each other ------------------------------------------
+
+    def trim_ends(self, walls: list[_Wall]) -> None:
+        """Stop an open wall's end at the face of the wall it runs into."""
+
+        def covers(other: _Wall, wall: _Wall) -> bool:
+            tol = self.mm
+            return (
+                other.base - other.cover <= wall.base - wall.cover + tol
+                and other.base + other.height >= wall.base + wall.height - tol
+            )
+
+        def ends_inside(wall: _Wall, area: Polygon) -> list[int]:
+            grown = area.buffer(self.mm * 0.01)
+            return [
+                end
+                for end in (0, -1)
+                if not wall.closed
+                and all(grown.covers(Point(side[end])) for side in (wall.front, wall.back))
+                and area.intersection(LineString([wall.front[end], wall.back[end]])).length
+                > self.mm
+            ]
+
+        for i, wall in enumerate(walls):
+            for j, other in enumerate(walls):
+                if i == j or wall.closed or not covers(other, wall):
+                    continue
+                area = other.footprint()
+                for end in ends_inside(wall, area):
+                    # Two ends meeting: the wall that comes later in the plan gives way
+                    if j > i and covers(wall, other) and ends_inside(other, wall.footprint()):
+                        continue
+                    seg, inner = (0, 1) if end == 0 else (wall.segments - 1, -2)
+                    hits: list[Point2] = []
+                    for side in (wall.front, wall.back):
+                        cut = LineString([side[inner], side[end]]).intersection(area)
+                        pieces = [g for g in getattr(cut, "geoms", [cut]) if not g.is_empty]
+                        if pieces:
+                            # The stretch that lies inside the other wall begins at its face
+                            tip = Point(side[end])
+                            piece = min(pieces, key=tip.distance)
+                            hits.append(
+                                max(piece.coords, key=lambda p, t=side[end]: math.dist(p, t))
+                            )
+                    if len(hits) != 2 or area.buffer(-self.mm * 0.01).intersects(LineString(hits)):
+                        continue
+                    moved = max(
+                        math.dist(hits[0], wall.front[end]), math.dist(hits[1], wall.back[end])
+                    )
+                    if moved < self.mm * 0.01:
+                        continue
+                    wall.front[end], wall.back[end] = hits
+                    where = "start" if end == 0 else "end"
+                    self.out.notes.append(
+                        f"{wall.ctx}: its {where} is shortened by {self.size(moved)} to meet "
+                        f'"{other.name}"'
+                    )
+                    lo, hi = wall.clear_range(seg)
+                    if hi - lo < self.mm:
+                        self.errors.append(f'{wall.ctx}: lies completely inside "{other.name}"')
+
+    def check_openings(self, wall: _Wall) -> None:
+        gap = _MIN_GAP_MM * self.mm
+        for o in wall.openings:
+            lo, hi = wall.clear_range(o.segment)
+            if o.at < lo + gap - 1e-9 or o.end > hi - gap + 1e-9:
+                free = hi - lo - 2 * gap
+                where = (
+                    f"'at' can be {self.size(lo + gap)} to {self.size(hi - gap - o.width)}"
+                    if free >= o.width
+                    else f"the widest that fits is {self.size(max(free, 0.0))}"
+                )
+                self.errors.append(
+                    f"{o.ctx}: {self.size(o.width)} wide at {self.size(o.at)} does not fit in "
+                    f"segment {o.segment + 1}, which is {self.size(hi - lo)} long between its "
+                    f"corners; {where}"
+                )
+            if o.head > wall.height - gap + 1e-9:
+                self.errors.append(
+                    f"{o.ctx}: its top is at {self.size(o.head)} (sill + height), but the wall is "
+                    f"{self.size(wall.height)} high; end the wall at a full-height opening"
+                )
+            low = o.sill + wall.cover
+            if 0 < low < gap - 1e-9:
+                self.errors.append(f"{o.ctx}.sill: use 0 or at least {self.size(gap)}")
+        for i, a in enumerate(wall.openings):
+            for b in wall.openings[i + 1 :]:
+                if (
+                    a.segment == b.segment
+                    and a.at < b.end + gap - 1e-9
+                    and b.at < a.end + gap - 1e-9
+                    and a.sill < b.head + gap - 1e-9
+                    and b.sill < a.head + gap - 1e-9
+                ):
+                    self.errors.append(
+                        f'{b.ctx}: overlaps "{a.name}" ({a.ctx.rsplit(".", 1)[-1]}) or leaves '
+                        f"less than {self.size(gap)} of wall between them"
+                    )
+
+    def warn_overlaps(self, walls: list[_Wall]) -> None:
+        for i, a in enumerate(walls):
+            for b in walls[i + 1 :]:
+                low = max(a.base - a.cover, b.base - b.cover)
+                high = min(a.base + a.height, b.base + b.height)
+                if high - low > self.mm and (
+                    a.footprint().intersection(b.footprint()).area > 100 * self.mm**2
+                ):
+                    self.out.warnings.append(
+                        f'{b.ctx} overlaps "{a.name}": both fill the same space there. '
+                        "Draw walls that meet at a corner as one wall with a longer path."
+                    )
+
+    def opening_area(self, wall: _Wall, o: _Opening, beyond: float) -> Polygon:
+        """Plan rectangle of an opening, reaching ``beyond`` both faces of the wall."""
+        low, high = sorted((wall.front_offset, wall.back_offset))
+        ends = ((o.at, low), (o.end, low), (o.end, high), (o.at, high))
+        return Polygon(
+            [wall.at(o.segment, d, r - beyond if r == low else r + beyond) for d, r in ends]
+        )
+
+    def check_clashes(self, walls: list[_Wall]) -> None:
+        """Doors that stand in each other or in a wall, and walls that end at an opening."""
+        mm = self.mm
+        speck = 100 * mm**2
+
+        def levels(wall: _Wall, o: _Opening) -> tuple[float, float]:
+            return wall.base + o.sill, wall.base + o.head
+
+        def share_height(a: tuple[float, float], b: tuple[float, float]) -> bool:
+            return min(a[1], b[1]) - max(a[0], b[0]) > mm
+
+        solids = []
+        for w in walls:
+            span = (w.base - w.cover, w.base + w.height)
+            solids.append((w, span, w.footprint()))
+        doors: list[tuple[_Wall, _Opening, list[Polygon], list[Polygon]]] = []
+        for wall, _span, _area in solids:
+            for o in wall.openings:
+                place = self.placement(wall, o)
+                if o.leaves:
+                    drawn, swept = (
+                        [Polygon([place(p) for p in leaf[k].exterior.coords]) for leaf in o.leaves]
+                        for k in (0, 1)
+                    )
+                    doors.append((wall, o, drawn, swept))
+                reach = self.opening_area(wall, o, 5 * mm)
+                for other, span, area in solids:
+                    if (
+                        other is not wall
+                        and share_height(span, levels(wall, o))
+                        and reach.intersection(area).area > 5 * mm * mm
+                    ):
+                        self.out.warnings.append(
+                            f'{o.ctx} "{o.name}": "{other.name}" runs into it.'
+                        )
+
+        for i, (wall, o, drawn, swept) in enumerate(doors):
+            for other, span, area in solids:
+                if not share_height(span, levels(wall, o)):
+                    continue
+                for hole in other.openings:
+                    if share_height(levels(other, hole), levels(wall, o)):
+                        area = area.difference(self.opening_area(other, hole, mm))
+                if any(leaf.intersection(area).area > speck for leaf in drawn):
+                    self.out.warnings.append(
+                        f'{o.ctx} "{o.name}": its open leaf stands in "{other.name}"; '
+                        "change open_deg, hinge or swing."
+                    )
+            for wall2, o2, drawn2, swept2 in doors[i + 1 :]:
+                if not share_height(levels(wall, o), levels(wall2, o2)):
+                    continue
+                if any(a.intersection(b).area > speck for a in drawn for b in drawn2):
+                    self.out.warnings.append(f'{o2.ctx} "{o2.name}": its leaf hits "{o.name}".')
+                elif any(a.intersection(b).area > speck for a in swept for b in swept2):
+                    self.out.notes.append(
+                        f'{o2.ctx} "{o2.name}" and "{o.name}" can hit each other when both open'
+                    )
+
+    # -- walls: geometry ----------------------------------------------------
+
+    def wall_faces(
+        self, wall: _Wall, material: str | None, inside: str | None
+    ) -> list[dict[str, Any]]:
+        """One closed solid, relative to the first path point at the wall's base."""
+        ox, oy = wall.path[0]
+        z0, z1 = -wall.cover, wall.height
+        flip = wall.front_sign < 0
+        faces: list[dict[str, Any]] = []
+
+        def p3(p: Point2, z: float) -> list[float]:
+            return [p[0] - ox, p[1] - oy, z]
+
+        def add(
+            loop: list[list[float]], mat: str | None, holes: list[list[list[float]]] | None = None
+        ) -> None:
+            # Loops are written for a front on the right of the path; the other case is mirrored
+            face: dict[str, Any] = {"points": loop[::-1] if flip else loop}
+            if holes:
+                face["holes"] = [h[::-1] if flip else h for h in holes]
+            if mat is not None:
+                face["material"] = mat
+            faces.append(face)
+
+        n = len(wall.path)
+        # Doors cut out of the bottom: segment, and both jambs from the front to the back
+        gaps: list[tuple[int, list[Point2], list[Point2]]] = []
+        for seg in range(wall.segments):
+            nxt = (seg + 1) % n
+            openings = sorted((o for o in wall.openings if o.segment == seg), key=lambda o: o.at)
+            sides: list[tuple[list[list[float]], list[list[list[float]]]]] = []
+            for loop, offset in ((wall.front, wall.front_offset), (wall.back, wall.back_offset)):
+                outline = [p3(loop[seg], z0)]
+                holes = []
+                for o in openings:
+                    ring = [p3(wall.at(seg, u, offset), z) for u, z in wall.hole(o)]
+                    if o.sill <= z0 + 1e-9:
+                        outline += ring
+                    else:
+                        holes.append(ring)
+                outline += [p3(loop[nxt], z0), p3(loop[nxt], z1), p3(loop[seg], z1)]
+                sides.append((outline, holes))
+            add(sides[0][0], material, sides[0][1])
+            add(sides[1][0][::-1], inside, [h[::-1] for h in sides[1][1]])
+            for o in openings:
+                notch = o.sill <= z0 + 1e-9
+                hole = wall.hole(o)
+                offsets, mats = [wall.front_offset, wall.back_offset], [material]
+                built_in = o.raw.get("component") is None
+                if inside != material and o.kind == "window" and built_in:
+                    # The reveal changes colour behind the frame
+                    offsets.insert(1, (wall.front_offset + wall.back_offset) / 2)
+                    mats.append(inside)
+                elif o.kind == "door" and o.raw.get("swing") == "out" and built_in:
+                    mats = [inside]  # the frame is flush with the front
+                for (off_f, off_b), mat in zip(itertools.pairwise(offsets), mats, strict=True):
+                    for i, (p, q) in enumerate(zip(hole, [*hole[1:], hole[0]], strict=True)):
+                        if notch and i == len(hole) - 1:
+                            continue  # its bottom edge is the opening itself
+                        (fp, bp), (fq, bq) = (
+                            [p3(wall.at(seg, u, off), z) for off in (off_f, off_b)]
+                            for u, z in (p, q)
+                        )
+                        add([fp, bp, bq, fq], mat)
+                if notch:
+                    jamb_a, jamb_b = (
+                        [wall.at(seg, u, offset) for offset in offsets]
+                        for u in (hole[0][0], hole[-1][0])
+                    )
+                    gaps.append((seg, jamb_a, jamb_b))
+
+        front, back = wall.front, wall.back
+        if wall.closed:
+            add([p3(p, z1) for p in front], material, [[p3(p, z1) for p in reversed(back)]])
+        else:
+            add([p3(p, z1) for p in (*front, *reversed(back))], material)
+            for f, b, start in ((front[0], back[0], True), (front[-1], back[-1], False)):
+                cap = [p3(f, z0), p3(f, z1), p3(b, z1), p3(b, z0)]
+                add(cap if start else cap[::-1], material)
+
+        if wall.closed and not gaps:
+            add([p3(p, z0) for p in reversed(front)], material, [[p3(p, z0) for p in back]])
+            return faces
+        # The bottom is one strip from each door to the next
+        starts: list[tuple[int, list[Point2]] | None] = [(g[0], g[2]) for g in gaps]
+        ends: list[tuple[int, list[Point2]] | None] = [(g[0], g[1]) for g in gaps]
+        if wall.closed:
+            ends = [*ends[1:], ends[0]]
+        else:
+            starts, ends = [None, *starts], [*ends, None]
+        for i, (start, end) in enumerate(zip(starts, ends, strict=True)):
+            corner = 0 if start is None else start[0] + 1
+            last = n - 1 if end is None else end[0]
+            if wall.closed and i == len(ends) - 1:
+                last += n  # past the first path point, back to the first door
+            corners = [k % n for k in range(corner, last + 1)]
+            strip = [
+                *(start[1] if start else []),
+                *(back[k] for k in corners),
+                *(reversed(end[1]) if end else []),
+                *(front[k] for k in reversed(corners)),
+            ]
+            add([p3(p, z0) for p in strip], material)
+        return faces
+
+    # -- doors and windows --------------------------------------------------
+
+    def box(
+        self, x: tuple[float, float], y: tuple[float, float], z: tuple[float, float]
+    ) -> dict[str, Any]:
+        return {"type": "box", "min": [x[0], y[0], z[0]], "max": [x[1], y[1], z[1]]}
+
+    def panel(
+        self,
+        outline: list[list[float]],
+        holes: list[list[Any]],
+        y0: float,
+        depth: float,
+    ) -> dict[str, Any]:
+        """An upright board: ``outline`` and ``holes`` as [x, z] points."""
+        return {
+            "type": "extrude",
+            "points": [[x, y0, z] for x, z in outline],
+            "holes": [[[x, y0, z] for x, z in hole] for hole in holes],
+            "vector": [0.0, depth, 0.0],
+        }
+
+    def handle(self, material: str, ctx: str) -> str:
+        """Lever handle: plate on the y = 0 plane, lever towards -y and -x."""
+        s = self.mm
+
+        def make() -> str:
+            shapes = [
+                self.box((-20 * s, 20 * s), (-8 * s, 0.0), (-100 * s, 100 * s)),
+                self.box((-10 * s, 10 * s), (-60 * s, -8 * s), (-10 * s, 10 * s)),
+            ]
+            parts = [
+                self.define(n, ctx, is_group=True, shapes=[{**shape, "material": material}])
+                for n, shape in zip(("Handle plate", "Handle stem"), shapes, strict=True)
+            ]
+            lever = self.box((-130 * s, 10 * s), (-72 * s, -60 * s), (-10 * s, 10 * s))
+            parts.append(
+                self.define(
+                    "Handle lever", ctx, is_group=True, shapes=[{**lever, "material": material}]
+                )
+            )
+            return self.define("Lever handle", ctx, instances=[{"definition": p} for p in parts])
+
+        return self.share(("handle", material), make)
+
+    def window(self, o: _Opening, depth: float) -> str | None:
+        ctx, raw, s = o.ctx, o.raw, self.mm
+        w, h, fw = o.width, o.height, _FRAME_WIDTH_MM * s
+        frame = self.material(raw, "frame_material", None, ctx) or self.material(
+            raw, "material", "Window Frame", ctx
+        )
+        glass = self.material(raw, "glass_material", "Glass", ctx)
+        handle = self.choice(raw, "handle", (True, False), ctx)
+        panes = raw.get("panes")
+        light: list[Point2] = []
+        if o.free_form:
+            if panes not in (None, 1):
+                self.errors.append(f"{ctx}.panes: a window with an 'outline' has one pane")
+                return None
+            panes = 1
+            inner = Polygon(o.outline).buffer(-fw, join_style="mitre")
+            if inner.geom_type != "Polygon" or inner.area < (_MIN_PANE_MM * s) ** 2 / 4:
+                self.errors.append(
+                    f"{ctx}.outline: too narrow for a {self.size(fw)} frame all around; "
+                    "use kind 'opening', with your own 'component' if you like"
+                )
+                return None
+            light = list(inner.exterior.coords)[:-1]
+        if panes is None:
+            panes = max(1, math.ceil(w / (_ONE_PANE_MAX_MM * s) - 1e-9))
+        if isinstance(panes, bool) or not isinstance(panes, int) or not 1 <= panes <= 50:
+            self.errors.append(f"{ctx}.panes: expected a whole number from 1 to 50, got {panes!r}")
+            return None
+        pane_w = (w - fw * (panes + 1)) / panes
+        if not o.free_form and min(pane_w, h - 2 * fw) < _MIN_PANE_MM * s:
+            self.errors.append(
+                f"{ctx}: too small for {panes} pane(s) in a {self.size(fw)} frame; "
+                f"each pane needs {self.size(_MIN_PANE_MM * s)}"
+            )
+            return None
+        if frame is None or glass is None:
+            return None
+
+        def make() -> str:
+            title = f"{self.number_of(w)}x{self.size(h)}".replace(" mm", "")
+            starts = [fw + i * (pane_w + fw) for i in range(panes)]
+            lights = [
+                [(x, fw), (x + pane_w, fw), (x + pane_w, h - fw), (x, h - fw)] for x in starts
+            ]
+            ring = self.panel(o.outline, [light] if light else lights, 0.0, depth)
+            items = [
+                {
+                    "definition": self.define(
+                        "Window frame", ctx, is_group=True, shapes=[{**ring, "material": frame}]
+                    )
+                }
+            ]
+            g = min(_GLASS_THICKNESS_MM * s, depth / 2)
+            pane = (
+                self.panel(light, [], 0.0, g)
+                if light
+                else self.box((0.0, pane_w), (0.0, g), (0.0, h - 2 * fw))
+            )
+            pane_def = self.define("Window glass", ctx, shapes=[{**pane, "material": glass}])
+            items += [
+                {"definition": pane_def, "translation": [x, (depth - g) / 2, zb]}
+                for x, zb in ([(0.0, 0.0)] if light else [(x, fw) for x in starts])
+            ]
+            if handle and not light:
+                metal = self.material({}, "", "Handle", ctx)
+                assert metal is not None
+                items.append(
+                    {
+                        "definition": self.handle(metal, ctx),
+                        "translation": [w - fw / 2, depth, h / 2],
+                        "scale": [1, -1, 1],
+                    }
+                )
+            return self.define(
+                f"Window {title}",
+                ctx,
+                instances=items,
+                attributes={
+                    PART_ATTRIBUTE_DICT: {
+                        "type": "window",
+                        "width_mm": self.to_mm(w),
+                        "height_mm": self.to_mm(h),
+                        "panes": panes,
+                    }
+                },
+            )
+
+        return self.share(
+            (
+                "window",
+                *(round(v / s, 3) for v in (w, h, depth)),
+                tuple((round(x / s, 3), round(z / s, 3)) for x, z in light),
+                panes,
+                frame,
+                glass,
+                handle,
+            ),
+            make,
+        )
+
+    def door(self, o: _Opening, depth: float) -> str | None:
+        ctx, raw, s = o.ctx, o.raw, self.mm
+        w, h, fw = o.width, o.height, _FRAME_WIDTH_MM * s
+        frame = self.material(raw, "frame_material", "Door Frame", ctx)
+        style = self.choice(raw, "leaf", ("solid", "glass"), ctx)
+        leaf_mat = self.material(raw, "material", "Door Leaf", ctx)
+        glass = self.material(raw, "glass_material", "Glass", ctx) if style == "glass" else None
+        if style == "solid" and raw.get("glass_material") is not None:
+            self.errors.append(f'{ctx}.glass_material: only for a door with "leaf": "glass"')
+        handle = self.choice(raw, "handle", (True, False), ctx)
+        swing = self.choice(raw, "swing", ("in", "out"), ctx)
+        leaves = self.choice(
+            raw, "leaves", (1, 2) if w <= _ONE_LEAF_MAX_MM * s + 1e-9 else (2, 1), ctx
+        )
+        hinge = self.choice(raw, "hinge", ("left", "right"), ctx)
+        if leaves == 2 and raw.get("hinge") is not None:
+            self.errors.append(f"{ctx}.hinge: a door with 2 leaves has hinges on both sides")
+        open_deg = _finite_number(raw.get("open_deg", 0.0), f"{ctx}.open_deg", self.errors)
+        if open_deg is not None and not 0 <= open_deg <= 170:
+            self.errors.append(f"{ctx}.open_deg: expected 0 (closed) to 170, got {open_deg:g}")
+            return None
+        gap, floor = _LEAF_GAP_MM * s, _LEAF_FLOOR_GAP_MM * s
+        leaf_w = (w - 2 * fw - (leaves + 1) * gap) / leaves
+        leaf_h = h - fw - gap - floor
+        if leaf_w < _MIN_LEAF_MM * s or leaf_h < 2 * _MIN_LEAF_MM * s:
+            self.errors.append(
+                f"{ctx}: {self.size(w)} x {self.size(h)} is too small for a door with "
+                f"{leaves} leaf/leaves; use kind 'opening' or 'window'"
+            )
+            return None
+        if frame is None or leaf_mat is None or open_deg is None:
+            return None
+        if style == "glass" and glass is None:
+            return None
+        thick = min(_LEAF_THICKNESS_MM * s, depth)
+
+        # The leaf is drawn for a left hinge opening towards +y; other cases are mirrored
+        hung: list[tuple[str, float, float, int, int]] = []
+        for side in ["left", "right"] if leaves == 2 else [hinge]:
+            hx = fw + gap if side == "left" else w - fw - gap
+            hy = depth if swing == "in" else 0.0
+            mx, my = (1 if side == "left" else -1), (1 if swing == "in" else -1)
+            hung.append((side, hx, hy, mx, my))
+
+            def turned(
+                x: float, y: float, deg: float, at: tuple[float, float, int, int] = (hx, hy, mx, my)
+            ) -> Point2:
+                c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+                return (at[0] + at[2] * (x * c - y * sn), at[1] + at[3] * (x * sn + y * c))
+
+            corners = ((0, 0), (leaf_w, 0), (leaf_w, -thick), (0, -thick))
+            widest = max(90.0, open_deg)
+            arc = [turned(leaf_w, 0, widest * k / 12) for k in range(13)]
+            o.leaves.append(
+                (Polygon([turned(x, y, open_deg) for x, y in corners]), Polygon([(hx, hy), *arc]))
+            )
+
+        def make_leaf() -> str:
+            """Hinge edge at x = 0, the face it opens towards at y = 0, thickness towards -y."""
+            box = [[0, floor], [leaf_w, floor], [leaf_w, floor + leaf_h], [0, floor + leaf_h]]
+            stile = min(_GLASS_DOOR_STILE_MM * s, leaf_w / 4)
+            light = (stile, floor + stile, leaf_w - stile, floor + leaf_h - stile)
+            x0, z0, x1, z1 = light
+            cut = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+            board = self.panel(box, [cut] if glass else [], -thick, thick)
+            items = [
+                {
+                    "definition": self.define(
+                        "Door leaf panel",
+                        ctx,
+                        is_group=True,
+                        shapes=[{**board, "material": leaf_mat}],
+                    )
+                }
+            ]
+            if glass:
+                g = min(_GLASS_THICKNESS_MM * s, thick / 2)
+                mid = -thick / 2
+                pane = self.box(
+                    (light[0], light[2]), (mid - g / 2, mid + g / 2), (light[1], light[3])
+                )
+                items.append(
+                    {
+                        "definition": self.define(
+                            "Door glass", ctx, is_group=True, shapes=[{**pane, "material": glass}]
+                        )
+                    }
+                )
+            if handle:
+                metal = self.material({}, "", "Handle", ctx)
+                assert metal is not None
+                lever = self.handle(metal, ctx)
+                at = [leaf_w - 50 * s, floor + min(1045 * s, leaf_h / 2)]
+                items += [
+                    {"definition": lever, "translation": [at[0], -thick, at[1]]},
+                    {"definition": lever, "translation": [at[0], 0.0, at[1]], "scale": [1, -1, 1]},
+                ]
+            return self.define("Door leaf", ctx, instances=items)
+
+        dims = tuple(round(v / s, 3) for v in (w, h, depth))
+        look = (style, frame, leaf_mat, glass, handle, leaves)
+
+        def make() -> str:
+            u_frame = [[0, 0], [fw, 0], [fw, h - fw], [w - fw, h - fw], [w - fw, 0], [w, 0]]
+            jambs = self.panel([*u_frame, [w, h], [0, h]], [], 0.0, depth)
+            leaf = self.share(("leaf", *dims, *look), make_leaf)
+            items: list[dict[str, Any]] = [
+                {
+                    "definition": self.define(
+                        "Door frame", ctx, is_group=True, shapes=[{**jambs, "material": frame}]
+                    )
+                }
+            ]
+            c, sn = math.cos(math.radians(open_deg)), math.sin(math.radians(open_deg))
+            for side, hx, hy, mx, my in hung:
+                items.append(
+                    {
+                        "definition": leaf,
+                        "name": f"Leaf {side}" if leaves == 2 else "Leaf",
+                        "translation": [hx, hy, 0.0],
+                        "matrix3x3": [mx * c, -mx * sn, 0, my * sn, my * c, 0, 0, 0, 1],
+                    }
+                )
+            title = f"{self.number_of(w)}x{self.size(h)}".replace(" mm", "")
+            info: dict[str, Any] = {
+                "type": "door",
+                "width_mm": self.to_mm(w),
+                "height_mm": self.to_mm(h),
+                "leaves": leaves,
+                "leaf": style,
+                "swing": swing,
+            }
+            if leaves == 1:
+                info["hinge"] = hinge
+            return self.define(
+                f"Door {title}", ctx, instances=items, attributes={PART_ATTRIBUTE_DICT: info}
+            )
+
+        return self.share(("door", *dims, *look, hinge, swing, round(open_deg, 6)), make)
+
+    # -- putting a wall together --------------------------------------------
+
+    def frame_depth(self, wall: _Wall, o: _Opening) -> tuple[float, float]:
+        """Depth of the frame and how far it stands behind the wall's front."""
+        most = _WINDOW_FRAME_DEPTH_MM if o.kind == "window" else _DOOR_FRAME_DEPTH_MM
+        depth = min(most * self.mm, wall.thickness)
+        if o.raw.get("component") is not None:
+            return depth, 0.0
+        if o.kind == "window":
+            return depth, (wall.thickness - depth) / 2
+        # Flush with the side the leaf opens to, so that it can open fully
+        return depth, 0.0 if o.raw.get("swing") == "out" else wall.thickness - depth
+
+    def placement(self, wall: _Wall, o: _Opening) -> Callable[[Any], Point2]:
+        """From the opening's own axes (x to the right seen from the front, y into the wall)."""
+        d, sign = wall.direction(o.segment), wall.front_sign
+        x0, y0 = wall.at(
+            o.segment,
+            o.at if sign > 0 else o.end,
+            wall.front_offset - sign * self.frame_depth(wall, o)[1],
+        )
+        return lambda p: (
+            x0 + sign * (p[0] * d[0] - p[1] * d[1]),
+            y0 + sign * (p[0] * d[1] + p[1] * d[0]),
+        )
+
+    def place_opening(self, wall: _Wall, o: _Opening) -> dict[str, Any] | None:
+        component = o.raw.get("component")
+        if o.kind == "opening" and component is None:
+            if o.raw.get("tag") is not None:
+                self.errors.append(f"{o.ctx}.tag: a plain hole has nothing to tag")
+            return None
+        named = o.kind != "opening" or o.raw.get("tag") is not None
+        tag = self.tag(o.raw, o.kind, o.ctx) if named else None
+        depth, _ = self.frame_depth(wall, o)
+        if component is not None:
+            made: str | None = component
+        else:
+            made = self.window(o, depth) if o.kind == "window" else self.door(o, depth)
+        if made is None:
+            return None
+        self.out.counts[o.kind] = self.out.counts.get(o.kind, 0) + 1
+        d = wall.direction(o.segment)
+        sign = wall.front_sign
+        corner = self.placement(wall, o)((0.0, 0.0))
+        ox, oy = wall.path[0]
+        return {
+            "definition": made,
+            "name": o.name,
+            "tag": tag,
+            "translation": [corner[0] - ox, corner[1] - oy, o.sill],
+            "matrix3x3": [sign * d[0], -sign * d[1], 0, sign * d[1], sign * d[0], 0, 0, 0, 1],
+        }
+
+    def build_wall(self, wall: _Wall) -> dict[str, Any]:
+        raw, ctx = wall.raw, wall.ctx
+        material = self.material(raw, "material", None, ctx)
+        inside = self.material(raw, "inside_material", None, ctx) or material
+        tag = self.tag(raw, "wall", ctx)
+        fitted = [i for i in (self.place_opening(wall, o) for o in wall.openings) if i is not None]
+        length = sum(
+            math.dist(wall.path[i], wall.path[(i + 1) % len(wall.path)])
+            for i in range(wall.segments)
+        )
+        attributes = {
+            PART_ATTRIBUTE_DICT: {
+                "type": "wall",
+                "path_length_mm": self.to_mm(length),
+                "thickness_mm": self.to_mm(wall.thickness),
+                "height_mm": self.to_mm(wall.height),
+                "openings": len(wall.openings),
+            },
+            **raw.get("attributes", {}),
+        }
+        place = {"name": wall.name, "translation": [*wall.path[0], wall.base]}
+        body = {
+            "is_group": True,
+            "faces": self.wall_faces(wall, material, inside),
+            "attributes": attributes,
+        }
+        self.out.counts["wall"] = self.out.counts.get("wall", 0) + 1
+        if not fitted:
+            return {"definition": self.define(wall.name, ctx, **body), "tag": tag, **place}
+        solid = self.define(f"{wall.name} body", ctx, **body)
+        group = self.define(
+            wall.name,
+            ctx,
+            is_group=True,
+            instances=[{"definition": solid, "name": f"{wall.name} body", "tag": tag}, *fitted],
+        )
+        return {"definition": group, **place}
+
+    # -- one list of parts --------------------------------------------------
+
+    def expand(self, raw_parts: Any, ctx: str) -> list[dict[str, Any]]:
+        if not isinstance(raw_parts, list):
+            self.errors.append(f"{ctx}: expected a list")
+            return []
+        walls: list[_Wall] = []
+        for i, raw in enumerate(raw_parts):
+            part_ctx = f"{ctx}[{i}]"
+            if not isinstance(raw, dict):
+                self.errors.append(f"{part_ctx}: expected an object, got {type(raw).__name__}")
+                continue
+            if raw.get("type") not in PART_TYPES:
+                self.errors.append(
+                    f"{part_ctx}.type: expected one of "
+                    f"{', '.join(repr(t) for t in sorted(PART_TYPES))}, got {raw.get('type')!r}"
+                )
+                continue
+            wall = self.read_wall(raw, part_ctx, i)
+            if wall is not None:
+                walls.append(wall)
+        self.trim_ends(walls)
+        for wall in walls:
+            self.check_openings(wall)
+        self.warn_overlaps(walls)
+        placed = [self.build_wall(w) for w in walls]
+        self.check_clashes(walls)
+        return placed
+
+
+def expand_plan_parts(
+    plan: dict[str, Any],
+    units: str,
+    unit_scale: float,
+    known_materials: set[str],
+    known_tags: set[str],
+    errors: list[str],
+) -> tuple[ExpandedParts, dict[int | None, list[dict[str, Any]]]]:
+    """Expand ``plan["parts"]`` and every definition's ``parts``.
+
+    Returns the generated definitions, materials and tags, and the instances to add: under
+    ``None`` for the model itself and under the definition's list index otherwise.
+    """
+    raw_defs = plan.get("definitions")
+    raw_defs = raw_defs if isinstance(raw_defs, list) else []
+    taken = {d["name"] for d in raw_defs if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    expander = _PartExpander(
+        unit_scale, units, taken, set(known_materials), set(known_tags), errors
+    )
+    placed: dict[int | None, list[dict[str, Any]]] = {}
+    for i, d in enumerate(raw_defs):
+        if isinstance(d, dict) and d.get("parts") is not None:
+            placed[i] = expander.expand(d["parts"], f'definitions[{i}] "{d.get("name")}".parts')
+    if plan.get("parts") is not None:
+        placed[None] = expander.expand(plan["parts"], "parts")
+    if expander.defaults_used:
+        used = ", ".join(
+            f"{kind} {what} ({n}x)" for (kind, what), n in sorted(expander.defaults_used.items())
+        )
+        expander.out.notes.append(f"Default sizes used where the plan gives none: {used}")
+    return expander.out, placed

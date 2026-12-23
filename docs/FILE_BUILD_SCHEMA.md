@@ -10,7 +10,7 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 
 `file_build(plan, out_path, overwrite=False)` writes a complete native SketchUp (`.skp`) file directly on disk using OpenSKP's public writer (`openskp.create_vff()` or `openskp.create()`), with **no SketchUp instance running**.
 
-- **Pure geometry contract:** A plan declares explicit materials, tags, reusable definitions, placed instances with transforms, faces (including inner cutout holes), optional scenes, and optional attribute dictionaries. It does **not** automatically frame walls, size members, or apply domain-specific generation rules.
+- **Pure geometry contract:** A plan declares explicit materials, tags, reusable definitions, placed instances with transforms, faces (including inner cutout holes), ready-made [building parts](#building-parts-parts), optional scenes, and optional attribute dictionaries. It does **not** automatically frame walls, size members, or check a building code.
 - **Fast large-model authoring:** Because reusable components are defined once and placed via lightweight transform instances, an agent can emit thousands of members in a single tool call and then inspect (`file_info`, `file_quantities`, `file_tree`), export (`file_export`), or open (`open_file`) the resulting `.skp`.
 - **Fail-fast validation:** The entire plan is validated before creating directories or writing bytes. Unknown keys, non-finite numbers (`NaN` / `Infinity`), faces or holes with fewer than 3 points, collinear/self-intersecting faces, non-coplanar vertices (unless `auto_triangulate=true` without holes), holes outside/crossing the outer boundary or overlapping each other, invalid shape/array/texture inputs, unknown material/tag/definition references, singular transforms, and cyclic definition nesting all return clear JSON-path error messages reported in the plan's declared `units`.
 - **Display units:** `units` (`"mm"`, `"m"`, `"in"`) both scales plan coordinates internally to SketchUp inches and configures the output `.skp` model's SketchUp display units (`Millimeter`, `Meter`, `Inches`) for both `"vff"` and `"classic"` formats.
@@ -30,10 +30,11 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 | `definitions` | `list[Definition]` | `[]` | Reusable component or group definitions. May reference other definitions acyclically in any order (emitted in topological order automatically). |
 | `faces` | `list[Face]` | `[]` | Optional root-level loose faces. |
 | `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`, `member`). |
+| `parts` | `list[Part]` | `[]` | Ready-made building parts: walls with doors, windows and openings. See [Building parts](#building-parts-parts). |
 | `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions` (each optionally expanded via `array`). |
 | `scenes` | `list[Scene]` | `[]` | Optional saved camera scenes. |
 
-At least one root `face`, root `shape`, or root `instance` is required, and every declared `definition` must contain at least one `face`, `shape`, or child `instance`.
+At least one root `face`, `shape`, `part`, or `instance` is required, and every declared `definition` must contain at least one `face`, `shape`, `part`, or child `instance`.
 
 ---
 
@@ -116,6 +117,57 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 - Use one definition per member. A definition that is exactly one `member` gets a `saie_member` attribute dictionary with `section`, `standard`, `length_mm`, `kg_per_m` and `mass_kg` (no mass for timber). The mass uses the published or nominal weight per metre, without end cuts or holes.
 - The sections give shape and weight, not strength: an engineer chooses the size.
 
+### Building parts (`parts`)
+
+Describe a wall by its real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
+
+```json
+{
+  "units": "mm",
+  "materials": [{ "name": "Render", "color": "#EDE8DC" }, { "name": "Paint", "color": "#F7F5F0" }],
+  "parts": [
+    {
+      "type": "wall", "name": "Outside walls",
+      "path": [[0, 0], [9000, 0], [9000, 6000], [0, 6000]], "closed": true, "line": "outside",
+      "thickness": 200, "height": 2700, "material": "Render", "inside_material": "Paint",
+      "openings": [
+        { "kind": "door", "segment": 1, "at": 1000 },
+        { "kind": "window", "segment": 1, "at": 3500, "width": 1800, "height": 1200, "sill": 900 },
+        { "kind": "window", "segment": 2, "at": "center" },
+        { "kind": "window", "at": [2000, 6000] }
+      ]
+    },
+    { "type": "wall", "name": "Inside wall", "path": [[4000, 0], [4000, 6000]], "thickness": 100, "height": 2700,
+      "openings": [{ "kind": "door", "at": 2500, "width": 800 }] }
+  ]
+}
+```
+
+**Wall.** One closed solid along the whole path, with mitred corners. Required: `path` (`[x, y]` points), `thickness`, `height`.
+- `closed: true` joins the last point to the first; do not repeat the first point.
+- `line` says which face of the wall your points are on: `center` (default), `outside` or `inside` for a closed wall, `left` or `right` (walking along the path) for an open one.
+- The **front** is the outside of a closed wall. For an open wall it is the right-hand side walking along the path, or `"front": "left"`. `material` covers the wall, `inside_material` the side away from the front and the room side of window reveals.
+- `base` is the height of the wall's foot and of the finished floor beside it (default `0`).
+- `cover_below` extends the wall down below `base`, to hide the edge of the floor slab. Draw the slab yourself and end it at the wall's inside face; nothing checks this.
+- **Walls that meet:** draw walls that turn a corner as one wall with a longer path. An open wall that ends inside another wall is shortened to that wall's face, so an inside wall can simply run to the centre line of the outside wall. The reply lists this in `notes`. Walls that still overlap give a `warning`.
+
+**Opening** (in `openings`). `kind` is `door`, `window` or `opening` (only the hole).
+- `segment`: `1` runs from path point 0 to point 1, `2` from 1 to 2, and so on (not needed when there is only one). `at`: distance from the start of that segment, on your path line, to the near edge of the opening, or `"center"`.
+- Often easier: `"at": [x, y]`, the middle of the opening as a point on the wall in plan coordinates. It needs no `segment`.
+- `width`, `height`, `sill` (height of the lower edge above `base`). `width` and `height` are the hole in the wall, so the frame (50 mm on each side) is inside them: a 1000 mm door leaves about 890 mm between the frames. Defaults: door 900 x 2100 at the floor, window 1200 x 1200 with sill 900. A plain opening needs its width and height. Defaults that were used are listed in `notes`.
+- Leave at least 10 mm of wall beside, above and between openings. For an opening up to the top, end the wall there and start another.
+- Door: `hinge` `"left"` (default) or `"right"` seen from the front, `swing` `"in"` (default, away from the front: into the house for an outside wall) or `"out"` (towards the front). For an inside wall drawn from south to north, the front is the east side, so `"in"` opens to the west. Then `open_deg` 0 (closed, default) to 170, `leaves` 1 or 2 (default 2 above 1200 mm), `leaf` `"solid"` or `"glass"`.
+- Window: `panes` side by side (default: one for each 1300 mm). A glass front is a window with `"sill": 0`.
+- **Any shape of hole:** `"outline": [[x, z], ...]` instead of `width` and `height`, for an `opening` or a `window`: points seen from the front, x to the right and z up (round, arched, triangular). A window gets a frame that follows it, one pane and no handle. `at` and `sill` then refer to its left and lowest point; at the floor it needs one straight bottom edge.
+- **Your own door or window:** `"component": "My arched door"` puts any definition of the plan into the hole, for all three kinds. Draw it with its lower left corner at the origin, x to the right, y into the wall and z up, seen from the front; it is not scaled.
+- Built-in ones, both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`.
+
+**What you get:** a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). Equal doors and equal windows share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. The wall solid, doors and windows carry a `saie_part` attribute dictionary with their type and sizes in mm.
+
+**Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, and a wall that runs into a door or window. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
+
+Default sizes are for drawing. Nothing here checks a building code, fire safety or strength.
+
 ### Instance
 ```json
 {
@@ -152,8 +204,8 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
   "attributes": { "bim": { "role": "wall_panel" } }
 }
 ```
-- Required: `name` (unique non-empty string) and at least one `face`, `shape`, or child `instance`.
-- Optional: `is_group` (`false` = component, `true` = group), `always_faces_camera`, `shadows_face_sun`, `faces`, `shapes`, `instances`, `attributes`.
+- Required: `name` (unique non-empty string) and at least one `face`, `shape`, `part`, or child `instance`.
+- Optional: `is_group` (`false` = component, `true` = group), `always_faces_camera`, `shadows_face_sun`, `faces`, `shapes`, `parts`, `instances`, `attributes`.
 - Definitions may reference other definitions in any order; cyclic chains (`A -> B -> A`) are rejected during validation.
 
 ### Scene
