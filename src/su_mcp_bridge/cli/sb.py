@@ -1785,6 +1785,8 @@ def cmd_file(args):
             f"({c['root_instances']} root), {c['total_faces']} faces, "
             f"{c['materials']} materials, {c['tags']} tags, {c['scenes']} scenes"
         )
+        for note in result.get("notes", []):
+            print(f"Note: {note}")
         for w in result.get("warnings", []):
             print(f"Warning: {w}")
         return

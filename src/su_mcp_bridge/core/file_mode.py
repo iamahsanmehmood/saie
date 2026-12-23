@@ -39,11 +39,13 @@ from openskp.export import obj as openskp_obj
 from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
+from su_mcp_bridge.core.plan_parts import expand_plan_parts
 from su_mcp_bridge.core.plan_shapes import (
     BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
 )
 from su_mcp_bridge.core.plan_shapes import (
     MEMBER_ATTRIBUTE_DICT,
+    add_flat_texture_pins,
     create_builder_with_units,
     expand_instance_array,
     expand_shape_spec,
@@ -3138,6 +3140,7 @@ _BUILD_TOP_KEYS = frozenset(
         "definitions",
         "faces",
         "shapes",
+        "parts",
         "instances",
         "scenes",
     }
@@ -3152,6 +3155,7 @@ _BUILD_DEF_KEYS = frozenset(
         "shadows_face_sun",
         "faces",
         "shapes",
+        "parts",
         "instances",
         "attributes",
     }
@@ -3840,6 +3844,31 @@ def validate_build_plan(
                 continue
             valid_defs.add(name)
 
+    # 3b. Building parts become ordinary definitions, instances, tags and materials
+    errors_before_parts = len(errors)
+    parts, placed_parts = expand_plan_parts(
+        plan, units, unit_scale, valid_materials, valid_tags, errors
+    )
+    parts_ok = len(errors) == errors_before_parts
+    if parts_ok:
+        for m in parts.materials:
+            valid_materials.add(m["name"])
+            material_uv_sizes[m["name"]] = None
+            materials_out.append(
+                {
+                    "name": m["name"],
+                    "rgba": _parse_color_rgba(m["color"], m["name"], errors),
+                    "texture": None,
+                    "opacity": m.get("opacity"),
+                    "attribute_dicts": (),
+                }
+            )
+        for tag in parts.tags:
+            valid_tags.add(tag)
+            tags_out.append({"name": tag, "color": None, "hidden": False, "attribute_dicts": ()})
+        raw_defs = [*raw_defs, *parts.definitions]
+        valid_defs.update(parts.contexts)
+
     # 4. Validate definition bodies
     defs_by_name: dict[str, dict[str, Any]] = {}
     shape_count = 0
@@ -3849,7 +3878,7 @@ def validate_build_plan(
         name = d.get("name")
         if not isinstance(name, str) or not name.strip() or name in defs_by_name:
             continue
-        ctx = f'definitions[{idx}] "{name}"'
+        ctx = parts.contexts.get(name) or f'definitions[{idx}] "{name}"'
         _check_unknown_keys(d, _BUILD_DEF_KEYS, ctx, errors)
         for flag in ("is_group", "always_faces_camera", "shadows_face_sun"):
             if flag in d and not isinstance(d[flag], bool):
@@ -3871,6 +3900,8 @@ def validate_build_plan(
                     errors,
                 )
                 if f_spec is not None:
+                    if name in parts.contexts:
+                        add_flat_texture_pins(f_spec, material_uv_sizes, plan_has_textures)
                     def_faces.append(f_spec)
 
         raw_def_shapes = d.get("shapes", [])
@@ -3899,6 +3930,8 @@ def validate_build_plan(
         if not isinstance(raw_def_insts, list):
             errors.append(f"{ctx}.instances: expected a list")
         else:
+            if parts_ok:
+                raw_def_insts = [*raw_def_insts, *placed_parts.get(idx, [])]
             for i_idx, i_raw in enumerate(raw_def_insts):
                 def_insts.extend(
                     _validate_instance_spec(
@@ -3912,9 +3945,9 @@ def validate_build_plan(
                     )
                 )
 
-        if not raw_def_faces and not raw_def_shapes and not raw_def_insts:
+        if not raw_def_faces and not raw_def_shapes and not raw_def_insts and not d.get("parts"):
             errors.append(
-                f"{ctx}: definition must contain at least one face, shape, or child instance"
+                f"{ctx}: definition must contain at least one face, shape, part, or child instance"
             )
 
         attrs = _parse_attr_dicts(d.get("attributes"), f"{ctx}.attributes", errors)
@@ -3979,6 +4012,8 @@ def validate_build_plan(
     if not isinstance(raw_root_insts, list):
         errors.append("plan.instances: expected a list")
     else:
+        if parts_ok:
+            raw_root_insts = [*raw_root_insts, *placed_parts.get(None, [])]
         for i_idx, i_raw in enumerate(raw_root_insts):
             root_insts.extend(
                 _validate_instance_spec(
@@ -3992,8 +4027,10 @@ def validate_build_plan(
                 )
             )
 
-    if not raw_root_faces and not raw_root_shapes and not raw_root_insts:
-        errors.append("plan: model must contain at least one root face, shape, or root instance")
+    if not raw_root_faces and not raw_root_shapes and not raw_root_insts and not plan.get("parts"):
+        errors.append(
+            "plan: model must contain at least one root face, shape, part, or root instance"
+        )
 
     # 6. Scenes
     scenes_out: list[dict[str, Any]] = []
@@ -4074,6 +4111,9 @@ def validate_build_plan(
             "instances": root_insts,
             "scenes": scenes_out,
             "shape_count": shape_count,
+            "part_counts": parts.counts,
+            "notes": parts.notes,
+            "part_warnings": parts.warnings,
         },
         [],
     )
@@ -4359,8 +4399,15 @@ def file_build(
         "scenes": len(normalized["scenes"]),
     }
 
+    part_reply: dict[str, Any] = {}
+    if normalized["part_counts"]:
+        counts_summary["parts"] = normalized["part_counts"]
+    if normalized["notes"]:
+        part_reply["notes"] = normalized["notes"]
+
     if dry_run:
         geom_check, warnings = _check_built_plan_geometry(normalized)
+        warnings = [*normalized["part_warnings"], *warnings]
         res_dry: dict[str, Any] = {
             "status": "valid",
             "dry_run": True,
@@ -4369,6 +4416,7 @@ def file_build(
             "counts": counts_summary,
             "geometry_check": geom_check,
             "warnings": warnings,
+            **part_reply,
         }
         if dst is not None:
             res_dry["output_path"] = str(dst)
@@ -4498,6 +4546,7 @@ def file_build(
         }
 
     geom_check, warnings = _check_built_plan_geometry(normalized)
+    warnings = [*normalized["part_warnings"], *warnings]
 
     return {
         "status": "built",
@@ -4508,4 +4557,5 @@ def file_build(
         "counts": counts_summary,
         "geometry_check": geom_check,
         "warnings": warnings,
+        **part_reply,
     }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/iamahsanmehmood/saie/blob/main/docs/file_build_plan.schema.json",
   "title": "SAIE file_build Geometry Plan",
-  "description": "Declarative geometry plan written to a native SketchUp (.skp) file via OpenSKP. Describes explicit geometry (materials, tags, reusable definitions, placed instances with transforms, faces with optional holes, scenes, and attributes) without automatic framing or domain-specific generation rules.",
+  "description": "Declarative geometry plan written to a native SketchUp (.skp) file via OpenSKP. Describes explicit geometry (materials, tags, reusable definitions, placed instances with transforms, faces with optional holes, scenes, and attributes) and ready-made building parts, without automatic framing or domain-specific generation rules.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -63,6 +63,13 @@
       "description": "Optional root-level ready-made parametric solid shapes.",
       "items": {
         "$ref": "#/$defs/shape"
+      }
+    },
+    "parts": {
+      "type": "array",
+      "description": "Ready-made building parts, expanded into groups, components and tags.",
+      "items": {
+        "$ref": "#/$defs/wall"
       }
     },
     "instances": {
@@ -252,6 +259,223 @@
         "attributes": { "$ref": "#/$defs/attributeDictionaries" }
       }
     },
+    "wall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "path",
+        "thickness",
+        "height"
+      ],
+      "description": "A wall along a path: one closed solid with mitred corners and real openings.",
+      "properties": {
+        "type": {
+          "const": "wall"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "closed": {
+          "type": "boolean",
+          "default": false
+        },
+        "line": {
+          "type": "string",
+          "enum": [
+            "center",
+            "outside",
+            "inside",
+            "left",
+            "right"
+          ],
+          "default": "center",
+          "description": "Which face of the wall the path is on: outside/inside for a closed wall, left/right for an open one."
+        },
+        "front": {
+          "type": "string",
+          "enum": [
+            "right",
+            "left"
+          ],
+          "default": "right",
+          "description": "Open walls only: the side doors and windows are seen from."
+        },
+        "thickness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "base": {
+          "type": "number",
+          "default": 0
+        },
+        "cover_below": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Extends the wall down below its base to cover the edge of the floor."
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inside_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "openings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opening"
+          }
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributeDictionaries"
+        }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "at"
+      ],
+      "description": "A door, a window or a plain opening in a wall. Seen from the wall's front.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "door",
+            "window",
+            "opening"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "segment": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Path segment: 1 runs from path point 0 to 1. Optional when the wall has one segment."
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "center"
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "number" }
+            }
+          ],
+          "description": "Distance from the start of the segment to the near edge, 'center', or a point [x, y] on the wall at the middle of the opening (then no segment is needed)."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Height of the lower edge above the wall's base."
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Door leaf, or window frame."
+        },
+        "frame_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "glass_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handle": {
+          "type": "boolean",
+          "default": true
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "panes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "leaves": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "leaf": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "glass"
+          ],
+          "default": "solid"
+        },
+        "hinge": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "default": "left"
+        },
+        "swing": {
+          "type": "string",
+          "enum": [
+            "in",
+            "out"
+          ],
+          "default": "in"
+        },
+        "open_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 170,
+          "default": 0
+        }
+      }
+    },
     "definition": {
       "type": "object",
       "additionalProperties": false,
@@ -268,6 +492,12 @@
         "shapes": {
           "type": "array",
           "items": { "$ref": "#/$defs/shape" }
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wall"
+          }
         },
         "instances": {
           "type": "array",

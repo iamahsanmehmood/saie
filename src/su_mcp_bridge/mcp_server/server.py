@@ -2044,8 +2044,11 @@ def file_build(
     """Write a new .skp file from a declarative JSON geometry plan without SketchUp.
 
     Pass either an inline ``plan`` dict or ``plan_path`` pointing to a JSON plan file
-    on disk (recommended for large models). Supports ready-made ``shapes`` (``box``,
-    ``extrude``, ``cylinder``, ``cone``, ``sphere``, ``revolve``, ``sweep``),
+    on disk (recommended for large models). Supports building ``parts`` (a ``wall`` with
+    ``path``, ``thickness``, ``height`` and ``openings`` of kind ``door``, ``window`` or
+    ``opening``), ready-made ``shapes`` (``box``, ``extrude``, ``cylinder``, ``cone``,
+    ``sphere``, ``revolve``, ``sweep``, and ``member`` for a beam, column or stud by
+    ``section`` name such as ``IPE 200``),
     instance ``array`` (``linear``, ``grid``, ``radial``), textured materials, and
     ``dry_run=True`` validation without writing disk bytes. Never overwrites unless
     ``overwrite=True``, and reports any non-closed definitions, doubled faces, or
