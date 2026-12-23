@@ -12,6 +12,9 @@ the opening's own axes: x to the right and y into the wall, seen from the wall's
 Parts are shortcuts, never the only way: an opening takes any outline and any component of
 the plan, and free ``shapes`` and ``faces`` can stand beside every part.
 
+A roof is a set of flat facets (see ``roof_surfaces``), ready-made or given by the plan, and
+a wall can run up to the underside of any of them.
+
 Default sizes are drawing defaults. Nothing here frames a wall, sizes a member or checks a
 building code.
 """
@@ -28,11 +31,44 @@ from typing import Any
 from shapely.geometry import LineString, Point, Polygon
 from shapely.validation import explain_validity
 
-from su_mcp_bridge.core.plan_shapes import Point2, _finite_number, _parse_point2, _pos_number
+from su_mcp_bridge.core.plan_shapes import (
+    Point2,
+    _finite_number,
+    _newell_normal,
+    _parse_point2,
+    _parse_point3,
+    _pos_number,
+)
+from su_mcp_bridge.core.roof_surfaces import (
+    Facet,
+    Mesh,
+    Surface,
+    SurfaceError,
+    height_at,
+    make_surface,
+)
 
 MM_PER_INCH = 25.4
 
-PART_TYPES = frozenset({"wall"})
+PART_TYPES = frozenset({"wall", "floor", "roof"})
+FLOOR_KEYS = frozenset(
+    {"type", "name", "outline", "edge", "holes", "top", "thickness", "material", "tag"}
+    | {"attributes"}
+)
+ROOF_FORMS = ("flat", "shed", "gable", "hip", "free")
+_ROOF_COMMON = frozenset(
+    {"type", "name", "form", "thickness", "holes", "material", "underside_material", "tag"}
+    | {"attributes"}
+)
+_ROOF_MADE = _ROOF_COMMON | {"outline", "edge", "base", "overhang"}
+ROOF_KEYS: dict[str, frozenset[str]] = {
+    "flat": _ROOF_MADE | {"parapet"},
+    "shed": _ROOF_MADE | {"pitch_deg", "direction"},
+    "gable": _ROOF_MADE | {"pitch_deg", "direction", "through"},
+    "hip": _ROOF_MADE | {"pitch_deg"},
+    "free": _ROOF_COMMON | {"facets"},
+}
+PARAPET_KEYS = frozenset({"height", "thickness", "material"})
 WALL_KEYS = frozenset(
     {
         "type",
@@ -43,6 +79,7 @@ WALL_KEYS = frozenset(
         "front",
         "thickness",
         "height",
+        "up_to",
         "base",
         "cover_below",
         "material",
@@ -66,7 +103,15 @@ PART_ATTRIBUTE_DICT = "saie_part"
 
 # Drawing defaults in mm: (width, height, sill)
 DEFAULT_SIZES_MM = {"door": (900.0, 2100.0, 0.0), "window": (1200.0, 1200.0, 900.0)}
-DEFAULT_TAGS = {"wall": "Walls", "door": "Doors", "window": "Windows"}
+DEFAULT_THICKNESS_MM = {"floor": 200.0, "roof": 200.0}
+DEFAULT_PITCH_DEG = 30.0
+DEFAULT_TAGS = {
+    "wall": "Walls",
+    "door": "Doors",
+    "window": "Windows",
+    "floor": "Floors",
+    "roof": "Roof",
+}
 # Used only when a part needs them and the plan does not define a material of that name
 DEFAULT_MATERIALS: dict[str, dict[str, Any]] = {
     "Window Frame": {"name": "Window Frame", "color": [238, 238, 235]},
@@ -90,6 +135,10 @@ _MIN_GAP_MM = 10.0  # least wall left between two openings, and beside a corner 
 _MIN_CORNER_DEG = 15.0
 _ONE_LEAF_MAX_MM = 1200.0
 _ONE_PANE_MAX_MM = 1300.0
+
+
+def _common_area(a: Any, b: Any) -> float:
+    return float(a.intersection(b).area)
 
 
 @dataclasses.dataclass
@@ -150,6 +199,10 @@ class _Wall:
     front: list[Point2]
     back: list[Point2]
     openings: list[_Opening] = dataclasses.field(default_factory=list)
+    # A wall that runs up to a roof: ``height`` is then its highest point above the base
+    roof: _Roof | None = None
+    low_height: float = 0.0
+    top: Mesh | None = None
 
     @property
     def segments(self) -> int:
@@ -200,6 +253,30 @@ class _Wall:
         return Polygon([*self.front, *reversed(self.back)])
 
 
+@dataclasses.dataclass
+class _Floor:
+    ctx: str
+    raw: dict[str, Any]
+    name: str
+    outline: list[Point2]
+    holes: list[list[Point2]]
+    top: float
+    thickness: float
+
+
+@dataclasses.dataclass
+class _Roof:
+    ctx: str
+    raw: dict[str, Any]
+    name: str
+    form: str
+    surface: Surface  # its underside
+    rise: float  # thickness measured straight up
+    thickness: float
+    pitch: float | None
+    outline: list[Point2]
+
+
 class _PartExpander:
     def __init__(
         self,
@@ -233,6 +310,9 @@ class _PartExpander:
 
     def to_mm(self, value: float) -> float:
         return round(value / self.mm, 3)
+
+    def to_m2(self, area: float) -> float:
+        return round(area / self.mm**2 / 1e6, 4)
 
     def unique(self, name: str) -> str:
         candidate, n = name, 2
@@ -321,7 +401,17 @@ class _PartExpander:
                     path.append(pt)
 
         thickness = _pos_number(raw.get("thickness"), f"{ctx}.thickness", self.errors)
-        height = _pos_number(raw.get("height"), f"{ctx}.height", self.errors)
+        up_to = raw.get("up_to")
+        if up_to is not None:
+            if raw.get("height") is not None:
+                self.errors.append(f"{ctx}: give 'height' or 'up_to', not both")
+            if not isinstance(up_to, str):
+                self.errors.append(f"{ctx}.up_to: expected the name of a roof")
+            height: float | None = 1.0  # measured from the roof later
+        else:
+            height = _pos_number(raw.get("height"), f"{ctx}.height", self.errors)
+            if height is None and "height" not in raw:
+                self.errors[-1] += " (or 'up_to' with the name of a roof)"
         base = _finite_number(raw.get("base", 0.0), f"{ctx}.base", self.errors)
         cover = _pos_number(
             raw.get("cover_below", 0.0), f"{ctx}.cover_below", self.errors, allow_zero=True
@@ -375,6 +465,7 @@ class _PartExpander:
         wall = _Wall(
             ctx, raw, name, path, closed, sign, *offsets, thickness, height, base, cover, [], []
         )
+        wall.low_height = height
         for i in range(n):
             if closed or 0 < i < n - 1:
                 d1 = wall.direction((i - 1) % n)
@@ -575,6 +666,288 @@ class _PartExpander:
             )
         return best[1], best[2]
 
+    # -- floors and roofs: reading ------------------------------------------
+
+    def named(self, raw: dict[str, Any], ctx: str, index: int, what: str) -> tuple[str, str]:
+        name = raw.get("name", f"{what} {index + 1}")
+        if not isinstance(name, str) or not name.strip():
+            self.errors.append(f"{ctx}.name: expected a non-empty string")
+            name = f"{what} {index + 1}"
+        if "attributes" in raw and not isinstance(raw["attributes"], dict):
+            self.errors.append(f"{ctx}.attributes: expected an object")
+        return name, f'{ctx} "{name}"'
+
+    def pick(self, items: list[Any], name: Any, ctx: str, what: str) -> Any:
+        """The one part of that name."""
+        found = [i for i in items if i.name == name]
+        if len(found) == 1:
+            return found[0]
+        have = ", ".join(repr(i.name) for i in items) or "none"
+        self.errors.append(
+            f"{ctx}: there {'are several' if found else 'is no'} {what} named {name!r} in this "
+            f"list of parts (it has: {have})"
+        )
+        return None
+
+    def read_ring(self, value: Any, ctx: str) -> list[Point2] | None:
+        if not isinstance(value, list) or len(value) < 3:
+            self.errors.append(f"{ctx}: expected a list of at least 3 [x, y] points")
+            return None
+        points = [_parse_point2(p, f"{ctx}[{i}]", 1.0, self.errors) for i, p in enumerate(value)]
+        ring = [p for p in points if p is not None]
+        if len(ring) != len(value):
+            return None
+        shape = Polygon(ring)
+        if not shape.is_valid or shape.area < 100 * self.mm**2:
+            why = explain_validity(shape) if not shape.is_valid else "it has no area"
+            self.errors.append(f"{ctx}: not a simple outline ({why})")
+            return None
+        return ring
+
+    def read_outline_of(
+        self, raw: dict[str, Any], ctx: str, walls: list[_Wall], edge: str
+    ) -> tuple[list[Point2], _Wall | None] | None:
+        """Points, or the name of a closed wall and which of its faces to follow."""
+        value = raw.get("outline")
+        if not isinstance(value, str):
+            if raw.get("edge") is not None:
+                self.errors.append(f"{ctx}.edge: only when 'outline' is the name of a wall")
+            ring = self.read_ring(value, f"{ctx}.outline")
+            if ring is None and value is None:
+                self.errors[-1] += " or the name of a closed wall"
+            return None if ring is None else (ring, None)
+        options = ("inside", "outside") if edge == "inside" else ("outside", "inside")
+        side = self.choice(raw, "edge", options, ctx)
+        wall = self.pick(walls, value, f"{ctx}.outline", "wall")
+        if wall is None:
+            return None
+        if not wall.closed:
+            self.errors.append(f'{ctx}.outline: "{value}" is not a closed wall; give points')
+            return None
+        loops = sorted((wall.front, wall.back), key=lambda p: Polygon(p).area)
+        return loops[0 if side == "inside" else 1], wall
+
+    def read_holes(self, raw: dict[str, Any], ctx: str, area: Any) -> list[list[Point2]]:
+        value = raw.get("holes", [])
+        if not isinstance(value, list):
+            self.errors.append(f"{ctx}.holes: expected a list of outlines")
+            return []
+        holes: list[list[Point2]] = []
+        for i, item in enumerate(value):
+            ring = self.read_ring(item, f"{ctx}.holes[{i}]")
+            if ring is None:
+                continue
+            shape = Polygon(ring)
+            if not area.buffer(-self.mm).covers(shape):
+                self.errors.append(f"{ctx}.holes[{i}]: reaches the edge or lies outside")
+            elif any(shape.distance(Polygon(h)) < self.mm for h in holes):
+                self.errors.append(f"{ctx}.holes[{i}]: touches another hole")
+            else:
+                holes.append(ring)
+        return holes
+
+    def default(self, raw: dict[str, Any], key: str, value: float, kind: str, text: str) -> Any:
+        if raw.get(key) is not None:
+            return raw[key]
+        use = (kind, f"{key} {text}")
+        self.defaults_used[use] = self.defaults_used.get(use, 0) + 1
+        return value
+
+    def read_floor(
+        self, raw: dict[str, Any], ctx: str, index: int, walls: list[_Wall]
+    ) -> _Floor | None:
+        before = len(self.errors)
+        self.check_keys(raw, FLOOR_KEYS, "floor", ctx)
+        name, ctx = self.named(raw, ctx, index, "Floor")
+        usual = DEFAULT_THICKNESS_MM["floor"] * self.mm
+        thickness = _pos_number(
+            self.default(raw, "thickness", usual, "floor", self.size(usual)),
+            f"{ctx}.thickness",
+            self.errors,
+        )
+        got = self.read_outline_of(raw, ctx, walls, "inside")
+        top = raw.get("top")
+        if top is None:
+            top = got[1].base if got is not None and got[1] is not None else 0.0
+        level = _finite_number(top, f"{ctx}.top", self.errors)
+        if got is None or thickness is None or level is None:
+            return None
+        holes = self.read_holes(raw, ctx, Polygon(got[0]))
+        if len(self.errors) > before:
+            return None
+        return _Floor(ctx, raw, name, got[0], holes, level, thickness)
+
+    def read_direction(self, raw: dict[str, Any], ctx: str) -> Point2 | None:
+        if raw.get("direction") is None:
+            return None
+        d = _parse_point2(raw["direction"], f"{ctx}.direction", 1.0, self.errors)
+        if d is None:
+            return None
+        length = math.hypot(*d)
+        if length < 1e-9:
+            self.errors.append(f"{ctx}.direction: must not be [0, 0]")
+            return None
+        return (d[0] / length, d[1] / length)
+
+    def read_roof(
+        self, raw: dict[str, Any], ctx: str, index: int, walls: list[_Wall]
+    ) -> _Roof | None:
+        before = len(self.errors)
+        form = raw.get("form")
+        name, ctx = self.named(raw, ctx, index, "Roof")
+        if form not in ROOF_FORMS:
+            self.errors.append(
+                f"{ctx}.form: expected one of {', '.join(map(repr, ROOF_FORMS))}, got {form!r}"
+            )
+            return None
+        self.check_keys(raw, ROOF_KEYS[form], f"{form} roof", ctx)
+        usual = DEFAULT_THICKNESS_MM["roof"] * self.mm
+        thickness = _pos_number(
+            self.default(raw, "thickness", usual, "roof", self.size(usual)),
+            f"{ctx}.thickness",
+            self.errors,
+        )
+        grid = 1e-4 * self.mm
+        pitch: float | None = None
+        slope = 0.0
+        surface: Surface | None = None
+        outline: list[Point2] = []
+        if form == "free":
+            surface = self.read_facets(raw, ctx, grid)
+        else:
+            got = self.read_outline_of(raw, ctx, walls, "outside")
+            base = raw.get("base")
+            if base is None and got is not None and got[1] is not None:
+                wall = got[1]
+                if wall.raw.get("up_to") is not None:
+                    self.errors.append(
+                        f'{ctx}.base: needed, because "{wall.name}" runs up to a roof and has no '
+                        "height of its own"
+                    )
+                    return None
+                base = wall.base + wall.height
+            level = _finite_number(base, f"{ctx}.base", self.errors)
+            if level is None and base is None:
+                self.errors[-1] += " (height of the underside at the outline)"
+            overhang = _pos_number(
+                raw.get("overhang", 0.0), f"{ctx}.overhang", self.errors, allow_zero=True
+            )
+            if form != "flat":
+                given = self.default(
+                    raw, "pitch_deg", DEFAULT_PITCH_DEG, "roof", f"{DEFAULT_PITCH_DEG:g}"
+                )
+                pitch = _pos_number(given, f"{ctx}.pitch_deg", self.errors)
+                if pitch is not None and not 0.1 <= pitch <= 80:
+                    self.errors.append(f"{ctx}.pitch_deg: expected 0.1 to 80, got {pitch:g}")
+                elif pitch is not None:
+                    slope = math.tan(math.radians(pitch))
+            direction = self.read_direction(raw, ctx)
+            through = None
+            if raw.get("through") is not None:
+                through = _parse_point2(raw["through"], f"{ctx}.through", 1.0, self.errors)
+            if got is None or level is None or overhang is None or len(self.errors) > before:
+                return None
+            outline = got[0]
+            try:
+                surface = make_surface(
+                    form, outline, slope, level, overhang, direction, through, grid
+                )
+                surface.mesh()
+            except SurfaceError as exc:
+                self.errors.append(
+                    f'{ctx}: {exc}. Give the roof surfaces yourself with "form": "free", or '
+                    "combine several roofs"
+                )
+                return None
+        if surface is None or thickness is None or len(self.errors) > before:
+            return None
+        holes = self.read_holes(raw, ctx, surface.area)
+        if len(self.errors) > before:
+            return None
+        if holes:
+            surface = surface.without([Polygon(h) for h in holes])
+        rise = thickness * math.hypot(1.0, slope)
+        return _Roof(ctx, raw, name, form, surface, rise, thickness, pitch, outline)
+
+    def read_facets(self, raw: dict[str, Any], ctx: str, grid: float) -> Surface | None:
+        """Any faceted roof: its underside as flat 3D polygons that share their edges."""
+        value = raw.get("facets")
+        if not isinstance(value, list) or not value:
+            self.errors.append(
+                f"{ctx}.facets: expected a list of flat polygons [[x, y, z], ...], the underside"
+            )
+            return None
+        before = len(self.errors)
+        facets: list[Facet] = []
+        for i, item in enumerate(value):
+            where = f"{ctx}.facets[{i}]"
+            if not isinstance(item, list) or len(item) < 3:
+                self.errors.append(f"{where}: expected at least 3 [x, y, z] points")
+                continue
+            points = [
+                _parse_point3(p, f"{where}[{k}]", 1.0, self.errors) for k, p in enumerate(item)
+            ]
+            ring = [p for p in points if p is not None]
+            if len(ring) != len(item):
+                continue
+            area = Polygon([p[:2] for p in ring])
+            if not area.is_valid or area.area < 100 * self.mm**2:
+                self.errors.append(
+                    f"{where}: seen from above it is not a simple shape with an area"
+                )
+                continue
+            nx, ny, nz = _newell_normal(ring)
+            middle = [sum(p[k] for p in ring) / len(ring) for k in range(3)]
+            a, b = -nx / nz, -ny / nz
+            plane = (a, b, middle[2] - a * middle[0] - b * middle[1])
+            off = max(abs(height_at(plane, p) - p[2]) for p in ring)
+            if off > 0.05 * self.mm:
+                self.errors.append(
+                    f"{where}: not flat, a corner is {self.size(off)} off; split it into triangles"
+                )
+                continue
+            if any(_common_area(area, f.area) > 100 * self.mm**2 for f in facets):
+                self.errors.append(f"{where}: lies over another facet")
+                continue
+            facets.append(Facet(area, plane))
+        if len(self.errors) > before:
+            return None
+        surface = Surface(facets, grid)
+        if surface.area.geom_type != "Polygon":
+            self.errors.append(f"{ctx}.facets: the facets are not one connected roof")
+            return None
+        try:
+            surface.mesh()
+        except SurfaceError as exc:
+            self.errors.append(f"{ctx}.facets: {exc}")
+            return None
+        return surface
+
+    def raise_walls(self, walls: list[_Wall], roofs: list[_Roof]) -> None:
+        """Heights of the walls that run up to a roof."""
+        for wall in walls:
+            up_to = wall.raw.get("up_to")
+            if up_to is None:
+                continue
+            roof = self.pick(roofs, up_to, f"{wall.ctx}.up_to", "roof")
+            if roof is None:
+                continue
+            area = wall.footprint()
+            outside = area.difference(roof.surface.area.buffer(self.mm))
+            if outside.area > 100 * self.mm**2:
+                x, y = outside.representative_point().coords[0]
+                self.errors.append(
+                    f'{wall.ctx}.up_to: "{roof.name}" does not cover the whole wall, for example '
+                    f"not at ({self.number_of(x)}, {self.number_of(y)})"
+                )
+                continue
+            heights = [z - wall.base for z in roof.surface.mesh(area).heights]
+            wall.height, wall.low_height, wall.roof = max(heights), min(heights), roof
+            if wall.low_height < _MIN_GAP_MM * self.mm:
+                self.errors.append(
+                    f'{wall.ctx}.up_to: "{roof.name}" comes down to or below the foot of the wall'
+                )
+
     # -- walls: meeting each other ------------------------------------------
 
     def trim_ends(self, walls: list[_Wall]) -> None:
@@ -582,9 +955,9 @@ class _PartExpander:
 
         def covers(other: _Wall, wall: _Wall) -> bool:
             tol = self.mm
-            return (
-                other.base - other.cover <= wall.base - wall.cover + tol
-                and other.base + other.height >= wall.base + wall.height - tol
+            same_roof = wall.roof is not None and wall.roof is other.roof
+            return other.base - other.cover <= wall.base - wall.cover + tol and (
+                same_roof or other.base + other.low_height >= wall.base + wall.height - tol
             )
 
         def ends_inside(wall: _Wall, area: Polygon) -> list[int]:
@@ -652,11 +1025,19 @@ class _PartExpander:
                     f"segment {o.segment + 1}, which is {self.size(hi - lo)} long between its "
                     f"corners; {where}"
                 )
-            if o.head > wall.height - gap + 1e-9:
-                self.errors.append(
-                    f"{o.ctx}: its top is at {self.size(o.head)} (sill + height), but the wall is "
-                    f"{self.size(wall.height)} high; end the wall at a full-height opening"
-                )
+            if wall.top is None:
+                if o.head > wall.height - gap + 1e-9:
+                    self.errors.append(
+                        f"{o.ctx}: its top is at {self.size(o.head)} (sill + height), but the wall "
+                        f"is {self.size(wall.height)} high; end the wall at a full-height opening"
+                    )
+            else:
+                room = self.room_above(wall, o)
+                if room < gap - 1e-9:
+                    self.errors.append(
+                        f'{o.ctx}: reaches {self.size(gap - room)} too high for the roof "'
+                        f'{wall.roof.name if wall.roof else ""}" above it'
+                    )
             low = o.sill + wall.cover
             if 0 < low < gap - 1e-9:
                 self.errors.append(f"{o.ctx}.sill: use 0 or at least {self.size(gap)}")
@@ -672,6 +1053,56 @@ class _PartExpander:
                     self.errors.append(
                         f'{b.ctx}: overlaps "{a.name}" ({a.ctx.rsplit(".", 1)[-1]}) or leaves '
                         f"less than {self.size(gap)} of wall between them"
+                    )
+
+    def room_above(self, wall: _Wall, o: _Opening) -> float:
+        """Least height of wall left between a hole and the roof."""
+        assert wall.roof is not None
+        surface = wall.roof.surface
+        ring = wall.hole(o)
+        least = math.inf
+        for offset in (wall.front_offset, wall.back_offset):
+            for (u0, z0), (u1, z1) in zip(ring, [*ring[1:], ring[0]], strict=True):
+                p, q = (wall.at(o.segment, u, offset) for u in (u0, u1))
+                for f in surface.facets:
+                    for x, y in self.stretch(p, q, f.area):
+                        t = math.dist(p, (x, y)) / max(math.dist(p, q), 1e-12)
+                        roof = height_at(f.plane, (x, y)) - wall.base
+                        least = min(least, roof - (z0 + (z1 - z0) * t if t <= 1 else max(z0, z1)))
+        return least
+
+    def stretch(self, p: Point2, q: Point2, area: Polygon) -> list[Point2]:
+        """End points of the part of a line that lies in an area."""
+        near = area.buffer(0.01 * self.mm)
+        line = LineString([p, q]) if math.dist(p, q) > 1e-9 else Point(p)
+        part = line.intersection(near)
+        pieces = [g for g in getattr(part, "geoms", [part]) if not g.is_empty]
+        return [c for g in pieces for c in (g.coords[0], g.coords[-1])]
+
+    def warn_floors_and_roofs(
+        self, walls: list[_Wall], floors: list[_Floor], roofs: list[_Roof]
+    ) -> None:
+        speck = 100 * self.mm**2
+        for wall in walls:
+            area = wall.footprint()
+            low, high = wall.base - wall.cover, wall.base + wall.height
+            for floor in floors:
+                level = min(high, floor.top) - max(low, floor.top - floor.thickness)
+                slab = Polygon(floor.outline, floor.holes)
+                if level > self.mm and _common_area(area, slab) > speck:
+                    self.out.warnings.append(
+                        f'{floor.ctx} runs into "{wall.name}": end it at the wall\'s inside face, '
+                        'for example with "outline": the name of the outside wall.'
+                    )
+            for roof in roofs:
+                if wall.roof is roof:
+                    continue
+                facets = roof.surface.over(area)
+                under = [height_at(f.plane, c) for f in facets for c in f.area.exterior.coords]
+                if under and high > min(under) + self.mm and low < max(under):
+                    self.out.warnings.append(
+                        f'{wall.ctx} goes through "{roof.name}"; "up_to": "{roof.name}" ends it at '
+                        "the underside."
                     )
 
     def warn_overlaps(self, walls: list[_Wall]) -> None:
@@ -762,6 +1193,14 @@ class _PartExpander:
         ox, oy = wall.path[0]
         z0, z1 = -wall.cover, wall.height
         flip = wall.front_sign < 0
+        top = wall.top
+
+        def edge(p: Point2, q: Point2) -> list[list[float]]:
+            """The wall's top edge from p to q."""
+            if top is None:
+                return [p3(p, z1), p3(q, z1)]
+            return [p3(c, top.height(c) - wall.base) for c in (p, *top.between(p, q), q)]
+
         faces: list[dict[str, Any]] = []
 
         def p3(p: Point2, z: float) -> list[float]:
@@ -794,7 +1233,7 @@ class _PartExpander:
                         outline += ring
                     else:
                         holes.append(ring)
-                outline += [p3(loop[nxt], z0), p3(loop[nxt], z1), p3(loop[seg], z1)]
+                outline += [p3(loop[nxt], z0), *edge(loop[nxt], loop[seg])]
                 sides.append((outline, holes))
             add(sides[0][0], material, sides[0][1])
             add(sides[1][0][::-1], inside, [h[::-1] for h in sides[1][1]])
@@ -826,12 +1265,24 @@ class _PartExpander:
                     gaps.append((seg, jamb_a, jamb_b))
 
         front, back = wall.front, wall.back
-        if wall.closed:
+        if top is not None:
+            # Pieces of the roof's own facets, already the right way round
+            for piece in top.faces:
+                rings = [
+                    [p3(c, top.height(c) - wall.base) for c in r]
+                    for r in (piece.outer, *piece.holes)
+                ]
+                face: dict[str, Any] = {"points": rings[0], "holes": rings[1:]}
+                if material is not None:
+                    face["material"] = material
+                faces.append(face)
+        elif wall.closed:
             add([p3(p, z1) for p in front], material, [[p3(p, z1) for p in reversed(back)]])
         else:
             add([p3(p, z1) for p in (*front, *reversed(back))], material)
+        if not wall.closed:
             for f, b, start in ((front[0], back[0], True), (front[-1], back[-1], False)):
-                cap = [p3(f, z0), p3(f, z1), p3(b, z1), p3(b, z0)]
+                cap = [p3(f, z0), *edge(f, b), p3(b, z0)]
                 add(cap if start else cap[::-1], material)
 
         if wall.closed and not gaps:
@@ -1214,6 +1665,7 @@ class _PartExpander:
                 "path_length_mm": self.to_mm(length),
                 "thickness_mm": self.to_mm(wall.thickness),
                 "height_mm": self.to_mm(wall.height),
+                **({"lowest_height_mm": self.to_mm(wall.low_height)} if wall.roof else {}),
                 "openings": len(wall.openings),
             },
             **raw.get("attributes", {}),
@@ -1236,6 +1688,122 @@ class _PartExpander:
         )
         return {"definition": group, **place}
 
+    # -- putting floors and roofs together ----------------------------------
+
+    def build_floor(self, floor: _Floor) -> dict[str, Any]:
+        raw, ctx = floor.raw, floor.ctx
+        x0, y0 = floor.outline[0]
+
+        def ring(points: list[Point2]) -> list[list[float]]:
+            return [[x - x0, y - y0, 0.0] for x, y in points]
+
+        shape: dict[str, Any] = {
+            "type": "extrude",
+            "points": ring(floor.outline),
+            "holes": [ring(h) for h in floor.holes],
+            "vector": [0.0, 0.0, -floor.thickness],
+        }
+        material = self.material(raw, "material", None, ctx)
+        if material is not None:
+            shape["material"] = material
+        self.out.counts["floor"] = self.out.counts.get("floor", 0) + 1
+        area = Polygon(floor.outline, floor.holes).area
+        info = {
+            "type": "floor",
+            "thickness_mm": self.to_mm(floor.thickness),
+            "area_m2": self.to_m2(area),
+        }
+        made = self.define(
+            floor.name,
+            ctx,
+            is_group=True,
+            shapes=[shape],
+            attributes={PART_ATTRIBUTE_DICT: info, **raw.get("attributes", {})},
+        )
+        return {
+            "definition": made,
+            "name": floor.name,
+            "tag": self.tag(raw, "floor", ctx),
+            "translation": [x0, y0, floor.top],
+        }
+
+    def build_roof(self, roof: _Roof) -> dict[str, Any]:
+        raw, ctx = roof.raw, roof.ctx
+        material = self.material(raw, "material", None, ctx)
+        under = self.material(raw, "underside_material", None, ctx) or material
+        mesh = roof.surface.mesh()
+        x0, y0 = mesh.faces[0].outer[0]
+        z0 = min(mesh.heights)
+
+        def at(p: Point2, up: float) -> list[float]:
+            return [p[0] - x0, p[1] - y0, mesh.height(p) - z0 + up]
+
+        faces: list[dict[str, Any]] = []
+
+        def add(rings: list[list[list[float]]], mat: str | None) -> None:
+            face: dict[str, Any] = {"points": rings[0], "holes": rings[1:]}
+            if mat is not None:
+                face["material"] = mat
+            faces.append(face)
+
+        for f in mesh.faces:
+            rings = [f.outer, *f.holes]
+            add([[at(p, roof.rise) for p in r] for r in rings], material)
+            add([[at(p, 0.0) for p in reversed(r)] for r in rings], under)
+        for p, q in mesh.boundary():
+            add([[at(p, 0.0), at(q, 0.0), at(q, roof.rise), at(p, roof.rise)]], material)
+
+        self.out.counts["roof"] = self.out.counts.get("roof", 0) + 1
+        sloped = sum(f.area.area * math.hypot(1.0, *f.plane[:2]) for f in roof.surface.facets)
+        info: dict[str, Any] = {
+            "type": "roof",
+            "form": roof.form,
+            "thickness_mm": self.to_mm(roof.thickness),
+            "area_m2": self.to_m2(sloped),
+        }
+        if roof.pitch is not None:
+            info["pitch_deg"] = round(roof.pitch, 6)
+        made = self.define(
+            roof.name,
+            ctx,
+            is_group=True,
+            faces=faces,
+            attributes={PART_ATTRIBUTE_DICT: info, **raw.get("attributes", {})},
+        )
+        return {
+            "definition": made,
+            "name": roof.name,
+            "tag": self.tag(raw, "roof", ctx),
+            "translation": [x0, y0, z0],
+        }
+
+    def read_parapet(self, roof: _Roof) -> _Wall | None:
+        """The upstand around a flat roof is a wall on top of its edge."""
+        raw = roof.raw.get("parapet")
+        if raw is None:
+            return None
+        ctx = f"{roof.ctx}.parapet"
+        if not isinstance(raw, dict):
+            self.errors.append(f"{ctx}: expected an object with 'height' and 'thickness'")
+            return None
+        self.check_keys(raw, PARAPET_KEYS, "parapet", ctx)
+        ring = [list(p) for p in list(roof.surface.area.exterior.coords)[:-1]]
+        wall: dict[str, Any] = {
+            "type": "wall",
+            "name": f"{roof.name} parapet",
+            "path": ring,
+            "closed": True,
+            "line": "outside",
+            "thickness": raw.get("thickness"),
+            "height": raw.get("height"),
+            "base": height_at(roof.surface.facets[0].plane, (0.0, 0.0)) + roof.rise,
+            "tag": self.tag(roof.raw, "roof", roof.ctx),
+        }
+        for key, value in (("material", raw.get("material", roof.raw.get("material"))),):
+            if value is not None:
+                wall[key] = value
+        return self.read_wall(wall, ctx, 0)
+
     # -- one list of parts --------------------------------------------------
 
     def expand(self, raw_parts: Any, ctx: str) -> list[dict[str, Any]]:
@@ -1243,6 +1811,7 @@ class _PartExpander:
             self.errors.append(f"{ctx}: expected a list")
             return []
         walls: list[_Wall] = []
+        others: list[tuple[int, str, dict[str, Any]]] = []
         for i, raw in enumerate(raw_parts):
             part_ctx = f"{ctx}[{i}]"
             if not isinstance(raw, dict):
@@ -1254,15 +1823,39 @@ class _PartExpander:
                     f"{', '.join(repr(t) for t in sorted(PART_TYPES))}, got {raw.get('type')!r}"
                 )
                 continue
+            if raw["type"] != "wall":
+                others.append((i, part_ctx, raw))
+                continue
             wall = self.read_wall(raw, part_ctx, i)
             if wall is not None:
                 walls.append(wall)
+        # Floors and roofs may follow a wall, wherever it stands in the list
+        floors: list[_Floor] = []
+        roofs: list[_Roof] = []
+        for i, part_ctx, raw in others:
+            if raw["type"] == "floor":
+                floor = self.read_floor(raw, part_ctx, i, walls)
+                floors += [floor] if floor is not None else []
+            else:
+                roof = self.read_roof(raw, part_ctx, i, walls)
+                roofs += [roof] if roof is not None else []
+        if len(roofs) == sum(raw["type"] == "roof" for _, _, raw in others):
+            self.raise_walls(walls, roofs)
+        walls = [w for w in walls if w.raw.get("up_to") is None or w.roof is not None]
         self.trim_ends(walls)
+        for wall in walls:
+            if wall.roof is not None:
+                corners = (*wall.front, *wall.back)
+                wall.top = wall.roof.surface.mesh(wall.footprint(), corners)
+        parapets = [p for p in map(self.read_parapet, roofs) if p is not None]
         for wall in walls:
             self.check_openings(wall)
         self.warn_overlaps(walls)
-        placed = [self.build_wall(w) for w in walls]
+        self.warn_floors_and_roofs(walls, floors, roofs)
+        placed = [self.build_wall(w) for w in (*walls, *parapets)]
         self.check_clashes(walls)
+        placed += [self.build_floor(f) for f in floors]
+        placed += [self.build_roof(r) for r in roofs]
         return placed
 
 

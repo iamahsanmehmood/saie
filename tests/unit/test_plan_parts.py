@@ -636,7 +636,7 @@ def test_saved_file_has_the_part_sizes(tmp_path: pathlib.Path, fmt: str):
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"type": "walls"}, "parts[0].type: expected one of 'wall'"),
+        ({"type": "walls"}, "parts[0].type: expected one of 'floor', 'roof', 'wall'"),
         ({"path": [[0, 0]]}, "at least 2 [x, y] points"),
         ({"path": [[0, 0], [0, 0]]}, "points 0 and 1 are the same"),
         ({"path": [[0, 0], [5000, 0], [100, 100]]}, "the corner at point 1 is"),
@@ -723,6 +723,9 @@ def test_plan_schema_matches_the_part_keys():
     assert set(defs["wall"]["properties"]) == plan_parts.WALL_KEYS
     assert set(defs["opening"]["properties"]) == set().union(*plan_parts.OPENING_KEYS.values())
     assert set(defs["opening"]["properties"]["kind"]["enum"]) == set(plan_parts.OPENING_KINDS)
+    assert set(defs["floor"]["properties"]) == plan_parts.FLOOR_KEYS
+    assert set(defs["roof"]["properties"]) == set().union(*plan_parts.ROOF_KEYS.values())
+    assert set(defs["roof"]["properties"]["form"]["enum"]) == set(plan_parts.ROOF_FORMS)
     assert "parts" in schema["properties"] and "parts" in defs["definition"]["properties"]
 
 

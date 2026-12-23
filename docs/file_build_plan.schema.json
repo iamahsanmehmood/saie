@@ -69,7 +69,7 @@
       "type": "array",
       "description": "Ready-made building parts, expanded into groups, components and tags.",
       "items": {
-        "$ref": "#/$defs/wall"
+        "$ref": "#/$defs/part"
       }
     },
     "instances": {
@@ -265,8 +265,7 @@
       "required": [
         "type",
         "path",
-        "thickness",
-        "height"
+        "thickness"
       ],
       "description": "A wall along a path: one closed solid with mitred corners and real openings.",
       "properties": {
@@ -321,6 +320,11 @@
         "height": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "up_to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of height: the name of a roof whose underside ends the wall."
         },
         "base": {
           "type": "number",
@@ -487,6 +491,235 @@
         }
       }
     },
+    "point2": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      }
+    },
+    "ring2": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "$ref": "#/$defs/point2"
+      }
+    },
+    "floor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "outline"
+      ],
+      "properties": {
+        "type": {
+          "const": "floor"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outline": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ring2"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "Points [x, y], or the name of a closed wall in the same list of parts."
+        },
+        "edge": {
+          "type": "string",
+          "enum": [
+            "inside",
+            "outside"
+          ],
+          "description": "Which face of the named wall to follow. Default: inside for a floor, outside for a roof."
+        },
+        "holes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ring2"
+          }
+        },
+        "top": {
+          "type": "number",
+          "description": "Height of its upper side. Default: the foot of the named wall, else 0."
+        },
+        "thickness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributeDictionaries"
+        }
+      }
+    },
+    "roof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "form"
+      ],
+      "properties": {
+        "type": {
+          "const": "roof"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "form": {
+          "type": "string",
+          "enum": [
+            "flat",
+            "shed",
+            "gable",
+            "hip",
+            "free"
+          ]
+        },
+        "outline": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ring2"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "Points [x, y], or the name of a closed wall in the same list of parts."
+        },
+        "edge": {
+          "type": "string",
+          "enum": [
+            "inside",
+            "outside"
+          ],
+          "description": "Which face of the named wall to follow. Default: inside for a floor, outside for a roof."
+        },
+        "base": {
+          "type": "number",
+          "description": "Height of the roof's underside at the outline (its lowest eave). Default: the top of the named wall."
+        },
+        "pitch_deg": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 80,
+          "default": 30
+        },
+        "direction": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          },
+          "description": "Shed: downhill. Gable: along the ridge."
+        },
+        "through": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          },
+          "description": "Gable: a point the ridge passes over."
+        },
+        "overhang": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "thickness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "holes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ring2"
+          }
+        },
+        "facets": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Free form: the underside as flat polygons [[x, y, z], ...] that share their edges.",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "$ref": "#/$defs/point3"
+            }
+          }
+        },
+        "parapet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "height",
+            "thickness"
+          ],
+          "properties": {
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "thickness": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "material": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "underside_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributeDictionaries"
+        }
+      }
+    },
+    "part": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/wall"
+        },
+        {
+          "$ref": "#/$defs/floor"
+        },
+        {
+          "$ref": "#/$defs/roof"
+        }
+      ]
+    },
     "definition": {
       "type": "object",
       "additionalProperties": false,
@@ -507,7 +740,7 @@
         "parts": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/wall"
+            "$ref": "#/$defs/part"
           }
         },
         "instances": {

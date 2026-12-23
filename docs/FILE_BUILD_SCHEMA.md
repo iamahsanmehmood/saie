@@ -30,7 +30,7 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 | `definitions` | `list[Definition]` | `[]` | Reusable component or group definitions. May reference other definitions acyclically in any order (emitted in topological order automatically). |
 | `faces` | `list[Face]` | `[]` | Optional root-level loose faces. |
 | `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`, `member`). |
-| `parts` | `list[Part]` | `[]` | Ready-made building parts: walls with doors, windows and openings. See [Building parts](#building-parts-parts). |
+| `parts` | `list[Part]` | `[]` | Ready-made building parts: walls with doors, windows and openings, floors and roofs. See [Building parts](#building-parts-parts). |
 | `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions` (each optionally expanded via `array`). |
 | `scenes` | `list[Scene]` | `[]` | Optional saved camera scenes. |
 
@@ -119,7 +119,7 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 
 ### Building parts (`parts`)
 
-Describe a wall by its real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
+Describe walls, floors and roofs by their real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
 
 ```json
 {
@@ -137,18 +137,21 @@ Describe a wall by its real sizes and let `file_build` work out the geometry. **
         { "kind": "window", "at": [2000, 6000] }
       ]
     },
-    { "type": "wall", "name": "Inside wall", "path": [[4000, 0], [4000, 6000]], "thickness": 100, "height": 2700,
-      "openings": [{ "kind": "door", "at": 2500, "width": 800 }] }
+    { "type": "wall", "name": "Inside wall", "path": [[6000, 0], [6000, 6000]], "thickness": 100, "height": 2700,
+      "openings": [{ "kind": "door", "at": 2500, "width": 800 }] },
+    { "type": "floor", "outline": "Outside walls", "thickness": 200 },
+    { "type": "roof", "form": "hip", "outline": "Outside walls", "pitch_deg": 25, "overhang": 500 }
   ]
 }
 ```
 
-**Wall.** One closed solid along the whole path, with mitred corners. Required: `path` (`[x, y]` points), `thickness`, `height`.
+**Wall.** One closed solid along the whole path, with mitred corners. Required: `path` (`[x, y]` points), `thickness`, and `height` or `up_to`.
 - `closed: true` joins the last point to the first; do not repeat the first point.
 - `line` says which face of the wall your points are on: `center` (default), `outside` or `inside` for a closed wall, `left` or `right` (walking along the path) for an open one.
 - The **front** is the outside of a closed wall. For an open wall it is the right-hand side walking along the path, or `"front": "left"`. `material` covers the wall, `inside_material` the side away from the front and the room side of window reveals.
+- `"up_to": "Roof"` instead of `height` ends the wall at the underside of the roof with that name, whatever its shape: gable walls, walls under a sloping roof, inside walls up to the ridge.
 - `base` is the height of the wall's foot and of the finished floor beside it (default `0`).
-- `cover_below` extends the wall down below `base`, to hide the edge of the floor slab. Draw the slab yourself and end it at the wall's inside face; nothing checks this.
+- `cover_below` extends the wall down below `base`, to hide the edge of the floor slab. End the slab at the wall's inside face; a `floor` with the wall's name as `outline` does.
 - **Walls that meet:** draw walls that turn a corner as one wall with a longer path. An open wall that ends inside another wall is shortened to that wall's face, so an inside wall can simply run to the centre line of the outside wall. The reply lists this in `notes`. Walls that still overlap give a `warning`.
 
 **Opening** (in `openings`). `kind` is `door`, `window` or `opening` (only the hole).
@@ -162,9 +165,33 @@ Describe a wall by its real sizes and let `file_build` work out the geometry. **
 - **Your own door or window:** `"component": "My arched door"` puts any definition of the plan into the hole, for all three kinds. Draw it with its lower left corner at the origin, x to the right, y into the wall and z up, seen from the front; it is not scaled.
 - Built-in ones, both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`.
 
-**What you get:** a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). Equal doors and equal windows share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. The wall solid, doors and windows carry a `saie_part` attribute dictionary with their type and sizes in mm.
+**Floor.** A flat slab. Required: `outline`.
+- `outline`: `[x, y]` points, or the name of a closed wall in the same list; the floor then fills it up to its inside face (`"edge": "outside"` for its outside face).
+- `top` is the height of the upper side (default: the foot of the named wall, else 0), `thickness` goes down from there (default 200 mm). `holes`: outlines for a stair well or a shaft.
 
-**Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, and a wall that runs into a door or window. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
+**Roof.** Required: `form`.
+- `form`: `flat`, `shed` (one slope), `gable`, `hip`, or `free`.
+- `outline`: points, or the name of a closed wall (its outside face). `gable` and `hip` also work on L, T, U and other right-angled outlines, with valleys; `hip` on every outline without inward corners.
+- `base` is the height of the roof's **underside at the outline**, at the lowest eave (default: the top of the named wall). `overhang` continues the slope past the outline, so the eave ends lower than `base`. `thickness` is measured square to the slope (default 200 mm) and lies on top. `pitch_deg` defaults to 30.
+- `direction`: for `shed` the way down, for `gable` the way the ridge runs (default along the longer side). `through`: a point the ridge of a `gable` passes over, when it is not in the middle.
+- `holes`: outlines cut straight down, for a roof window or a chimney.
+- `parapet` (flat roofs): `{"height": 400, "thickness": 200, "material"?}` around the edge, on top of the roof.
+- **Any other roof:** `"form": "free"` with `"facets"`: the underside as flat polygons `[[x, y, z], ...]` that share their edges (butterfly, mansard, folded, asymmetric). Corners must meet: use the same points on both sides of a fold. `thickness` is then measured straight up. For a curved roof use many narrow facets, or a `shape`.
+
+A house with gable walls:
+
+```json
+{ "units": "mm", "parts": [
+  { "type": "wall", "name": "Outside", "path": [[0, 0], [9000, 0], [9000, 6000], [0, 6000]], "closed": true,
+    "line": "outside", "thickness": 300, "up_to": "Roof", "cover_below": 200 },
+  { "type": "floor", "outline": "Outside" },
+  { "type": "roof", "name": "Roof", "form": "gable", "outline": "Outside", "base": 2700, "pitch_deg": 38, "overhang": 500 }
+] }
+```
+
+**What you get:** a floor is a group on the tag `Floors`, a roof (with its parapet) one on `Roof`, each a closed solid. A wall is a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). Equal doors and equal windows share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. Every part carries a `saie_part` attribute dictionary with its type and sizes (mm, m2; for a roof the area of its slopes).
+
+**Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, a wall that runs into a door or window, a floor that runs into a wall, and a wall that goes through a roof. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
 
 Default sizes are for drawing. Nothing here checks a building code, fire safety or strength.
 
