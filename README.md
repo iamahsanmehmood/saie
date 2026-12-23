@@ -11,6 +11,7 @@
 [![SketchUp 2025](https://img.shields.io/badge/SketchUp-2025-red.svg)](https://www.sketchup.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Compatible-purple.svg)](https://modelcontextprotocol.io/)
+[![Views](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fiamahsanmehmood%2Fopenskp%2Fbadges%2Fviews-saie.json)](https://github.com/iamahsanmehmood/openskp/blob/badges/views-history.json)
 [![CI](https://github.com/iamahsanmehmood/saie/actions/workflows/ci.yml/badge.svg)](https://github.com/iamahsanmehmood/saie/actions)
 
 </div>
