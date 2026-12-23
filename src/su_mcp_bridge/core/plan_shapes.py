@@ -22,6 +22,8 @@ from PIL import Image
 from shapely.geometry import LinearRing, Polygon
 from shapely.validation import explain_validity
 
+from su_mcp_bridge.core.sections import MM_PER_INCH, Section, resolve_section
+
 # ---------------------------------------------------------------------------
 # Unit & schema constants
 # ---------------------------------------------------------------------------
@@ -56,7 +58,9 @@ VFF_META_UNIT_NAMES: dict[str, str] = {
 
 TEXTURE_KEYS = frozenset({"path", "width_mm", "height_mm"})
 
-SHAPE_TYPES = frozenset({"box", "extrude", "cylinder", "cone", "sphere", "revolve", "sweep"})
+SHAPE_TYPES = frozenset(
+    {"box", "extrude", "cylinder", "cone", "sphere", "revolve", "sweep", "member"}
+)
 
 COMMON_SHAPE_KEYS = frozenset({"type", "material", "back_material", "tag", "hidden", "attributes"})
 
@@ -94,7 +98,24 @@ SHAPE_TYPE_KEYS: dict[str, frozenset[str]] = {
     | {"profile", "origin", "axis", "angle_deg", "start_angle_deg", "segments", "smooth"},
     "sweep": COMMON_SHAPE_KEYS
     | {"path", "closed", "up", "radius", "segments", "profile", "holes", "smooth"},
+    "member": COMMON_SHAPE_KEYS | {"section", "start", "end", "up", "roll_deg", "align"},
 }
+
+MEMBER_ALIGNMENTS = frozenset(
+    {
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+    }
+)
+# Attribute dictionary written on a definition that is exactly one ``member``
+MEMBER_ATTRIBUTE_DICT = "saie_member"
 
 ARRAY_TYPES = frozenset({"linear", "grid", "radial"})
 ARRAY_TYPE_KEYS: dict[str, frozenset[str]] = {
@@ -1951,6 +1972,126 @@ def _build_sweep_faces(
     return faces
 
 
+def _build_member_faces(
+    raw: dict[str, Any],
+    ctx: str,
+    units: str,
+    unit_scale: float,
+    common: dict[str, Any],
+    uv_scale: tuple[float, float] | None,
+    errors: list[str],
+) -> list[dict[str, Any]]:
+    """Straight beam, column or stud: a named standard section from *start* to *end*."""
+    section: Section | None = None
+    name = raw.get("section")
+    if not isinstance(name, str) or not name.strip():
+        errors.append(f"{ctx}.section: required section name, for example 'IPE 200' or 'W8x31'")
+    else:
+        try:
+            section = resolve_section(name)
+        except ValueError as exc:
+            errors.append(f"{ctx}.section: {exc}")
+
+    start = _parse_point3(raw.get("start"), f"{ctx}.start", unit_scale, errors)
+    end = _parse_point3(raw.get("end"), f"{ctx}.end", unit_scale, errors)
+
+    align = raw.get("align", "center")
+    if not isinstance(align, str) or align not in MEMBER_ALIGNMENTS:
+        errors.append(
+            f"{ctx}.align: expected one of ({', '.join(sorted(MEMBER_ALIGNMENTS))}), got {align!r}"
+        )
+        return []
+
+    roll: float | None = 0.0
+    if raw.get("roll_deg") is not None:
+        roll = _finite_number(raw["roll_deg"], f"{ctx}.roll_deg", errors)
+
+    up: Point3 | None = None
+    if raw.get("up") is not None:
+        up = _parse_dir_vec3(raw["up"], f"{ctx}.up", errors)
+        if up is None:
+            return []
+
+    if section is None or start is None or end is None or roll is None:
+        return []
+    if _dist3(start, end) <= 1e-7:
+        errors.append(f"{ctx}: 'start' and 'end' must differ ({units})")
+        return []
+
+    along = _vunit(_vsub(end, start))
+    if up is None:
+        up = (0.0, 1.0, 0.0) if abs(along[2]) > 0.99 else (0.0, 0.0, 1.0)
+    elif _vnorm(_vcross(along, up)) <= 1e-6:
+        errors.append(f"{ctx}.up: must not be parallel to the member")
+        return []
+
+    # Looking from start to end: *right* is the section's u axis and *top* its v axis
+    right = _vunit(_vcross(along, up))
+    top = _vunit(_vcross(right, along))
+    if roll:
+        right = _rotate_vec_around_axis(right, along, math.radians(roll))
+        top = _rotate_vec_around_axis(top, along, math.radians(roll))
+
+    du = section.width_mm / 2.0 * (("left" in align) - ("right" in align))
+    dv = section.depth_mm / 2.0 * (("bottom" in align) - ("top" in align))
+
+    def _place(loop: tuple[Point2, ...]) -> list[Point3]:
+        return [
+            _vadd(
+                start,
+                _vadd(_vscale(right, (u + du) / MM_PER_INCH), _vscale(top, (v + dv) / MM_PER_INCH)),
+            )
+            for u, v in loop
+        ]
+
+    # The outline is already in inches, so it goes to the extruder unscaled
+    return _build_extrude_faces(
+        {
+            "points": _place(section.outline),
+            "holes": [_place(hole) for hole in section.holes],
+            "vector": _vsub(end, start),
+        },
+        ctx,
+        "in",
+        1.0,
+        common,
+        uv_scale,
+        errors,
+    )
+
+
+def member_attributes(raw_shapes: Any, unit_scale: float) -> dict[str, Any] | None:
+    """Section, length and mass of a definition that is exactly one valid ``member`` shape.
+
+    Written on the definition, so a parts list can name the section instead of guessing it
+    from the geometry. Call it only on shapes that already passed validation.
+    """
+    if not isinstance(raw_shapes, list) or len(raw_shapes) != 1:
+        return None
+    raw = raw_shapes[0]
+    if not isinstance(raw, dict) or raw.get("type") != "member":
+        return None
+    ignored: list[str] = []
+    start = _parse_point3(raw.get("start"), "start", unit_scale, ignored)
+    end = _parse_point3(raw.get("end"), "end", unit_scale, ignored)
+    try:
+        section = resolve_section(raw["section"])
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return None
+    if start is None or end is None:
+        return None
+    length_mm = _dist3(start, end) * MM_PER_INCH
+    out: dict[str, Any] = {
+        "section": section.name,
+        "standard": section.standard,
+        "length_mm": round(length_mm, 3),
+    }
+    if section.kg_per_m is not None:
+        out["kg_per_m"] = round(section.kg_per_m, 3)
+        out["mass_kg"] = round(section.kg_per_m * length_mm / 1000.0, 3)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Public shape & array dispatchers
 # ---------------------------------------------------------------------------
@@ -2016,6 +2157,8 @@ def expand_shape_spec(
     }
     uv_scale = _uv_scale_for_shape(common["material"], material_uv_sizes, plan_has_textures)
 
+    if stype == "member":
+        return _build_member_faces(raw, ctx, units, unit_scale, common, uv_scale, errors)
     if stype == "box":
         return _build_box_faces(raw, ctx, units, unit_scale, common, uv_scale, errors)
     if stype == "extrude":

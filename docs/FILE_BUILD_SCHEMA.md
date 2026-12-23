@@ -29,7 +29,7 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 | `tags` | `list[str \| Tag]` | `[]` | Named tags (layers). Each item may be a plain string or `{name, color?, hidden?, attributes?}`. `"Layer0"` always exists implicitly. |
 | `definitions` | `list[Definition]` | `[]` | Reusable component or group definitions. May reference other definitions acyclically in any order (emitted in topological order automatically). |
 | `faces` | `list[Face]` | `[]` | Optional root-level loose faces. |
-| `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`). |
+| `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`, `member`). |
 | `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions` (each optionally expanded via `array`). |
 | `scenes` | `list[Scene]` | `[]` | Optional saved camera scenes. |
 
@@ -92,6 +92,29 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 - **`sphere`**: `{"type": "sphere", "radius": r, "center"?: [0,0,0], "segments"?: 24, "rings"?: 12, "smooth"?: true}`.
 - **`revolve`**: profile (`[[r, h], ...]` with `r >= 0`, or coplanar half-plane 3D points) revolved around `origin` + `axis` by `angle_deg` (`0 < angle_deg <= 360`, default `360`; `start_angle_deg` optional, `segments` default `24`, `smooth` default `true`). Partial revolves `< 360` include sharp start/end caps.
 - **`sweep`**: cross-section (`radius` + optional `segments` default `16`, or 2D `profile` `[[u,v], ...]` + optional `holes`) swept cleanly without twist along 3D `path` (`>= 2` points; `closed?: false`, `up?: [x,y,z]`, `smooth`).
+- **`member`**: a straight beam, column or stud with a **named standard section**: `{"type": "member", "section": "IPE 200", "start": [0,0,3000], "end": [4000,0,3000], "align"?: "top", "roll_deg"?: 0, "up"?: [0,0,1]}`. See [Named sections](#named-sections).
+
+#### Named sections
+
+| Write | Section |
+|---|---|
+| `IPE 200`, `HEA 200`, `HEB 200`, `HEM 200` (also `HE 200 A`) | European I and H sections, EN 10365 |
+| `UPE 200`, `UPN 200` | Channels with parallel (EN 10365) and tapered flanges (DIN 1026-1) |
+| `L 100x100x10` | Angle in mm. Common equal angles have their EN 10056-1 radii, other sizes have sharp corners |
+| `SHS 100x5`, `RHS 200x100x8`, `CHS 114.3x5` | Square, rectangular and round tubes in mm, any size (EN 10210-2 corner radii) |
+| `W8x31` | 37 common US wide-flange sections, AISC |
+| `HSS6x6x1/4`, `HSS6.625x0.280`, `L4x4x1/4` | US tubes (wall drawn at 0.93 of nominal, as AISC does) and angles (sharp corners), in inches |
+| `600S162-54`, `600T125-54` | Cold-formed stud and track by SSMA name, drawn at design thickness: 33 mil = 0.879 mm, 43 = 1.146, 54 = 1.438, 68 = 1.811, 97 = 2.583. A track is named by its inside depth: `600T` is 152.4 mm between its flanges, plus two walls outside, so a `600S` stud fits into it |
+| `C 150x50x15x1.5` | Lipped channel: depth, flange, lip, thickness in mm |
+| `2x6`, `RECT 45x195` | US lumber at its real dry size, and any rectangle (width x depth, mm) |
+
+- Section sizes are fixed by the name; only `start` and `end` use the plan's units. An unknown name fails before anything is written, and the error lists the nearest sizes.
+- Looking from `start` to `end`, the section stands with its depth along `up` (default `[0,0,1]`; for a vertical member `[0,1,0]`). Channels, studs and tracks open to the right, which is the direction `(end - start) x up`; an angle has its corner at the bottom left. `roll_deg` turns the section clockwise around the member, seen from `start`.
+- Wall tracks: for a wall running along +Y, `"up": [-1,0,0]` makes the bottom track open upwards and `"up": [1,0,0]` makes the top track open downwards. Along +X, use `[0,1,0]` and `[0,-1,0]`.
+- `align` says which point of the section runs along the line: `center` (default, the middle of its bounding box, not its centre of gravity), `top`, `bottom`, `left`, `right`, or a corner such as `top-left`. These sides belong to the section, so they turn with `up` and `roll_deg`. A beam under a floor is `"align": "top"` with the line at the underside of the floor.
+- Ends are cut square, also on a sloping member, so a brace drawn between two centre points runs a little past them: shorten it where it meets a column.
+- Use one definition per member. A definition that is exactly one `member` gets a `saie_member` attribute dictionary with `section`, `standard`, `length_mm`, `kg_per_m` and `mass_kg` (no mass for timber). The mass uses the published or nominal weight per metre, without end cuts or holes.
+- The sections give shape and weight, not strength: an engineer chooses the size.
 
 ### Instance
 ```json
