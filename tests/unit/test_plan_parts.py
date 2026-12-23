@@ -421,6 +421,108 @@ def test_point_on_a_slanted_wall():
     assert sum(box[0]) / 2 + sum(box[1]) / 2 == pytest.approx(4000)
 
 
+# -- any shape ---------------------------------------------------------------
+
+
+def _arc(cx: float, cz: float, r: float, start: float, end: float, n: int = 24) -> list:
+    angles = [math.radians(start + (end - start) * k / n) for k in range(n + 1)]
+    return [[cx + r * math.cos(a), cz + r * math.sin(a)] for a in angles]
+
+
+ROUND = _arc(500, 500, 500, 0, 360)[:-1]
+ARCHED = [[0, 0], [1200, 0], *_arc(600, 1800, 600, 0, 180)]
+SKEW = [[0, 0], [900, 0], [1500, 1400], [200, 1000]]
+
+
+def _area(outline: list) -> float:
+    return Polygon(outline).area
+
+
+@pytest.mark.parametrize("path", [RECT, RECT[::-1]], ids=["ccw", "cw"])
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("cover", [0, 150])
+def test_openings_of_any_shape(path, turned, cover):
+    round_, arched, skew = (o[::-1] if turned else o for o in (ROUND, ARCHED, SKEW))
+    openings = [
+        {"kind": "window", "at": [1500, 0], "outline": round_, "sill": 900},
+        {"kind": "opening", "at": [3500, 0], "outline": arched},
+        {"kind": "opening", "at": [6000, 2000], "outline": skew},
+        {"kind": "window", "at": [3000, 4000], "outline": skew, "sill": 500},
+    ]
+    n = _ok(_plan(_wall(path, closed=True, openings=openings, cover_below=cover)))
+    ring = 6200 * 4200 - 5800 * 3800
+    cut = _area(ROUND) + _area(ARCHED) + 2 * _area(SKEW)
+    assert _volume_mm3(_wall_def(n)["faces"]) == pytest.approx(
+        ring * (2700 + cover) - cut * 200, rel=1e-9
+    )
+    frame = _part_box(n, "/Window 1/Window frame")
+    assert frame[0] == pytest.approx((1000, 2000), abs=1e-6)
+    assert frame[2] == pytest.approx((900, 1900), abs=1e-6)
+
+
+def test_outline_is_seen_from_the_front():
+    # The slanted shape leans to its right; from the south that is +X, from the north -X
+    for y, high_side in ((0, 1), (4000, 0)):
+        window = {"kind": "window", "at": [3000, y], "outline": SKEW, "sill": 500}
+        n = _ok(_plan(_wall(RECT, closed=True, openings=[window])))
+        pts = [p for where, points in _world(n) if "Window frame" in where for p in points]
+        top = max(pts, key=lambda p: p[2])
+        assert (top[0] > 3000) == bool(high_side)
+
+
+def test_own_component_in_an_opening():
+    own = {"name": "Mine", "shapes": [{"type": "box", "size": [1200, 60, 2400]}]}
+    door = {"kind": "door", "at": [2000, 0], "width": 1200, "height": 2400, "component": "Mine"}
+    hole = {"kind": "opening", "at": [2000, 4000], "outline": ARCHED, "component": "Mine"}
+    n = _ok(
+        _plan(_wall(RECT, closed=True, line="outside", openings=[door, hole]), definitions=[own])
+    )
+    assert _part_box(n, "/Door 1") == [
+        pytest.approx((1400, 2600)),
+        pytest.approx((0, 60)),
+        pytest.approx((0, 2400)),
+    ]
+    assert _part_box(n, "/Opening 1")[1] == pytest.approx((3940, 4000))
+    assert not [d for d in n["definitions_by_name"] if d.startswith("Door ")]
+
+
+@pytest.mark.parametrize(
+    ("opening", "message"),
+    [
+        ({"kind": "opening", "outline": ROUND}, "needs one straight bottom edge"),
+        ({"outline": SKEW, "width": 900}, "not together with 'outline'"),
+        ({"outline": [[0, 0], [900, 900], [900, 0], [0, 900]]}, "not a simple shape"),
+        ({"outline": [[0, 0], [900, 0]]}, "at least 3 [x, z] points"),
+        ({"outline": [[0, 0], [900, 0], [900, 60], [0, 60]]}, "too narrow for a 50 mm frame"),
+        ({"outline": SKEW, "panes": 2}, "has one pane"),
+        ({"component": "Mine"}, "unknown definition 'Mine'"),
+        ({"component": "Box", "panes": 2}, "'component' takes its place"),
+        ({"kind": "door", "outline": SKEW}, "unknown key 'outline' for door"),
+        ({"kind": "opening", "width": 900, "height": 900, "tag": "Doors"}, "nothing to tag"),
+    ],
+)
+def test_free_opening_mistakes_are_explained(opening: dict, message: str):
+    plan = _plan(
+        _wall(RECT, closed=True, openings=[{"kind": "window", "at": [3000, 0]} | opening]),
+        definitions=[{"name": "Box", "shapes": [{"type": "box", "size": [1, 1, 1]}]}],
+        instances=[{"definition": "Box"}],
+        tags=["Doors"],
+    )
+    errors = _errors(plan)
+    assert any(message in e for e in errors), errors
+
+
+def test_parts_and_free_shapes_mix():
+    curved = {"type": "extrude", "points": _arc(3000, 0, 2000, 200, 340), "height": 2700}
+    plan = _plan(
+        _wall(RECT, closed=True),
+        definitions=[{"name": "Curved screen", "shapes": [curved]}],
+        instances=[{"definition": "Curved screen", "translation": [0, -200, 0]}],
+        shapes=[{"type": "sphere", "radius": 300, "center": [8000, 0, 300]}],
+    )
+    assert len(_ok(plan)["instances"]) == 2
+
+
 # -- clashes -----------------------------------------------------------------
 
 

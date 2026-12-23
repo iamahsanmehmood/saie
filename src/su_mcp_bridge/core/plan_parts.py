@@ -9,6 +9,9 @@ A wall is **one closed solid** along its whole path: corners are mitred, and ope
 through it with real reveals. Doors and windows are shared components drawn in
 the opening's own axes: x to the right and y into the wall, seen from the wall's front.
 
+Parts are shortcuts, never the only way: an opening takes any outline and any component of
+the plan, and free ``shapes`` and ``faces`` can stand beside every part.
+
 Default sizes are drawing defaults. Nothing here frames a wall, sizes a member or checks a
 building code.
 """
@@ -17,11 +20,13 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import itertools
 import math
 from collections.abc import Callable
 from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
+from shapely.validation import explain_validity
 
 from su_mcp_bridge.core.plan_shapes import Point2, _finite_number, _parse_point2, _pos_number
 
@@ -48,11 +53,13 @@ WALL_KEYS = frozenset(
     }
 )
 OPENING_KINDS = ("door", "window", "opening")
-_OPENING_COMMON = frozenset({"kind", "name", "segment", "at", "width", "height", "sill"})
+_OPENING_COMMON = frozenset(
+    {"kind", "name", "segment", "at", "width", "height", "sill", "component", "tag"}
+)
 _FITTED = frozenset({"material", "frame_material", "glass_material", "handle", "tag"})
 OPENING_KEYS: dict[str, frozenset[str]] = {
-    "opening": _OPENING_COMMON,
-    "window": _OPENING_COMMON | _FITTED | {"panes"},
+    "opening": _OPENING_COMMON | {"outline"},
+    "window": _OPENING_COMMON | _FITTED | {"panes", "outline"},
     "door": _OPENING_COMMON | _FITTED | {"leaves", "leaf", "hinge", "swing", "open_deg"},
 }
 PART_ATTRIBUTE_DICT = "saie_part"
@@ -109,6 +116,9 @@ class _Opening:
     width: float
     height: float
     sill: float
+    # The hole seen from the front, from its lower left corner: x to the right, z up
+    outline: list[Point2]
+    free_form: bool = False
     # Door leaves in the door's own x/y axes, as drawn and over their whole swing
     leaves: list[tuple[Polygon, Polygon]] = dataclasses.field(default_factory=list)
 
@@ -161,6 +171,20 @@ class _Wall:
             origin[1] + d[1] * distance - d[0] * offset,
         )
 
+    def hole(self, o: _Opening) -> list[Point2]:
+        """The hole as (distance along the path, height), up its left side first.
+
+        A hole that starts at the wall's foot begins and ends with its bottom edge.
+        """
+        loop = [(o.at + x if self.front_sign > 0 else o.end - x, o.sill + z) for x, z in o.outline]
+        if Polygon(loop).exterior.is_ccw:
+            loop.reverse()
+        n = len(loop)
+        for i in range(n):
+            if loop[i][1] == loop[i - 1][1] == o.sill and loop[i][0] < loop[i - 1][0]:
+                return [loop[(i + k) % n] for k in range(n)]
+        return loop
+
     def clear_range(self, seg: int) -> tuple[float, float]:
         """Part of a segment where both wall faces run straight, measured along the path."""
         nxt = (seg + 1) % len(self.path)
@@ -189,6 +213,7 @@ class _PartExpander:
         self.mm = 1.0 / (unit_scale * MM_PER_INCH)  # plan units per mm
         self.units = units
         self.taken = set(taken_names)
+        self.components = frozenset(taken_names)
         self.known_materials = known_materials
         self.known_tags = known_tags
         self.errors = errors
@@ -400,6 +425,16 @@ class _PartExpander:
             )
             return None
         self.check_keys(raw, OPENING_KEYS[kind], kind, ctx)
+        component = raw.get("component")
+        if component is not None:
+            if not isinstance(component, str) or component not in self.components:
+                self.errors.append(f"{ctx}.component: unknown definition {component!r}")
+            unused = sorted(set(raw) & OPENING_KEYS[kind] - _OPENING_COMMON - {"outline"})
+            if unused:
+                self.errors.append(
+                    f"{ctx}: {', '.join(map(repr, unused))} only for a built-in {kind}; "
+                    "'component' takes its place"
+                )
 
         at = raw.get("at")
         point: Point2 | None = None
@@ -420,6 +455,17 @@ class _PartExpander:
                 f"(1 runs from path point 0 to 1), or 'at' as a point [x, y]; got {segment!r}"
             )
             return None
+
+        outline = None
+        if raw.get("outline") is not None:
+            outline = self.read_outline(raw, ctx)
+            if outline is None:
+                return None
+            raw = {
+                **raw,
+                "width": max(x for x, _ in outline),
+                "height": max(z for _, z in outline),
+            }
 
         defaults = DEFAULT_SIZES_MM.get(kind)
         sizes: list[float | None] = []
@@ -462,7 +508,49 @@ class _PartExpander:
         if not name:
             number = 1 + sum(o.kind == kind for o in wall.openings)
             name = f"{kind.capitalize()} {number}"
-        return _Opening(ctx, kind, raw, name, segment - 1, distance, width, height, sill)
+        rectangle = [(0.0, 0.0), (0.0, height), (width, height), (width, 0.0)]
+        o = _Opening(
+            ctx, kind, raw, name, segment - 1, distance, width, height, sill, outline or rectangle
+        )
+        o.free_form = outline is not None
+        if sill <= -wall.cover + 1e-9:
+            low = [i for i, (_, z) in enumerate(o.outline) if z == 0.0]
+            n = len(o.outline)
+            if len(low) != 2 or (low[1] - low[0]) not in (1, n - 1):
+                self.errors.append(
+                    f"{ctx}.outline: at the foot of the wall it needs one straight bottom edge; "
+                    f"or raise it with a 'sill' of at least {self.size(_MIN_GAP_MM * self.mm)}"
+                )
+                return None
+        return o
+
+    def read_outline(self, raw: dict[str, Any], ctx: str) -> list[Point2] | None:
+        """A free hole shape, moved so that its lower left corner is at (0, 0)."""
+        for key in ("width", "height"):
+            if raw.get(key) is not None:
+                self.errors.append(f"{ctx}.{key}: not together with 'outline', which has its own")
+                return None
+        value = raw["outline"]
+        if not isinstance(value, list) or len(value) < 3:
+            self.errors.append(f"{ctx}.outline: expected a list of at least 3 [x, z] points")
+            return None
+        points: list[Point2] = []
+        for i, p in enumerate(value):
+            pt = _parse_point2(p, f"{ctx}.outline[{i}]", 1.0, self.errors)
+            if pt is None:
+                return None
+            points.append(pt)
+        n = len(points)
+        if any(math.dist(points[i], points[i - 1]) < 0.1 * self.mm for i in range(n)):
+            self.errors.append(f"{ctx}.outline: two points in a row are the same")
+            return None
+        shape = Polygon(points)
+        if not shape.is_valid or shape.area < 100 * self.mm**2:
+            why = explain_validity(shape) if not shape.is_valid else "it has no area"
+            self.errors.append(f"{ctx}.outline: not a simple shape ({why})")
+            return None
+        x0, z0 = min(p[0] for p in points), min(p[1] for p in points)
+        return [(x - x0, z - z0) for x, z in points]
 
     def locate(self, wall: _Wall, point: Point2, segment: int | None) -> tuple[int, float] | str:
         """The segment a plan point lies in and its distance along it, or what is wrong."""
@@ -701,36 +789,40 @@ class _PartExpander:
                 outline = [p3(loop[seg], z0)]
                 holes = []
                 for o in openings:
-                    a, b = wall.at(seg, o.at, offset), wall.at(seg, o.end, offset)
+                    ring = [p3(wall.at(seg, u, offset), z) for u, z in wall.hole(o)]
                     if o.sill <= z0 + 1e-9:
-                        outline += [p3(a, z0), p3(a, o.head), p3(b, o.head), p3(b, z0)]
+                        outline += ring
                     else:
-                        holes.append([p3(a, o.sill), p3(a, o.head), p3(b, o.head), p3(b, o.sill)])
+                        holes.append(ring)
                 outline += [p3(loop[nxt], z0), p3(loop[nxt], z1), p3(loop[seg], z1)]
                 sides.append((outline, holes))
             add(sides[0][0], material, sides[0][1])
             add(sides[1][0][::-1], inside, [h[::-1] for h in sides[1][1]])
             for o in openings:
                 notch = o.sill <= z0 + 1e-9
-                zb, zt = (z0 if notch else o.sill), o.head
+                hole = wall.hole(o)
                 offsets, mats = [wall.front_offset, wall.back_offset], [material]
-                if inside != material and o.kind == "window":
+                built_in = o.raw.get("component") is None
+                if inside != material and o.kind == "window" and built_in:
                     # The reveal changes colour behind the frame
                     offsets.insert(1, (wall.front_offset + wall.back_offset) / 2)
                     mats.append(inside)
-                elif o.kind == "door" and o.raw.get("swing") == "out":
+                elif o.kind == "door" and o.raw.get("swing") == "out" and built_in:
                     mats = [inside]  # the frame is flush with the front
-                jamb_a, jamb_b = (
-                    [wall.at(seg, d, offset) for offset in offsets] for d in (o.at, o.end)
-                )
-                for k, mat in enumerate(mats):
-                    (fa, ba), (fb, bb) = jamb_a[k : k + 2], jamb_b[k : k + 2]
-                    add([p3(fa, zb), p3(ba, zb), p3(ba, zt), p3(fa, zt)], mat)
-                    add([p3(fb, zb), p3(fb, zt), p3(bb, zt), p3(bb, zb)], mat)
-                    add([p3(fa, zt), p3(ba, zt), p3(bb, zt), p3(fb, zt)], mat)
-                    if not notch:
-                        add([p3(fa, zb), p3(fb, zb), p3(bb, zb), p3(ba, zb)], mat)
+                for (off_f, off_b), mat in zip(itertools.pairwise(offsets), mats, strict=True):
+                    for i, (p, q) in enumerate(zip(hole, [*hole[1:], hole[0]], strict=True)):
+                        if notch and i == len(hole) - 1:
+                            continue  # its bottom edge is the opening itself
+                        (fp, bp), (fq, bq) = (
+                            [p3(wall.at(seg, u, off), z) for off in (off_f, off_b)]
+                            for u, z in (p, q)
+                        )
+                        add([fp, bp, bq, fq], mat)
                 if notch:
+                    jamb_a, jamb_b = (
+                        [wall.at(seg, u, offset) for offset in offsets]
+                        for u in (hole[0][0], hole[-1][0])
+                    )
                     gaps.append((seg, jamb_a, jamb_b))
 
         front, back = wall.front, wall.back
@@ -777,17 +869,15 @@ class _PartExpander:
     def panel(
         self,
         outline: list[list[float]],
-        holes: list[tuple[float, float, float, float]],
+        holes: list[list[Any]],
         y0: float,
         depth: float,
     ) -> dict[str, Any]:
-        """An upright board: ``outline`` in x/z, holes as (x0, z0, x1, z1)."""
+        """An upright board: ``outline`` and ``holes`` as [x, z] points."""
         return {
             "type": "extrude",
             "points": [[x, y0, z] for x, z in outline],
-            "holes": [
-                [[x0, y0, zb], [x1, y0, zb], [x1, y0, zt], [x0, y0, zt]] for x0, zb, x1, zt in holes
-            ],
+            "holes": [[[x, y0, z] for x, z in hole] for hole in holes],
             "vector": [0.0, depth, 0.0],
         }
 
@@ -823,13 +913,27 @@ class _PartExpander:
         glass = self.material(raw, "glass_material", "Glass", ctx)
         handle = self.choice(raw, "handle", (True, False), ctx)
         panes = raw.get("panes")
+        light: list[Point2] = []
+        if o.free_form:
+            if panes not in (None, 1):
+                self.errors.append(f"{ctx}.panes: a window with an 'outline' has one pane")
+                return None
+            panes = 1
+            inner = Polygon(o.outline).buffer(-fw, join_style="mitre")
+            if inner.geom_type != "Polygon" or inner.area < (_MIN_PANE_MM * s) ** 2 / 4:
+                self.errors.append(
+                    f"{ctx}.outline: too narrow for a {self.size(fw)} frame all around; "
+                    "use kind 'opening', with your own 'component' if you like"
+                )
+                return None
+            light = list(inner.exterior.coords)[:-1]
         if panes is None:
             panes = max(1, math.ceil(w / (_ONE_PANE_MAX_MM * s) - 1e-9))
         if isinstance(panes, bool) or not isinstance(panes, int) or not 1 <= panes <= 50:
             self.errors.append(f"{ctx}.panes: expected a whole number from 1 to 50, got {panes!r}")
             return None
         pane_w = (w - fw * (panes + 1)) / panes
-        if min(pane_w, h - 2 * fw) < _MIN_PANE_MM * s:
+        if not o.free_form and min(pane_w, h - 2 * fw) < _MIN_PANE_MM * s:
             self.errors.append(
                 f"{ctx}: too small for {panes} pane(s) in a {self.size(fw)} frame; "
                 f"each pane needs {self.size(_MIN_PANE_MM * s)}"
@@ -840,11 +944,11 @@ class _PartExpander:
 
         def make() -> str:
             title = f"{self.number_of(w)}x{self.size(h)}".replace(" mm", "")
+            starts = [fw + i * (pane_w + fw) for i in range(panes)]
             lights = [
-                (fw + i * (pane_w + fw), fw, fw + i * (pane_w + fw) + pane_w, h - fw)
-                for i in range(panes)
+                [(x, fw), (x + pane_w, fw), (x + pane_w, h - fw), (x, h - fw)] for x in starts
             ]
-            ring = self.panel([[0, 0], [w, 0], [w, h], [0, h]], lights, 0.0, depth)
+            ring = self.panel(o.outline, [light] if light else lights, 0.0, depth)
             items = [
                 {
                     "definition": self.define(
@@ -853,13 +957,17 @@ class _PartExpander:
                 }
             ]
             g = min(_GLASS_THICKNESS_MM * s, depth / 2)
-            pane = self.box((0.0, pane_w), (0.0, g), (0.0, h - 2 * fw))
+            pane = (
+                self.panel(light, [], 0.0, g)
+                if light
+                else self.box((0.0, pane_w), (0.0, g), (0.0, h - 2 * fw))
+            )
             pane_def = self.define("Window glass", ctx, shapes=[{**pane, "material": glass}])
             items += [
-                {"definition": pane_def, "translation": [x0, (depth - g) / 2, zb]}
-                for x0, zb, _, _ in lights
+                {"definition": pane_def, "translation": [x, (depth - g) / 2, zb]}
+                for x, zb in ([(0.0, 0.0)] if light else [(x, fw) for x in starts])
             ]
-            if handle:
+            if handle and not light:
                 metal = self.material({}, "", "Handle", ctx)
                 assert metal is not None
                 items.append(
@@ -884,7 +992,16 @@ class _PartExpander:
             )
 
         return self.share(
-            ("window", *(round(v / s, 3) for v in (w, h, depth)), panes, frame, glass, handle), make
+            (
+                "window",
+                *(round(v / s, 3) for v in (w, h, depth)),
+                tuple((round(x / s, 3), round(z / s, 3)) for x, z in light),
+                panes,
+                frame,
+                glass,
+                handle,
+            ),
+            make,
         )
 
     def door(self, o: _Opening, depth: float) -> str | None:
@@ -949,7 +1066,9 @@ class _PartExpander:
             box = [[0, floor], [leaf_w, floor], [leaf_w, floor + leaf_h], [0, floor + leaf_h]]
             stile = min(_GLASS_DOOR_STILE_MM * s, leaf_w / 4)
             light = (stile, floor + stile, leaf_w - stile, floor + leaf_h - stile)
-            board = self.panel(box, [light] if glass else [], -thick, thick)
+            x0, z0, x1, z1 = light
+            cut = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+            board = self.panel(box, [cut] if glass else [], -thick, thick)
             items = [
                 {
                     "definition": self.define(
@@ -1031,6 +1150,8 @@ class _PartExpander:
         """Depth of the frame and how far it stands behind the wall's front."""
         most = _WINDOW_FRAME_DEPTH_MM if o.kind == "window" else _DOOR_FRAME_DEPTH_MM
         depth = min(most * self.mm, wall.thickness)
+        if o.raw.get("component") is not None:
+            return depth, 0.0
         if o.kind == "window":
             return depth, (wall.thickness - depth) / 2
         # Flush with the side the leaf opens to, so that it can open fully
@@ -1050,11 +1171,18 @@ class _PartExpander:
         )
 
     def place_opening(self, wall: _Wall, o: _Opening) -> dict[str, Any] | None:
-        if o.kind == "opening":
+        component = o.raw.get("component")
+        if o.kind == "opening" and component is None:
+            if o.raw.get("tag") is not None:
+                self.errors.append(f"{o.ctx}.tag: a plain hole has nothing to tag")
             return None
-        tag = self.tag(o.raw, o.kind, o.ctx)
+        named = o.kind != "opening" or o.raw.get("tag") is not None
+        tag = self.tag(o.raw, o.kind, o.ctx) if named else None
         depth, _ = self.frame_depth(wall, o)
-        made = self.window(o, depth) if o.kind == "window" else self.door(o, depth)
+        if component is not None:
+            made: str | None = component
+        else:
+            made = self.window(o, depth) if o.kind == "window" else self.door(o, depth)
         if made is None:
             return None
         self.out.counts[o.kind] = self.out.counts.get(o.kind, 0) + 1

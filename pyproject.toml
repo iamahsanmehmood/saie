@@ -39,6 +39,7 @@ dependencies = [
     "openskp>=1.8.0",
     "numpy>=2.2.6",
     "mapbox_earcut>=1.0",
+    "shapely>=2.0",
     "tomli>=2.0.0; python_version < '3.11'",
 ]
 

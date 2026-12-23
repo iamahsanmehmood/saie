@@ -432,6 +432,17 @@
           "type": "string",
           "minLength": 1
         },
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of a definition to put into the hole instead of the built-in door or window."
+        },
+        "outline": {
+          "type": "array",
+          "minItems": 3,
+          "description": "Free shape of the hole as [x, z] points seen from the front, instead of width and height (opening and window).",
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+        },
         "panes": {
           "type": "integer",
           "minimum": 1,

@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 ### Added — Walls with Doors and Windows in `file_build`
 - **`parts` (`src/su_mcp_bridge/core/plan_parts.py`):** a wall by its path, thickness and height, with `openings` of kind `door`, `window` or `opening`. The result is one closed solid with mitred corners, plus doors and windows with frame, leaf or glass and handle. Works in the plan and inside a definition.
 - Inside walls stop at the face of the wall they run into. Walls, doors and windows get their own tags, equal doors and windows share one component, and each carries its sizes in a `saie_part` attribute dictionary.
+- Openings take any outline (round, arched) and any component of the plan, not only the built-in doors and windows.
 - Openings that do not fit are refused with the values that would. The reply lists default sizes and shortened walls in `notes`.
 
 ### Added — Beams, Columns and Studs by Section Name in `file_build`

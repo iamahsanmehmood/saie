@@ -119,7 +119,7 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 
 ### Building parts (`parts`)
 
-Describe a wall by its real sizes and let `file_build` work out the geometry. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
+Describe a wall by its real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
 
 ```json
 {
@@ -158,7 +158,9 @@ Describe a wall by its real sizes and let `file_build` work out the geometry. Us
 - Leave at least 10 mm of wall beside, above and between openings. For an opening up to the top, end the wall there and start another.
 - Door: `hinge` `"left"` (default) or `"right"` seen from the front, `swing` `"in"` (default, away from the front: into the house for an outside wall) or `"out"` (towards the front). For an inside wall drawn from south to north, the front is the east side, so `"in"` opens to the west. Then `open_deg` 0 (closed, default) to 170, `leaves` 1 or 2 (default 2 above 1200 mm), `leaf` `"solid"` or `"glass"`.
 - Window: `panes` side by side (default: one for each 1300 mm). A glass front is a window with `"sill": 0`.
-- Both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`.
+- **Any shape of hole:** `"outline": [[x, z], ...]` instead of `width` and `height`, for an `opening` or a `window`: points seen from the front, x to the right and z up (round, arched, triangular). A window gets a frame that follows it, one pane and no handle. `at` and `sill` then refer to its left and lowest point; at the floor it needs one straight bottom edge.
+- **Your own door or window:** `"component": "My arched door"` puts any definition of the plan into the hole, for all three kinds. Draw it with its lower left corner at the origin, x to the right, y into the wall and z up, seen from the front; it is not scaled.
+- Built-in ones, both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`.
 
 **What you get:** a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). Equal doors and equal windows share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. The wall solid, doors and windows carry a `saie_part` attribute dictionary with their type and sizes in mm.
 
