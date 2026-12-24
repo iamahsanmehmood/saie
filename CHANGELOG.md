@@ -56,6 +56,9 @@ All notable changes to this project will be documented in this file.
 - **Sticky-lock error guidance (`src/su_mcp_bridge/transport/ws_client.py`):** Added actionable recovery steps (re-open that model in SketchUp on the locked port, or restart the MCP server / create a new `SketchUpWSClient` to connect to another window) when the locked SketchUp port stops answering.
 - **Docs & skills:** Updated `docs/FILE_BUILD_SCHEMA.md` (including coplanarity, CCW front-face winding, and `soft_edges` / `smooth_edges` / `auto_triangulate`), `docs/file_build_plan.schema.json`, `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, and `skills/sketchup-modelling/SKILL.md`.
 
+### Fixed — GLB Files 1,000 Times Too Large
+- `file_export` writes a GLB in metres by default, the unit of the glTF standard. It wrote millimetres, so Blender, game engines and web viewers showed a 34 m building as 34 km. `units="mm"` still gives the old file. An STL stays in millimetres. The reply names the unit.
+
 ### Fixed — Live Bridge WebSocket Ping/Pong, Stale Port Fallback & `component.place` Rotation; Big-Model MCP Defaults
 - **WebSocket Ping/Pong handling (`ruby_plugin/su_mcp_bridge/transport.rb`):** Answered RFC 6455 Ping frames (opcode `9`) with Pong frames (opcode `10`) echoing the payload, ignored Pong frames (`10`) cleanly instead of passing control frames to the JSON-RPC dispatcher, drained control frames in `poll` without delaying queued requests, and added clean `close` / optional `write_port_file: false` support.
 - **Bridge client resilience (`src/su_mcp_bridge/transport/ws_client.py`):**

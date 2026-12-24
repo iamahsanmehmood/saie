@@ -483,8 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_exp.add_argument(
         "--units",
         choices=["m", "mm"],
-        default="mm",
-        help="Coordinate units for GLB/STL export (default: mm)",
+        default="",
+        help="Coordinate units for GLB/STL export (default: m for GLB, mm for STL)",
     )
     p_f_exp.add_argument(
         "--textures",

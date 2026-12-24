@@ -354,7 +354,7 @@ Compute builder takeoff totals over all placed geometry in world space: always r
 | `limit` | int \| None | `100` | Max rows per paged table (`0` for all rows) |
 | `offset` | int | `0` | Starting row offset for paged tables |
 
-### `file_export(path, format, out_path="", output_path="", output_dir="", units="mm", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0)`
+### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0)`
 Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
 
 | Param | Type | Default | Notes |
@@ -364,7 +364,7 @@ Export a `.skp` file through OpenSKP's public exporters without SketchUp. Suppor
 | `out_path` | str | `""` | Explicit output file path (relative paths resolve under `exports/`; must differ from `path`) |
 | `output_path` | str | `""` | Alias for `out_path` (backward compatibility) |
 | `output_dir` | str | `""` | Explicit output directory (uses `<stem>.<format>`) |
-| `units` | str | `"mm"` | Coordinate units for GLB/STL (`"mm"` or `"m"`; OpenSKP 1.8.0 GLB supports `"mm"`) |
+| `units` | str | `""` | Coordinate units for GLB/STL, `"m"` or `"mm"`. By default a GLB is in metres, the unit glTF defines, and an STL in millimetres |
 | `textures` | bool | `False` | Embed textures in GLB export |
 | `instanced` | bool | `False` | Preserve component instancing in GLB export |
 | `binary_stl` | bool | `True` | Binary STL (`True`) or ASCII STL (`False`) |
