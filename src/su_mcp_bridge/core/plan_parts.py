@@ -56,7 +56,7 @@ MM_PER_INCH = 25.4
 PART_TYPES = frozenset({"wall", "floor", "roof", "stair", "railing"})
 FLOOR_KEYS = frozenset(
     {"type", "name", "outline", "edge", "holes", "top", "thickness", "material", "tag"}
-    | {"attributes"}
+    | {"underside_material", "attributes"}
 )
 ROOF_FORMS = ("flat", "shed", "gable", "hip", "free")
 _ROOF_COMMON = frozenset(
@@ -1816,18 +1816,27 @@ class _PartExpander:
         raw, ctx = floor.raw, floor.ctx
         x0, y0 = floor.outline[0]
 
-        def ring(points: list[Point2]) -> list[list[float]]:
-            return [[x - x0, y - y0, 0.0] for x, y in points]
-
-        shape: dict[str, Any] = {
-            "type": "extrude",
-            "points": ring(floor.outline),
-            "holes": [ring(h) for h in floor.holes],
-            "vector": [0.0, 0.0, -floor.thickness],
-        }
         material = self.material(raw, "material", None, ctx)
-        if material is not None:
-            shape["material"] = material
+        under = self.material(raw, "underside_material", None, ctx) or material
+        rings = [floor.outline, *floor.holes]
+        for i, points in enumerate(rings):
+            if Polygon(points).exterior.is_ccw != (i == 0):  # holes run the other way
+                rings[i] = points[::-1]
+
+        def at(p: Point2, z: float) -> list[float]:
+            return [p[0] - x0, p[1] - y0, z]
+
+        faces: list[dict[str, Any]] = [
+            {"points": loops[0], "holes": loops[1:], **({"material": look} if look else {})}
+            for loops, look in (
+                ([[at(p, 0.0) for p in r] for r in rings], material),
+                ([[at(p, -floor.thickness) for p in reversed(r)] for r in rings], under),
+            )
+        ]
+        for points in rings:
+            for p, q in zip(points, points[1:] + points[:1], strict=True):
+                side = [at(p, -floor.thickness), at(q, -floor.thickness), at(q, 0.0), at(p, 0.0)]
+                faces.append({"points": side, **({"material": material} if material else {})})
         self.out.counts["floor"] = self.out.counts.get("floor", 0) + 1
         area = Polygon(floor.outline, floor.holes).area
         info = {
@@ -1839,7 +1848,7 @@ class _PartExpander:
             floor.name,
             ctx,
             is_group=True,
-            shapes=[shape],
+            faces=faces,
             attributes={PART_ATTRIBUTE_DICT: info, **raw.get("attributes", {})},
         )
         return {
@@ -1968,11 +1977,12 @@ class _PartExpander:
             if raw["type"] == "stair":
                 stair = self.stairs.read_stair(raw, part_ctx, i, floors)
                 stairs += [stair] if stair is not None else []
-            elif raw["type"] == "railing":
-                railing = self.stairs.read_railing(raw, part_ctx, i)
-                railings += [railing] if railing is not None else []
         if len(stairs) == sum(raw["type"] == "stair" for _, _, raw in others):
             self.stairs.cut_floors(floors, stairs)
+            for i, part_ctx, raw in others:
+                if raw["type"] == "railing":
+                    railing = self.stairs.read_railing(raw, part_ctx, i, floors, stairs)
+                    railings += [railing] if railing is not None else []
         if len(roofs) == sum(raw["type"] == "roof" for _, _, raw in others):
             self.raise_walls(walls, roofs)
         walls = [w for w in walls if w.raw.get("up_to") is None or w.roof is not None]
@@ -1987,7 +1997,7 @@ class _PartExpander:
             self.check_openings(wall)
         self.warn_overlaps(walls)
         self.warn_floors_and_roofs(walls, floors, roofs)
-        self.stairs.check(stairs, walls, floors, roofs)
+        self.stairs.check(stairs, railings, walls, floors, roofs)
         placed = [self.build_wall(w) for w in (*walls, *parapets)]
         self.check_clashes(walls)
         placed += [self.build_floor(f) for f in floors]

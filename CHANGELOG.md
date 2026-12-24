@@ -8,8 +8,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added — Stairs and Railings in `file_build`
 - **`stair` part (`src/su_mcp_bridge/core/stair_parts.py`, `stair_layout.py`):** straight, with any number of turns (landings or tapered steps), spiral, or free by the outline of every step. As a slab with a sloping underside, solid, or open boards on stringers. The step count follows from the height, or from the floor it leads to.
-- **`railing` part, and `railing` on a stair:** along any level or sloping path, with bars, rails, glass or nothing between the posts, and any component of the plan as a post.
-- A floor takes the name of a stair in `holes`. The reply warns about missing head room, steps in a wall or in front of a door, and stairs that end beside their floor.
+- **`railing` part, and `railing` on a stair:** along any level or sloping path, `on` a named floor or climbing `on` a stair of any shape, with bars, rails, glass or nothing between the posts, and any component of the plan as a post.
+- A floor takes the name of a stair in `holes`, and an `underside_material`. The reply warns about missing head room, steps in a wall or in front of a door, and stairs that end beside their floor.
 
 ### Added — Floors and Roofs in `file_build`
 - **`floor` and `roof` parts (`plan_parts.py`, `src/su_mcp_bridge/core/roof_surfaces.py`):** floors with holes, by points or by the name of the wall around them. Roofs: flat with parapet, shed, gable and hip, also on L, T and U outlines, with overhang and roof windows, and `free` for any roof made of flat surfaces.

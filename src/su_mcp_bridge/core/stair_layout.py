@@ -18,6 +18,7 @@ from shapely.ops import unary_union
 Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
 LEFT, RIGHT = 1, -1
+_FAN_STEP = math.radians(10)  # the underside of a tapered step is divided at least this finely
 
 
 @dataclasses.dataclass(frozen=True)
@@ -38,6 +39,9 @@ class Piece:
     outline: list[Point2]
     level: int
     kind: str  # "tread", "landing", "winder" or "step"
+    # A tapered step: points on its outer edge from front to back, seen from the pivot (its
+    # first outline point), with the share of the step's angle at each
+    fan: list[tuple[Point2, float]] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -76,7 +80,12 @@ class Layout:
             return (p[0] + dx, p[1] + dy)
 
         return Layout(
-            [dataclasses.replace(p, outline=[at(q) for q in p.outline]) for p in self.pieces],
+            [
+                dataclasses.replace(
+                    p, outline=[at(q) for q in p.outline], fan=[(at(q), t) for q, t in p.fan]
+                )
+                for p in self.pieces
+            ],
             [
                 dataclasses.replace(
                     f,
@@ -285,7 +294,17 @@ def _corner(
                     ring += [ahead(leaving, after, strip), ahead(pivot, after, strip)]
                 else:
                     ring.append(on_edge(b, width))
-                out.pieces.append(Piece(ring, level + j, "winder"))
+                parts = max(1, math.ceil((b - a) / _FAN_STEP - 1e-9))
+                shares = [i / parts for i in range(parts + 1)]
+                if len(ring) > 2 and ring[2] == mitre:
+                    corner = (tau / 2 - a) / (b - a)
+                    shares = sorted([s for s in shares if abs(s - corner) > 1e-6] + [corner])
+                fan = []
+                for share in shares:
+                    phi = {0.0: a, 1.0: b}.get(share, a + share * (b - a))
+                    at_corner = abs(phi - tau / 2) < 1e-9 and mitre in ring
+                    fan.append((mitre if at_corner else on_edge(phi, width), share))
+                out.pieces.append(Piece(ring, level + j, "winder", fan))
 
         # The inner railing turns at one post
         bend = ahead(here, heading, reach, inner * (half - inset))

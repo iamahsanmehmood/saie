@@ -448,6 +448,106 @@ def test_tags_counts_and_attributes():
     assert "16" in str(values["steps"]) and "270" in str(values["going_mm"])
 
 
+# -- found by a first user ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("turn", [390, -700])
+def test_posts_of_a_long_spiral_stand_on_their_own_turn(turn: float):
+    spiral = {"center": [0, 0], "radius": 1000, "turn_deg": turn}
+    stair = {"type": "stair", "rise": 4000, "spiral": spiral, "railing": True}
+    heights = [_box(s[2])[2] for s in _named(_ok(stair), "Post")]
+    assert max(z[1] - z[0] for z in heights) < 1200
+
+
+@pytest.mark.parametrize("turns", ["winders", "even winders", "back winders", "all at once"])
+def test_underside_runs_on_below_tapered_steps(turns: str):
+    """Every piece starts below where the piece before it ended."""
+    n = _ok(_stair(turns=TURNS[turns], thickness=150))
+    waist = 150 * math.hypot(1, 180 / 270)
+    steps = _named(n, "winder")
+    assert len(steps) == TURNS[turns][0]["winders"]
+    for k, (_, _, corners) in enumerate(steps):
+        level = TURNS[turns][0]["after"] + k
+        low = {round(z, 3) for _, _, z in corners if z < level * 180 - 1}
+        assert min(low) == pytest.approx(max(0, (level - 1) * 180 - waist), abs=0.01)
+        assert max(low) == pytest.approx(max(0, level * 180 - waist), abs=0.01)
+
+
+def test_curved_step_fronts_are_smooth_and_corners_sharp():
+    arc = [
+        [1000 * math.cos(a / 12 * math.pi), 1000 * math.sin(a / 12 * math.pi)] for a in range(13)
+    ]
+    n = _ok({"type": "stair", "rise": 340, "step_outlines": [arc], "form": "solid"})
+    (d,) = [d for d in n["definitions_by_name"].values() if d["faces"]]
+    soft = [f for f in d["faces"] if f["soft_edges"]]
+    assert len(soft) == 12 and len(d["faces"]) == 15
+    assert d["faces"][-1] is soft[-1] and d["faces"][0] not in soft
+
+
+FAN = [
+    [[-900 + 100 * i, 280 * i], [900 - 100 * i, 280 * i]]
+    + [[900 - 100 * i, 280 * i + 280], [-900 + 100 * i, 280 * i + 280]]
+    for i in range(5)
+]
+
+
+@pytest.mark.parametrize("way", [1, -1])
+def test_railing_climbs_on_any_stair(way: int):
+    fan = {"type": "stair", "name": "F", "rise": 900, "base": 100, "step_outlines": FAN}
+    path = [[0, 0], [0, 1400]][::way]
+    n = _ok(fan, {"type": "railing", "on": "F", "path": path, "post_spacing": 300})
+    posts = [_box(s[2]) for s in _named(n, "Post")]
+    assert len(posts) == 6
+    for _, y, z in posts:
+        middle = min(max(sum(y) / 2, 1), 1399)
+        step = math.floor(middle / 280)
+        assert z[0] == pytest.approx(100 + 150 * (step + 1), abs=0.01)
+        edge = 100 + 150 * (1 + middle / 280)  # the line over the step edges
+        assert z[1] == pytest.approx(edge + 860, abs=12)
+
+
+def test_railing_on_a_stair_says_where_it_can_go():
+    fan = {"type": "stair", "name": "F", "rise": 900, "step_outlines": FAN}
+    (error,) = _errors(fan, {"type": "railing", "on": "F", "path": [[0, -500], [0, 1000]]})
+    assert "start and end on the steps" in error and "[-900, 0]" in error
+    errors = _errors(fan, {"type": "railing", "on": "F", "path": [[0, 0, 5], [0, 1000]]})
+    assert any("path[0]" in e for e in errors)
+    (error,) = _errors(fan, {"type": "railing", "on": "G", "path": [[0, 0], [0, 1000]]})
+    assert "no floor or stair named 'G'" in error
+
+
+def test_railing_on_a_floor_and_at_the_wrong_height():
+    rail = {"type": "railing", "name": "R", "path": [[1000, 1000], [3000, 1000]]}
+    n = _ok(WALL, UPPER, rail | {"on": "Upper"})
+    assert _box(_named(n, "Handrail")[0][2])[2][1] == pytest.approx(RISE + 1000)
+    assert _reply(WALL, UPPER, rail | {"on": "Upper"})["warnings"] == []
+    (warning,) = _reply(WALL, UPPER, rail)["warnings"]
+    assert "stands at height 0 mm" in warning and '"on": "Upper"' in warning
+    # On the edge of an opening, with another floor below it
+    ground = UPPER | {"name": "Ground", "top": 0}
+    hole = UPPER | {"holes": [[[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]]]}
+    assert _reply(WALL, ground, hole, rail | {"on": "Upper"})["warnings"] == []
+
+
+def test_railing_through_a_stair():
+    rail = {"type": "railing", "name": "R", "path": [[1500, -2000], [1500, 2000]]}
+    (warning,) = _reply(_stair(), rail)["warnings"]
+    assert 'through the steps of "S"' in warning
+
+
+def test_floor_with_another_ceiling():
+    n = _ok(
+        WALL,
+        UPPER | {"material": "Oak", "underside_material": "Steel", "holes": ["S"]},
+        _stair(**UP, start=[1000, 2000]),
+    )
+    faces = n["definitions_by_name"]["Upper"]["faces"]
+    level = [f for f in faces if len({round(p[2], 6) for p in f["points"]}) == 1]
+    looks = {round(f["points"][0][2] * MM): f["material"] for f in level}
+    assert looks == {0: "Oak", -200: "Steel"}
+    assert {f["material"] for f in faces if f not in level} == {"Oak"}
+
+
 # -- wrong plans ------------------------------------------------------------------
 
 OUTLINE = [[[0, 0], [1000, 0], [1000, 300], [0, 300]]]
@@ -483,7 +583,7 @@ SPIRAL = {"center": [0, 0], "radius": 1000}
         ({"type": "stair", "rise": 2000, "spiral": SPIRAL | {"radius": 90}}, ["too close"]),
         ({"type": "stair", "rise": 2000, "spiral": SPIRAL | {"turn_deg": 5}}, ["for each"]),
         ({"type": "stair", "rise": 300, "step_outlines": OUTLINE, "steps": 5}, ["make 2 steps"]),
-        ({"type": "stair", "rise": 300, "step_outlines": OUTLINE, "railing": True}, ["[x, y, z]"]),
+        ({"type": "stair", "rise": 300, "step_outlines": OUTLINE, "railing": True}, ['"on"']),
         ({"type": "railing", "path": [[0, 0]]}, ["at least 2 points"]),
         ({"type": "railing", "path": [[0, 0], [0, 0]]}, ["the same"]),
         ({"type": "railing", "path": [[0, 0], [900, 0]], "post_component": "x"}, ["unknown"]),

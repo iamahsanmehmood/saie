@@ -16,7 +16,7 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 from su_mcp_bridge.core.plan_shapes import (
     Point2,
@@ -59,7 +59,7 @@ _RAILING_LOOK = frozenset(
     {"height", "infill", "gap", "posts", "post_spacing", "post_component", "handrail"}
     | {"material", "handrail_material", "glass_material", "tag"}
 )
-RAILING_KEYS = _RAILING_LOOK | {"type", "name", "path", "closed", "base", "attributes"}
+RAILING_KEYS = _RAILING_LOOK | {"type", "name", "path", "closed", "base", "on", "attributes"}
 STAIR_RAILING_KEYS = _RAILING_LOOK | {"sides", "inset"}
 INFILLS = ("bars", "rails", "glass", "none")
 TURN_WORDS = {"left": 90.0, "right": -90.0, "straight": 0.0, "back-left": 90.0, "back-right": -90.0}
@@ -89,6 +89,9 @@ _GLASS_MM = (12.0, 50.0, 10.0)  # thickness, distance above the line, distance f
 _CORNER_DEG = 25.0  # a railing gets a post where its path turns more than this
 _FOLD_DEG = 150.0
 _MOST_STEPS = 200
+_SMOOTH_DEG = 25.0  # flatter corners of an outline belong to a curve
+_CORE_MM = 100.0
+_BANDS = 4  # rows of triangles below a tapered step
 
 Plane = Callable[[Point2], float]
 
@@ -124,7 +127,9 @@ class _Railing:
     points: list[Point3]
     closed: bool
     kind: str = "railing"
-    foot: Callable[[Point2, float], float] | None = None  # None: posts stand on the line
+    # Where a post stands, from its place, half its width and the height of the line there.
+    # None: on the line itself
+    foot: Callable[[Point2, float, float], float] | None = None
     stands: list[Point2] = dataclasses.field(default_factory=list)
 
 
@@ -170,8 +175,12 @@ def prism(
     sides: str | None = None,
     top: str | None = None,
     front: str | None = None,
+    smooth: bool = False,
 ) -> list[dict[str, Any]]:
-    """Faces of an upright prism between two planes; ``front`` is the look of its first edge."""
+    """Faces of an upright prism between two planes; ``front`` is the look of its first edge.
+
+    ``smooth`` hides the lines between the sides of a curved outline.
+    """
     ring = list(outline)
     if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1], strict=True)) < 0:
         ring = [ring[1], ring[0], *reversed(ring[2:])]  # the first edge stays the first
@@ -183,14 +192,113 @@ def prism(
         _face([at(p, high) for p in ring], top or sides),
         _face([at(p, low) for p in reversed(ring)], sides),
     ]
+    n = len(ring)
+    bends = [_bend(ring[i - 1], ring[i], ring[(i + 1) % n]) if smooth else 180.0 for i in range(n)]
+    curved = []
     for i, a in enumerate(ring):
-        b = ring[(i + 1) % len(ring)]
-        faces.append(
-            _face(
-                [at(a, low), at(b, low), at(b, high), at(a, high)],
-                (front or sides) if i == 0 else sides,
-            )
+        b = ring[(i + 1) % n]
+        face = _face(
+            [at(a, low), at(b, low), at(b, high), at(a, high)],
+            (front or sides) if i == 0 else sides,
         )
+        if min(bends[i], bends[(i + 1) % n]) < _SMOOTH_DEG:
+            curved.append(face | {"soft_edges": True, "smooth_edges": True})
+        else:
+            faces.append(face)
+    # An edge keeps the look of the face that draws it first, so sharp edges come first
+    return faces + curved
+
+
+def _bend(a: Point2, p: Point2, b: Point2) -> float:
+    u, v = (p[0] - a[0], p[1] - a[1]), (b[0] - p[0], b[1] - p[1])
+    return abs(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])))
+
+
+def fan_faces(
+    piece: Piece,
+    top: float,
+    low: tuple[float, float],
+    ground: float,
+    core: float,
+    looks: tuple[str | None, str | None, str | None],
+) -> list[dict[str, Any]]:
+    """A tapered step whose underside climbs from ``low[0]`` at its front to ``low[1]``.
+
+    Along every ray from the pivot the underside is level, so it carries on the slope of the
+    flight before it and hands it over to the next one. Within ``core`` of the pivot, where it
+    is steepest, small upright triangles take up the rest.
+    """
+    body, tread, riser = looks
+    pivot, *rest = piece.outline
+    rim = [p for p, _ in piece.fan]
+    z = [max(ground, low[0] + (low[1] - low[0]) * share) for _, share in piece.fan]
+    last = len(rim) - 1
+    # rows[k]: a line of points from front to back, from the core outwards to the rim
+    rows = [
+        [
+            (
+                pivot[0] + (p[0] - pivot[0]) * (core / math.dist(p, pivot)) ** (1 - k / _BANDS),
+                pivot[1] + (p[1] - pivot[1]) * (core / math.dist(p, pivot)) ** (1 - k / _BANDS),
+            )
+            for p in rim
+        ]
+        for k in range(_BANDS)
+    ]
+    rows.append(rim)
+    near = rows[0]
+    # With a strip beside it, the outline goes on for two more points
+    strip = [p for p in rest if p not in rim]
+
+    def at(p: Point2, height: float) -> list[float]:
+        return [p[0], p[1], height]
+
+    centre = [at(pivot, h) for i, h in enumerate(z) if i == 0 or h > z[i - 1]]
+    faces = [
+        _face([at(p, top) for p in piece.outline], tread or body),
+        _face(
+            [*reversed(centre[1:]), centre[0], *(at(row[0], z[0]) for row in rows)]
+            + [at(rim[0], top), at(pivot, top)],
+            riser or body,
+        ),
+    ]
+    corners = [i for i, p in enumerate(rim) if p in rest or i == last]
+    for a, b in zip(corners, corners[1:], strict=False):
+        under = [at(rim[i], z[i]) for i in range(a, b + 1)]
+        end = rim[b]
+        if strip and b == last:
+            end = strip[0]
+            under.append(at(end, z[last]))
+        faces.append(_face([*under, at(end, top), at(rim[a], top)], body))
+    if strip:
+        far, back = strip
+        faces += [
+            _face([at(far, z[last]), at(back, z[last]), at(back, top), at(far, top)], body),
+            _face([at(back, z[last]), at(pivot, z[last]), at(pivot, top), at(back, top)], body),
+            _face(
+                [
+                    at(p, z[last])
+                    for p in (back, far, *(row[last] for row in reversed(rows)), pivot)
+                ],
+                body,
+            ),
+        ]
+    else:
+        ring = [*(at(row[last], z[last]) for row in reversed(rows)), at(pivot, z[last])]
+        faces.append(_face([*ring, at(pivot, top), at(rim[last], top)], body))
+    for i in range(last):
+        a, b = z[i], z[i + 1]
+        curved = [[at(pivot, a), at(near[i + 1], b), at(near[i], a)]]
+        for inner, outer in zip(rows, rows[1:], strict=False):
+            curved += [
+                [at(inner[i], a), at(outer[i + 1], b), at(outer[i], a)],
+                [at(inner[i], a), at(inner[i + 1], b), at(outer[i + 1], b)],
+            ]
+        if b > a:
+            curved.append([at(pivot, a), at(pivot, b), at(near[i + 1], b)])
+        faces += [_face(t, body) | {"soft_edges": True, "smooth_edges": True} for t in curved]
+    if not Polygon(piece.outline).exterior.is_ccw:
+        for face in faces:
+            face["points"].reverse()
     return faces
 
 
@@ -336,8 +444,8 @@ class StairBuilder:
             return usual
         if kind == "step_outlines":
             self.errors.append(
-                f"{ctx}.railing: not for step_outlines; add a 'railing' part with a path of "
-                "[x, y, z] points"
+                f"{ctx}.railing: not for step_outlines; add a 'railing' part with \"on\": the "
+                "name of this stair, and its path in [x, y] points"
             )
         if value is True or value.get("inset") is None:
             return usual
@@ -532,8 +640,16 @@ class StairBuilder:
                     floor.holes = [list(h.coords)[:-1] for h in slab.interiors]
 
     def check(
-        self, stairs: list[_Stair], walls: list[_Wall], floors: list[_Floor], roofs: list[_Roof]
+        self,
+        stairs: list[_Stair],
+        railings: list[_Railing],
+        walls: list[_Wall],
+        floors: list[_Floor],
+        roofs: list[_Roof],
     ) -> None:
+        for railing in railings:
+            if railing.foot is None:
+                self.check_railing(railing, stairs, floors)
         for stair in stairs:
             self.describe(stair)
             self.check_head_room(stair, floors, roofs)
@@ -547,6 +663,46 @@ class StairBuilder:
                         "has no floor to step onto there. Move it with 'end', or give the floor "
                         f'"holes": ["{stair.name}"], which ends the hole at the last step.'
                     )
+
+    def check_railing(self, railing: _Railing, stairs: list[_Stair], floors: list[_Floor]) -> None:
+        """A railing that floats beside its floor, or stands in a stair."""
+        x, mm = self.x, self.mm
+        points = railing.points + railing.points[:1] * railing.closed
+        tall = railing.raw.get("height")
+        if isinstance(tall, bool) or not isinstance(tall, (int, float)):
+            tall = DEFAULT_RAILING_MM["railing"] * mm
+        for stair in stairs:
+            for a, b in zip(points, points[1:], strict=False):
+                line = LineString([a[:2], b[:2]])
+                low, high = min(a[2], b[2]), max(a[2], b[2]) + tall + stair.riser
+                if any(
+                    low + mm < stair.base + p.level * stair.riser < high
+                    and line.intersection(Polygon(p.outline)).length > 50 * mm
+                    for p in stair.layout.pieces
+                ):
+                    x.out.warnings.append(
+                        f'{railing.ctx} runs through the steps of "{stair.name}"; "on": the name '
+                        "of its floor or stair puts it at the right height"
+                    )
+                    break
+        slabs = [(f, Polygon(f.outline, f.holes)) for f in floors]
+        for a, b in zip(points, points[1:], strict=False):
+            if abs(a[2] - b[2]) > mm:
+                continue
+            middle = Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if any(
+                abs(f.top - a[2]) <= 100 * mm and slab.distance(middle) < 150 * mm
+                for f, slab in slabs
+            ):
+                continue
+            under = [f for f, slab in slabs if slab.covers(middle)]
+            if under:
+                best = min(under, key=lambda f: abs(f.top - a[2]))
+                x.out.warnings.append(
+                    f'{railing.ctx} stands at height {x.size(a[2])}, but "{best.name}" is at '
+                    f'{x.size(best.top)} there; use "on": "{best.name}"'
+                )
+                break
 
     def point(self, p: Point2) -> str:
         # Adding 0.0 turns -0.0 into 0.0
@@ -784,7 +940,13 @@ class StairBuilder:
         if stair.form == "open" and piece.kind == "landing":
             depth = max(_OPEN_LANDING_MM * self.mm, r)
         low = max(0.0, top - depth)
-        faces = prism(piece.outline, _level(low), _level(top), body, tread, riser)
+        if stair.form == "slab" and piece.fan:
+            core = min(_CORE_MM * self.mm, (stair.width or 0.0) / 4)
+            faces = fan_faces(piece, top, (top - depth, top - waist), 0.0, core, looks)
+        else:
+            faces = prism(
+                piece.outline, _level(low), _level(top), body, tread, riser, piece.kind == "step"
+            )
         return self.solid(f"{stair.name} {piece.kind}", stair.ctx, faces)
 
     def pole(self, stair: _Stair, body: str | None) -> list[dict[str, Any]]:
@@ -805,7 +967,7 @@ class StairBuilder:
             for i in range(parts)
         ]
         top = stair.rise + DEFAULT_RAILING_MM["stair railing"] * self.mm
-        faces = prism(ring, _level(0.0), _level(top), body)
+        faces = prism(ring, _level(0.0), _level(top), body, smooth=True)
         return [self.solid(f"{stair.name} pole", stair.ctx, faces)]
 
     def open_steps(
@@ -956,18 +1118,11 @@ class StairBuilder:
         if sides != "both" and not set(wanted) & set(have):
             self.errors.append(f"{ctx}.sides: there is no room for a railing on the {sides}")
             return []
-        pieces = [(Polygon(p.outline), p.level * stair.riser) for p in lay.pieces]
+        foot = self.steps_below(stair, lay, 0.0)
         made = []
         for side in wanted:
             if side not in have:
                 continue
-
-            def foot(p: Point2, half: float) -> float:
-                """Top of the lowest step under a post."""
-                spot = Point(p).buffer(half * 0.9, cap_style="square")
-                under = [z for area, z in pieces if area.intersects(spot)]
-                return min(under, default=0.0)
-
             railing = _Railing(
                 ctx,
                 look,
@@ -983,15 +1138,49 @@ class StairBuilder:
                 made.append(group)
         return made
 
+    def steps_below(
+        self, stair: _Stair, lay: Layout, base: float
+    ) -> Callable[[Point2, float, float], float]:
+        pieces = [(Polygon(p.outline), base + p.level * stair.riser) for p in lay.pieces]
+
+        def foot(p: Point2, half: float, line: float) -> float:
+            """Top of the lowest step under a post, not counting the turns of a stair below."""
+            spot = Point(p).buffer(half * 0.9, cap_style="square")
+            deepest = line - 1.6 * stair.riser
+            under = [z for area, z in pieces if z > deepest and area.intersects(spot)]
+            return min(under, default=line)
+
+        return foot
+
     # -- railings -----------------------------------------------------------
 
-    def read_railing(self, raw: dict[str, Any], ctx: str, index: int) -> _Railing | None:
+    def read_railing(
+        self,
+        raw: dict[str, Any],
+        ctx: str,
+        index: int,
+        floors: list[_Floor],
+        stairs: list[_Stair],
+    ) -> _Railing | None:
         x = self.x
         before = len(self.errors)
         name, ctx = x.named(raw, ctx, index, "Railing")
         x.check_keys(raw, RAILING_KEYS, "railing", ctx)
         closed = x.choice(raw, "closed", (False, True), ctx)
         base = _finite_number(raw.get("base", 0.0), f"{ctx}.base", self.errors)
+        stair: _Stair | None = None
+        if raw.get("on") is not None:
+            if raw.get("base") is not None:
+                self.errors.append(f"{ctx}: give 'base' or 'on', not both")
+            under = x.pick([*floors, *stairs], raw["on"], f"{ctx}.on", "floor or stair")
+            if under is None:
+                return None
+            if isinstance(under, _Stair):
+                stair = under
+                if closed:
+                    self.errors.append(f"{ctx}.closed: a railing on a stair has two ends")
+            else:
+                base = under.top
         path = raw.get("path")
         need = 3 if closed else 2
         if not isinstance(path, list) or len(path) < need:
@@ -1002,7 +1191,7 @@ class StairBuilder:
         points: list[Point3] = []
         for i, item in enumerate(path):
             where = f"{ctx}.path[{i}]"
-            if isinstance(item, list) and len(item) == 3:
+            if isinstance(item, list) and len(item) == 3 and stair is None:
                 got = _parse_point3(item, where, 1.0, self.errors)
                 if got is not None:
                     points.append((got[0], got[1], got[2] + (base or 0.0)))
@@ -1020,7 +1209,87 @@ class StairBuilder:
                     + ("; 'closed' joins the ends" if i == n - 1 else "")
                 )
                 return None
+        if stair is not None:
+            return self.climb(raw, ctx, name, stair, [p[:2] for p in points])
         return _Railing(ctx, raw, name, points, closed)
+
+    def climb(
+        self, raw: dict[str, Any], ctx: str, name: str, stair: _Stair, path: list[Point2]
+    ) -> _Railing | None:
+        """A railing over the steps of any stair, straight from one step edge to the next."""
+        mm, r = self.mm, stair.riser
+        ends = [0.0]
+        crossed: list[tuple[float, float, int]] = []
+        for a, b in zip(path, path[1:], strict=False):
+            long = math.dist(a, b)
+            line = LineString([a, b])
+            for piece in stair.layout.pieces:
+                cut = line.intersection(Polygon(piece.outline))
+                for part in getattr(cut, "geoms", [cut]):
+                    if part.geom_type == "LineString" and part.length > mm:
+                        near, far = sorted(math.dist(a, c) for c in part.coords)[
+                            :: len(part.coords) - 1
+                        ]
+                        crossed.append((ends[-1] + near, ends[-1] + far, piece.level))
+            ends.append(ends[-1] + long)
+        crossed.sort()
+        spans: list[tuple[float, float, int]] = []
+        for s0, s1, level in crossed:
+            if spans and s0 < spans[-1][1] - mm:
+                self.errors.append(
+                    f"{ctx}.path: runs along the edge between two steps, or over a step twice; "
+                    "give it a 'base' and [x, y, z] points instead of 'on'"
+                )
+                return None
+            if spans and spans[-1][2] == level:
+                spans[-1] = (spans[-1][0], s1, level)
+            else:
+                spans.append((s0, s1, level))
+        gap = next(
+            (a[1] for a, b in zip(spans, spans[1:], strict=False) if b[0] - a[1] > 5 * mm), None
+        )
+        if not spans or spans[0][0] > 5 * mm or ends[-1] - spans[-1][1] > 5 * mm:
+            self.errors.append(
+                f"{ctx}.path: has to start and end on the steps of {stair.name!r}, which cover "
+                + " to ".join(
+                    self.point(p) for p in (stair.footprint.bounds[:2], stair.footprint.bounds[2:])
+                )
+            )
+            return None
+        if gap is not None:
+            self.errors.append(f"{ctx}.path: leaves the steps {self.x.size(gap)} from its start")
+            return None
+        first, last = spans[0], spans[-1]
+        marks = [(0.0, first[2] + (len(spans) > 1 and spans[1][2] < first[2]))]
+        marks += [(b[0], max(a[2], b[2])) for a, b in zip(spans, spans[1:], strict=False)]
+        marks.append((ends[-1], last[2] + (len(spans) > 1 and spans[-2][2] < last[2])))
+
+        def height(s: float) -> float:
+            for (s0, a), (s1, b) in zip(marks, marks[1:], strict=False):
+                if s <= s1:
+                    return stair.base + r * (a + (b - a) * (s - s0) / max(s1 - s0, mm))
+            return stair.base + r * marks[-1][1]
+
+        def at(s: float) -> Point2:
+            k = next(i for i in range(len(path) - 1) if s <= ends[i + 1] or i == len(path) - 2)
+            t = (s - ends[k]) / (ends[k + 1] - ends[k])
+            a, b = path[k], path[k + 1]
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+        points: list[Point3] = []
+        for s in sorted({*ends, *(m[0] for m in marks)}):
+            if not points or math.dist(points[-1][:2], at(s)) > mm:
+                points.append((*at(s), height(s)))
+        return _Railing(
+            ctx,
+            raw,
+            name,
+            points,
+            False,
+            "stair railing",
+            self.steps_below(stair, stair.layout, stair.base),
+            [at((a + b) / 2) for a, b, _ in spans],
+        )
 
     def read_look(self, railing: _Railing) -> _Look | None:
         x, raw, ctx, mm = self.x, railing.raw, railing.ctx, self.mm
@@ -1085,7 +1354,7 @@ class StairBuilder:
             "posts": drawing.posts,
         }
         attributes = {PART_DICT: info}
-        if railing.kind == "railing":
+        if railing.raw.get("type") == "railing":
             attributes |= railing.raw.get("attributes", {})
         made = x.define(
             railing.name, railing.ctx, is_group=True, instances=items, attributes=attributes
@@ -1394,7 +1663,7 @@ class _RailingDrawing:
         self.posts += 1
         look, half = self.look, self.half
         foot = self.railing.foot
-        low = line if foot is None else foot(at, half)
+        low = line if foot is None else foot(at, half, line)
         lean = slope if foot is None and top is None else 0.0
         if look.component is not None:
             self.place(look.component, "Post", at, low, heading)

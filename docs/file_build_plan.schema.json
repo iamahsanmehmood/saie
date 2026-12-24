@@ -568,6 +568,10 @@
           "type": "string",
           "minLength": 1
         },
+        "underside_material": {
+          "type": "string",
+          "minLength": 1
+        },
         "tag": {
           "type": "string",
           "minLength": 1
@@ -1061,6 +1065,11 @@
         "base": {
           "type": "number",
           "default": 0
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of base: the name of the floor or the stair it stands on."
         },
         "height": {
           "type": "number",
