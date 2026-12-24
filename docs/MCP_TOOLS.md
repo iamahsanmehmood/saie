@@ -9,7 +9,35 @@ All bridge-backed tools require a running SketchUp 2025 instance with the Ruby p
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
 
-Most linear dimensions are in **millimeters** (exception: `create_dimension` uses SketchUp inches).
+Most linear dimensions are in **millimeters** (exceptions: `create_dimension`, `set_camera`, `get_camera` and `pan_view` use SketchUp inches).
+
+## The Short List
+
+By default an AI sees 19 tools instead of 93, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+
+| Listed | For |
+|---|---|
+| `file_build`, `file_view`, `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_compare`, `file_export` | `.skp` files on disk |
+| `drawing_read`, `standards_lookup` | Drawings and building standards |
+| `asset_fetch`, `execute_ruby`, `view_snapshot` | Download an asset, run Ruby, look at the open model |
+| `sketchup_query` (17) | `scene_summary`, `deep_scan`, `inspect_entity`, `model_info`, `find_entities_by_attribute`, `get_entity_attribute`, `list_entity_dictionaries`, `get_selection`, `get_camera`, `verify_model`, `verify_saved`, `detect_clashes`, `generate_report`, `export_model_json`, `live_view_status`, `ping`, `hello` |
+| `sketchup_view` (19) | `capture_view`, `capture_canonical`, `capture_view_to_dir`, `capture_hq_render`, `generate_walkthrough`, `set_camera`, `orbit_view`, `pan_view`, `zoom_view`, `zoom_extents`, `zoom_selection`, `select_entity`, `deselect_entity`, `clear_selection`, `isolate_entity`, `show_all`, `start_live_view`, `stop_live_view`, `configure_live_view` |
+| `sketchup_edit` (28) | `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
+| `check` (6) | `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
+| `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
+| `file_more` (6) | `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
+
+A group takes the name of an `action` and its values in `args`:
+
+```json
+{ "action": "create_wall", "args": { "ai_id": "W1", "centerline": [[0, 0], [5000, 0]] } }
+```
+
+Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
+
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 93 tools instead of the groups. Each of the 93 also answers to its own name when it is not listed.
+
+If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
 ---
 
@@ -164,13 +192,13 @@ Zoom to fit all visible entities. Calls `view.zoom_extents`.
 Zoom to fit the current selection. Calls `view.zoom_selection`.
 
 ### `pan_view(dx=0.0, dy=0.0, dz=0.0)`
-Pan camera eye and target by `(dx, dy, dz)`. Calls `view.pan`.
+Pan camera eye and target by `(dx, dy, dz)` in **inches**. Calls `view.pan`.
 
 ### `set_camera(eye=None, target=None, up=None, perspective=None, fov=None)`
-Set camera vectors/projection directly; omitted fields keep current values. Calls `view.set_camera`.
+Set camera vectors/projection directly (`eye` and `target` in **inches**); omitted fields keep current values. Calls `view.set_camera`.
 
 ### `get_camera()`
-Read current camera `eye`, `target`, `up`, `perspective`, and `fov`. Calls `view.get_camera`.
+Read current camera `eye`, `target`, `up`, `perspective`, and `fov` (points in **inches**). Calls `view.get_camera`.
 
 ### `select_entity(ai_id=None, ai_ids=None, persistent_id=None, persistent_ids=None, name=None, mode="add")`
 Select entities (`mode`: `"add"`, `"replace"`, or `"toggle"`). Calls `selection.select`.

@@ -155,6 +155,12 @@ All nine sections below are parsed and exposed by `saie.get_config()` (Python) a
 | `localhost_only` | bool | `true` | Ruby servers currently bind `127.0.0.1` unconditionally |
 | `auth_token` | string | `""` | Reserved — not yet enforced by the bridge |
 
+### `[mcp]`
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `tools` | string | `"short"` | Which tools an AI sees. `"short"`: 19, the most used ones and [six groups](MCP_TOOLS.md#the-short-list) for the rest. `"all"`: all 93 on their own. Same as `SAIE_MCP_TOOLS` and `saie-mcp --tools`. Restart the MCP server after a change. |
+
 ### `[experimental]` — Feature flags
 
 | Key | Type | Default | Effect |

@@ -145,7 +145,7 @@ A runnable end-to-end example using the official Python `mcp` SDK (`stdio_client
 python examples/mcp_client_demo.py
 ```
 
-It spawns `python -m saie`, lists all 93 registered tools, and demonstrates the default `execute_ruby` opt-in guard — with no running SketchUp instance required.
+It spawns `python -m saie`, lists the 19 tools of the [short list](MCP_TOOLS.md#the-short-list), and demonstrates the default `execute_ruby` opt-in guard — with no running SketchUp instance required.
 
 ---
 

@@ -36,6 +36,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=8000,
         help="Bind port for HTTP transports (sse / streamable-http; default: 8000)",
     )
+    parser.add_argument(
+        "--tools",
+        choices=["short", "all"],
+        help="List the most used tools and groups for the rest (short, the default), or every "
+        "tool on its own (all). Default: [mcp] tools in saie.toml",
+    )
     return parser
 
 
@@ -43,6 +49,8 @@ def main(argv: list[str] | None = None) -> None:
     """Entry point for `python -m saie` and the `saie-mcp` console script."""
     args = build_parser().parse_args(argv)
     from su_mcp_bridge.mcp_server.server import mcp
+
+    mcp.tool_list = args.tools
 
     transport = cast(Literal["stdio", "sse", "streamable-http"], args.transport)
     if transport == "stdio":

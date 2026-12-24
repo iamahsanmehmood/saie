@@ -761,7 +761,7 @@ def test_file_import_mesh_mcp_stdio_offline(tmp_path: pathlib.Path):
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "su_mcp_bridge.mcp_server.server"],
-            env=env,
+            env=env | {"SAIE_MCP_TOOLS": "all"},
         )
         async with (
             stdio_client(params) as (read_stream, write_stream),
