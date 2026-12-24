@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Floors and Roofs in `file_build`
+- **`floor` and `roof` parts (`plan_parts.py`, `src/su_mcp_bridge/core/roof_surfaces.py`):** floors with holes, by points or by the name of the wall around them. Roofs: flat with parapet, shed, gable and hip, also on L, T and U outlines, with overhang and roof windows, and `free` for any roof made of flat surfaces.
+- **`up_to` on a wall:** the wall ends at the underside of a roof of any form, which gives gable walls.
+
 ### Added — Walls with Doors and Windows in `file_build`
 - **`parts` (`src/su_mcp_bridge/core/plan_parts.py`):** a wall by its path, thickness and height, with `openings` of kind `door`, `window` or `opening`. The result is one closed solid with mitred corners, plus doors and windows with frame, leaf or glass and handle. Works in the plan and inside a definition.
 - Inside walls stop at the face of the wall they run into. Walls, doors and windows get their own tags, equal doors and windows share one component, and each carries its sizes in a `saie_part` attribute dictionary.

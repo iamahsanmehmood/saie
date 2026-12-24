@@ -39,7 +39,7 @@ from openskp.export import obj as openskp_obj
 from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
-from su_mcp_bridge.core.plan_parts import expand_plan_parts
+from su_mcp_bridge.core.plan_parts import DEFAULT_TAGS, expand_plan_parts
 from su_mcp_bridge.core.plan_shapes import (
     BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
 )
@@ -3868,6 +3868,8 @@ def validate_build_plan(
             tags_out.append({"name": tag, "color": None, "hidden": False, "attribute_dicts": ()})
         raw_defs = [*raw_defs, *parts.definitions]
         valid_defs.update(parts.contexts)
+    else:  # no second error for a scene that hides them
+        valid_tags.update(DEFAULT_TAGS.values())
 
     # 4. Validate definition bodies
     defs_by_name: dict[str, dict[str, Any]] = {}

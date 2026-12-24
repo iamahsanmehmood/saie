@@ -2046,7 +2046,7 @@ def file_build(
     Pass either an inline ``plan`` dict or ``plan_path`` pointing to a JSON plan file
     on disk (recommended for large models). Supports building ``parts`` (a ``wall`` with
     ``path``, ``thickness``, ``height`` and ``openings`` of kind ``door``, ``window`` or
-    ``opening``), ready-made ``shapes`` (``box``, ``extrude``, ``cylinder``, ``cone``,
+    ``opening``; a ``floor``; a ``roof`` of any form), ready-made ``shapes`` (``box``, ``extrude``, ``cylinder``, ``cone``,
     ``sphere``, ``revolve``, ``sweep``, and ``member`` for a beam, column or stud by
     ``section`` name such as ``IPE 200``),
     instance ``array`` (``linear``, ``grid``, ``radial``), textured materials, and
