@@ -97,7 +97,9 @@ OPENING_KINDS = ("door", "window", "opening")
 _OPENING_COMMON = frozenset(
     {"kind", "name", "segment", "at", "width", "height", "sill", "component", "tag"}
 )
-_FITTED = frozenset({"material", "frame_material", "glass_material", "handle", "tag", "setback"})
+_FITTED = frozenset(
+    {"material", "frame_material", "glass_material", "handle", "tag", "setback", "frame_width"}
+)
 OPENING_KEYS: dict[str, frozenset[str]] = {
     "opening": _OPENING_COMMON | {"outline", "to"},
     "window": _OPENING_COMMON | _FITTED | {"panes", "outline"},
@@ -1833,9 +1835,16 @@ class _PartExpander:
 
         return self.share(("handle", material), make)
 
+    def frame_width(self, o: _Opening) -> float | None:
+        """How wide the frame is seen from the front, on every side of the opening."""
+        usual = _FRAME_WIDTH_MM * self.mm
+        return _pos_number(o.raw.get("frame_width", usual), f"{o.ctx}.frame_width", self.errors)
+
     def window(self, o: _Opening, depth: float) -> str | None:
         ctx, raw, s = o.ctx, o.raw, self.mm
-        w, h, fw = o.width, o.height, _FRAME_WIDTH_MM * s
+        w, h, fw = o.width, o.height, self.frame_width(o)
+        if fw is None:
+            return None
         frame = self.material(raw, "frame_material", None, ctx) or self.material(
             raw, "material", "Window Frame", ctx
         )
@@ -1923,7 +1932,7 @@ class _PartExpander:
         return self.share(
             (
                 "window",
-                *(round(v / s, 3) for v in (w, h, depth)),
+                *(round(v / s, 3) for v in (w, h, depth, fw)),
                 tuple((round(x / s, 3), round(z / s, 3)) for x, z in light),
                 panes,
                 frame,
@@ -1935,7 +1944,9 @@ class _PartExpander:
 
     def door(self, o: _Opening, depth: float) -> str | None:
         ctx, raw, s = o.ctx, o.raw, self.mm
-        w, h, fw = o.width, o.height, _FRAME_WIDTH_MM * s
+        w, h, fw = o.width, o.height, self.frame_width(o)
+        if fw is None:
+            return None
         frame = self.material(raw, "frame_material", "Door Frame", ctx)
         style = self.choice(raw, "leaf", ("solid", "glass"), ctx)
         leaf_mat = self.material(raw, "material", "Door Leaf", ctx)
@@ -2032,7 +2043,7 @@ class _PartExpander:
                 ]
             return self.define("Door leaf", ctx, instances=items)
 
-        dims = tuple(round(v / s, 3) for v in (w, h, depth))
+        dims = tuple(round(v / s, 3) for v in (w, h, depth, fw))
         look = (style, frame, leaf_mat, glass, handle, leaves)
 
         def make() -> str:

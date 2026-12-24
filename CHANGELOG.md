@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - **`corner_radius` on a wall:** rounds every corner of the path, or each one by its own radius. The wall stays one closed solid with smooth curves.
 - **Openings around corners:** a plain opening from one point `at` the wall `to` another, past any number of sharp or rounded corners.
 - **`window` and `door` parts without a wall**, between two points, for shop fronts, glass corners and screens.
-- **`setback`** on a door or window places its frame at a depth of your choice behind the front of the wall.
+- **`setback`** on a door or window places its frame at a depth of your choice behind the front of the wall, and **`frame_width`** sets how wide the frame is (50 mm before).
 
 ### Fixed — A Lining Along Another Wall
 - An open wall that runs along the face of another wall is no longer shortened to nothing where it only touches that face.

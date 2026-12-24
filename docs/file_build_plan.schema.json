@@ -413,6 +413,7 @@
           "$ref": "#/$defs/point2",
           "description": "Only for kind 'opening' with 'at' as a point: the other end, past one or more corners further along the path. 'at' is then the first end, not the middle."
         },
+        "frame_width": { "type": "number", "exclusiveMinimum": 0, "description": "Width of the frame seen from the front. Default: 50 mm." },
         "setback": {
           "type": "number",
           "minimum": 0,
@@ -528,6 +529,7 @@
         },
         "material": { "type": "string", "minLength": 1, "description": "Door leaf, or window frame." },
         "frame_material": { "type": "string", "minLength": 1 },
+        "frame_width": { "type": "number", "exclusiveMinimum": 0, "description": "Width of the frame seen from the front. Default: 50 mm." },
         "glass_material": { "type": "string", "minLength": 1 },
         "handle": { "type": "boolean", "default": true },
         "panes": { "type": "integer", "minimum": 1, "maximum": 50 },
@@ -555,6 +557,7 @@
         },
         "material": { "type": "string", "minLength": 1, "description": "Door leaf, or window frame." },
         "frame_material": { "type": "string", "minLength": 1 },
+        "frame_width": { "type": "number", "exclusiveMinimum": 0, "description": "Width of the frame seen from the front. Default: 50 mm." },
         "glass_material": { "type": "string", "minLength": 1 },
         "handle": { "type": "boolean", "default": true },
         "leaves": { "type": "integer", "enum": [1, 2] },

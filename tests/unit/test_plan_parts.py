@@ -743,6 +743,23 @@ def test_setback_from_the_front(path, kind):
     assert any("setback: the frame can stand at most" in e for e in _errors(_plan(bad)))
 
 
+@pytest.mark.parametrize(("kind", "inner"), [("window", "glass"), ("door", "Leaf")])
+def test_frame_width(kind, inner):
+    openings = [{"kind": kind, "at": 1000, "width": 900, "height": 2100, "sill": 0}]
+    openings.append(openings[0] | {"at": 3000, "frame_width": 25})
+    openings = [o | {"handle": False} for o in openings]
+    n = _ok(_plan(_wall([[0, 0], [5000, 0]], openings=openings)))
+    boxes = []
+    for i in (1, 2):
+        pts = [p for w, ps in _world(n) if f"{kind.capitalize()} {i}" in w for p in ps]
+        assert _box(pts)[0][1] - _box(pts)[0][0] == pytest.approx(900, abs=0.01)
+        pts = [p for w, ps in _world(n) if f"{kind.capitalize()} {i}/" in w and inner in w for p in ps]
+        boxes.append(_box(pts)[0][1] - _box(pts)[0][0])
+    assert boxes[1] - boxes[0] == pytest.approx(50, abs=0.01)
+    bad = _wall([[0, 0], [5000, 0]], openings=[openings[1] | {"frame_width": 0}])
+    assert any("frame_width" in e for e in _errors(_plan(bad)))
+
+
 @pytest.mark.parametrize(("front", "y"), [("right", (0, 60)), ("left", (-60, 0))])
 @pytest.mark.parametrize("kind", ["window", "door"])
 def test_window_and_door_without_a_wall(front, y, kind):
