@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
 - **`railing` part, and `railing` on a stair:** along any level or sloping path, `on` a named floor or climbing `on` a stair of any shape, with bars, rails, glass or nothing between the posts, and any component of the plan as a post.
 - A floor takes the name of a stair in `holes`, and an `underside_material`. The reply warns about missing head room, steps in a wall or in front of a door, and stairs that end beside their floor.
 
+### Added — `file_build` Reports Solids That Are Inside Out
+- A closed solid whose faces all point inwards used to pass as good, although SketchUp shows the back side of its faces. It is now a warning and listed under `inside_out_definitions`.
+- The scene reference explains `ortho_height`, which a parallel view needs.
+
 ### Added — Floors and Roofs in `file_build`
 - **`floor` and `roof` parts (`plan_parts.py`, `src/su_mcp_bridge/core/roof_surfaces.py`):** floors with holes, by points or by the name of the wall around them. Roofs: flat with parapet, shed, gable and hip, also on L, T and U outlines, with overhang and roof windows, and `free` for any roof made of flat surfaces.
 - **`up_to` on a wall:** the wall ends at the underside of a roof of any form, which gives gable walls.
