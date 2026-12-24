@@ -10,6 +10,9 @@ Read this skill before interpreting, measuring, verifying, or modelling from any
 > **Use `drawing_read(path)` on PDF and DXF files first:** When the user provides `.pdf` or `.dxf` drawing files, call SAIE's offline `drawing_read(path)` tool (CLI: `saie drawing read <path>`) instead of relying only on screenshots or rendered images.
 > - On **PDF** files, `drawing_read` extracts per-page text, dimension strings, scale notes, title-block fields, sheet index entries, paper size, and vector line segments (in mm) when CAD vectors exist — and flags `is_likely_scanned: true` when the PDF is a raster scan requiring visual inspection.
 > - On **DXF** files, `drawing_read` extracts units (`$INSUNITS`), layers, lines, polylines, `DIMENSION` measurements/overrides, blocks & placed `INSERT` attributes (title blocks, door/window tags), `TEXT`/`MTEXT`, layouts, and extents directly from the CAD data.
+> - **To see a sheet, call `drawing_view(path, page)`**, for scans and wherever a dimension is unclear. Look at the whole page first, then at one `region` after another until every number can be read. Never guess a number from a small picture. `lines=true` gives exact line positions.
+> - **Calibrate each view once** with 3 to 6 known points far apart, such as grid crossings, and check `largest_point_error_mm`. Written dimensions win over measured ones.
+> - **After building, call `drawing_compare`** (through the group `check`) for every plan and elevation. Correct what is listed under `off`, or note why it differs, and compare again.
 > - Combine `drawing_read` output with `project-intake` to build your Findings Sheet before asking your grouped intake questions.
 
 ---

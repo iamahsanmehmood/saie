@@ -1160,6 +1160,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_d_read.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_d_view = drw_sub.add_parser("view", help="Save a part of a sheet as PNG with a measured grid")
+    p_d_view.add_argument("path", help="Path to a PDF or picture of a drawing")
+    p_d_view.add_argument("--out", required=True, help="PNG file to write")
+    p_d_view.add_argument("--lines", action="store_true", help="Also list the straight lines")
+    p_d_comp = drw_sub.add_parser("compare", help="Measure how well a model fits a drawing")
+    p_d_comp.add_argument("path", help="Path to a PDF or picture of a drawing")
+    p_d_comp.add_argument("model", help="Path to the .skp file")
+    p_d_comp.add_argument("--out", default="", help="PNG file to write with the overlay")
+    p_d_comp.add_argument("--view", default="top", help="top, front, back, left or right")
+    p_d_comp.add_argument("--cut-mm", type=float, help="Height of a plan cut, place of a section")
+    p_d_comp.add_argument("--tag", action="append", default=[], help="Compare only this tag")
+    p_d_comp.add_argument("--hide-tag", action="append", default=[], help="Leave out this tag")
+    p_d_comp.add_argument("--good-mm", type=float, default=20.0, help="Accepted distance")
+    for p_d in (p_d_view, p_d_comp):
+        p_d.add_argument("--page", type=int, default=1, help="Page of the file (default: 1)")
+        p_d.add_argument("--region", help="left,top,right,bottom in mm of paper")
+        p_d.add_argument("--width", type=int, default=1600, help="Picture width in pixels")
+        p_d.add_argument(
+            "--calibration",
+            required=p_d is p_d_comp,
+            help="JSON text or file: {points: [{sheet: [x, y], model: [u, v]}], scale}",
+        )
+        p_d.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -2291,6 +2315,57 @@ def cmd_check(args):
         return
 
 
+def _cmd_drawing_picture(args, as_json: bool) -> None:
+    from su_mcp_bridge.core.drawing_compare import drawing_compare
+    from su_mcp_bridge.core.drawing_view import drawing_view
+
+    try:
+        calibration = args.calibration
+        if calibration:
+            if not calibration.lstrip().startswith("{"):
+                calibration = pathlib.Path(calibration).read_text(encoding="utf-8")
+            calibration = json.loads(calibration)
+        region = [float(v) for v in args.region.split(",")] if args.region else None
+    except (OSError, ValueError) as exc:
+        _emit_file_result({"error": f"Invalid --calibration or --region: {exc}"}, as_json)
+        return
+    common = {"page": args.page, "region": region, "width": args.width, "out_path": args.out}
+    if args.drawing_command == "view":
+        result = drawing_view(
+            args.path, calibration=calibration or None, lines=args.lines, **common
+        )
+    else:
+        result = drawing_compare(
+            args.path,
+            args.model,
+            calibration,
+            view=args.view,
+            cut_mm=args.cut_mm,
+            tags=args.tag or None,
+            hide_tags=args.hide_tag or None,
+            good_mm=args.good_mm,
+            **common,
+        )
+    result.pop("png_bytes", None)
+    _emit_file_result(result, as_json)
+    if as_json:
+        return
+    if args.drawing_command == "view":
+        w, h = result["sheet_mm"]
+        print(f"Sheet:     {w:g} x {h:g} mm, page {result['page']}")
+        for line in result.get("lines", []):
+            print(f"  {line['direction']}  {line['from']}  {line['to']}")
+    else:
+        shares = result["within_mm_percent"]
+        print(f"View:      {result['view']}, {result['edge_length_m']} m of edges")
+        chance = result["by_chance_percent"]["on_a_line"]
+        print(f"On a line: {result['on_a_line_percent']}% (by chance {chance}%)")
+        print("Within:    " + ", ".join(f"{k} mm {v}%" for k, v in shares.items()))
+        print(f"No line:   {result['no_line_percent']}%")
+    if "out_path" in result:
+        print(f"Picture:   {result['out_path']}")
+
+
 def cmd_drawing(args):
     """Offline PDF and DXF drawing file reader (no SketchUp needed)."""
     from su_mcp_bridge.core.drawing_read import drawing_read
@@ -2298,12 +2373,17 @@ def cmd_drawing(args):
     subcmd = getattr(args, "drawing_command", None)
     if not subcmd:
         print(
-            "Usage: saie drawing read <path> [--pages 1,2] [--no-vectors] [--text-positions] [--json]",
+            "Usage: saie drawing read <path> [--pages 1,2] [--no-vectors] [--text-positions] [--json]\n"
+            "       saie drawing view <path> --out <png>\n"
+            "       saie drawing compare <path> <model.skp> --calibration <json>",
             file=sys.stderr,
         )
         sys.exit(1)
 
     as_json = bool(getattr(args, "json", False))
+    if subcmd in ("view", "compare"):
+        _cmd_drawing_picture(args, as_json)
+        return
     if subcmd == "read":
         pages_list: list[int] | None = None
         if args.pages:

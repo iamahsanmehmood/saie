@@ -253,6 +253,12 @@ Offline PDF and DXF drawing file reader (`core/drawing_read.py`, powered by `pyp
 ### `saie drawing read <path> [--pages 1,2] [--no-vectors] [--text-positions] [--max-entities 500] [--json]`
 Extract text, dimension strings, scale notes, title blocks, sheet index, and vector lines from `.pdf` drawings, or layers, lines, polylines, dimensions, block inserts/attributes, text, layouts, and extents from `.dxf` drawings.
 
+### `saie drawing view <path> --out <png> [--page 1] [--region l,t,r,b] [--calibration <json>] [--lines] [--width 1600] [--json]`
+Save a part of a sheet, also of a scan, as a picture with a measured grid. `--calibration` takes JSON text or a file.
+
+### `saie drawing compare <path> <model.skp> --calibration <json> [--view top] [--cut-mm N] [--tag T] [--hide-tag T] [--good-mm 20] [--out <png>] [--json]`
+Measure how well a model fits a plan, section or elevation, and save the overlay. See [MCP_TOOLS.md](MCP_TOOLS.md) for the numbers.
+
 ---
 
 ## Generator, Agent & MCP Commands
