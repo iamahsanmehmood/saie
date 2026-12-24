@@ -11,7 +11,7 @@ import openskp
 import pytest
 from shapely.geometry import Polygon
 
-from su_mcp_bridge.core import plan_parts
+from su_mcp_bridge.core import plan_parts, stair_parts
 from su_mcp_bridge.core.file_mode import file_build, file_quantities, validate_build_plan
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -636,7 +636,7 @@ def test_saved_file_has_the_part_sizes(tmp_path: pathlib.Path, fmt: str):
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"type": "walls"}, "parts[0].type: expected one of 'floor', 'roof', 'wall'"),
+        ({"type": "walls"}, "parts[0].type: expected one of 'floor', 'railing', 'roof', 'stair', 'wall'"),
         ({"path": [[0, 0]]}, "at least 2 [x, y] points"),
         ({"path": [[0, 0], [0, 0]]}, "points 0 and 1 are the same"),
         ({"path": [[0, 0], [5000, 0], [100, 100]]}, "the corner at point 1 is"),
@@ -726,6 +726,15 @@ def test_plan_schema_matches_the_part_keys():
     assert set(defs["floor"]["properties"]) == plan_parts.FLOOR_KEYS
     assert set(defs["roof"]["properties"]) == set().union(*plan_parts.ROOF_KEYS.values())
     assert set(defs["roof"]["properties"]["form"]["enum"]) == set(plan_parts.ROOF_FORMS)
+    assert set(defs["stair"]["properties"]) == set().union(*stair_parts.STAIR_KEYS.values())
+    assert set(defs["stair"]["properties"]["form"]["enum"]) == set(stair_parts.STAIR_FORMS)
+    assert set(defs["stair"]["properties"]["spiral"]["properties"]) == stair_parts.SPIRAL_KEYS
+    assert set(defs["stairRailing"]["properties"]) == stair_parts.STAIR_RAILING_KEYS
+    assert set(defs["railing"]["properties"]) == stair_parts.RAILING_KEYS
+    assert set(defs["railing"]["properties"]["infill"]["enum"]) == set(stair_parts.INFILLS)
+    assert set(defs["turn"]["properties"]) == stair_parts.TURN_KEYS
+    assert set(defs["turn"]["properties"]["to"]["oneOf"][0]["enum"]) == set(stair_parts.TURN_WORDS)
+    assert len(defs["part"]["oneOf"]) == len(plan_parts.PART_TYPES)
     assert "parts" in schema["properties"] and "parts" in defs["definition"]["properties"]
 
 

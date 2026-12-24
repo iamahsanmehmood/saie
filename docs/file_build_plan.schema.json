@@ -544,8 +544,17 @@
         "holes": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ring2"
-          }
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ring2"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          },
+          "description": "Outlines, or the name of a stair in the same list: a hole of its size."
         },
         "top": {
           "type": "number",
@@ -556,6 +565,10 @@
           "exclusiveMinimum": 0
         },
         "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "underside_material": {
           "type": "string",
           "minLength": 1
         },
@@ -707,6 +720,415 @@
         }
       }
     },
+    "stairRailing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sides": {
+          "type": "string",
+          "enum": [
+            "both",
+            "left",
+            "right"
+          ],
+          "default": "both",
+          "description": "Seen going up."
+        },
+        "inset": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "From the edge of the steps to the middle of the railing."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Top of the handrail above the path, or above the edges of the steps."
+        },
+        "infill": {
+          "type": "string",
+          "enum": [
+            "bars",
+            "rails",
+            "glass",
+            "none"
+          ],
+          "default": "bars"
+        },
+        "gap": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Largest clear distance between bars or rails."
+        },
+        "posts": {
+          "type": "boolean",
+          "default": true
+        },
+        "post_spacing": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "post_component": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A definition of the plan, placed at every post with its origin at the post's foot."
+        },
+        "handrail": {
+          "type": "boolean",
+          "default": true
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handrail_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "glass_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "to"
+      ],
+      "properties": {
+        "after": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Steps climbed before the turn, counted from the bottom of the stair."
+        },
+        "to": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "straight",
+                "back-left",
+                "back-right"
+              ]
+            },
+            {
+              "type": "number",
+              "minimum": -135,
+              "maximum": 135,
+              "description": "Degrees, positive to the left."
+            }
+          ]
+        },
+        "winders": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1,
+          "description": "Tapered steps instead of a landing."
+        },
+        "length": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Of a landing straight on. Default: the width."
+        },
+        "gap": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Between the two flights of a turn back."
+        }
+      }
+    },
+    "stair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "rise"
+          ]
+        },
+        {
+          "required": [
+            "up_to"
+          ]
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "stair"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "form": {
+          "type": "string",
+          "enum": [
+            "slab",
+            "solid",
+            "open"
+          ],
+          "description": "slab: sloping underside. solid: filled down to the floor. open: boards on stringers. Default: slab, for the others open."
+        },
+        "rise": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Floor to floor height."
+        },
+        "up_to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of rise: the name of the floor it leads to."
+        },
+        "base": {
+          "type": "number",
+          "default": 0
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Number of risers. Default: as few as keep a step at 180 mm or less."
+        },
+        "start": {
+          "$ref": "#/$defs/point2",
+          "description": "Foot of the first step."
+        },
+        "end": {
+          "$ref": "#/$defs/point2",
+          "description": "Instead of start: where it meets the upper floor."
+        },
+        "direction": {
+          "$ref": "#/$defs/point2",
+          "description": "The way the first steps climb."
+        },
+        "line": {
+          "type": "string",
+          "enum": [
+            "center",
+            "left",
+            "right"
+          ],
+          "default": "center",
+          "description": "Which side of the stair the point is on, seen going up."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "going": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Depth of a step, from edge to edge."
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/turn"
+          }
+        },
+        "spiral": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "center",
+            "radius"
+          ],
+          "properties": {
+            "center": {
+              "$ref": "#/$defs/point2"
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "inner_radius": {
+              "type": "number",
+              "minimum": 0
+            },
+            "start_deg": {
+              "type": "number",
+              "default": 0
+            },
+            "turn_deg": {
+              "type": "number",
+              "default": 360,
+              "description": "Positive: climbs to the left."
+            }
+          }
+        },
+        "step_outlines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ring2"
+          },
+          "description": "Free form: the outline of every step, lowest first."
+        },
+        "thickness": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Of the slab, square to its slope, or of the boards of an open stair."
+        },
+        "nosing": {
+          "type": "number",
+          "minimum": 0
+        },
+        "risers": {
+          "type": "boolean",
+          "default": false
+        },
+        "stringers": {
+          "type": "boolean",
+          "default": true
+        },
+        "railing": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/stairRailing"
+            }
+          ]
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tread_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "riser_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stringer_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributeDictionaries"
+        }
+      }
+    },
+    "railing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "path"
+      ],
+      "properties": {
+        "type": {
+          "const": "railing"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/point2"
+              },
+              {
+                "$ref": "#/$defs/point3"
+              }
+            ]
+          },
+          "description": "Middle line at the height of the floor, [x, y] or [x, y, z]."
+        },
+        "closed": {
+          "type": "boolean",
+          "default": false
+        },
+        "base": {
+          "type": "number",
+          "default": 0
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of base: the name of the floor or the stair it stands on."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Top of the handrail above the path, or above the edges of the steps."
+        },
+        "infill": {
+          "type": "string",
+          "enum": [
+            "bars",
+            "rails",
+            "glass",
+            "none"
+          ],
+          "default": "bars"
+        },
+        "gap": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Largest clear distance between bars or rails."
+        },
+        "posts": {
+          "type": "boolean",
+          "default": true
+        },
+        "post_spacing": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "post_component": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A definition of the plan, placed at every post with its origin at the post's foot."
+        },
+        "handrail": {
+          "type": "boolean",
+          "default": true
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handrail_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "glass_material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributeDictionaries"
+        }
+      }
+    },
     "part": {
       "oneOf": [
         {
@@ -717,6 +1139,12 @@
         },
         {
           "$ref": "#/$defs/roof"
+        },
+        {
+          "$ref": "#/$defs/stair"
+        },
+        {
+          "$ref": "#/$defs/railing"
         }
       ]
     },
