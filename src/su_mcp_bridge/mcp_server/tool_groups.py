@@ -15,7 +15,12 @@ to its own name in both cases.
 from __future__ import annotations
 
 import inspect
+import io
 import json
+import os
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,9 +29,13 @@ from pydantic import ValidationError
 try:
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
+
+    _READS_FD_0 = False
 except ImportError:
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]
+
+    _READS_FD_0 = True  # library 1.x
 
 from su_mcp_bridge.core.config import get_config
 from su_mcp_bridge.core.logger import get_logger
@@ -202,6 +211,27 @@ def _signature(name: str, fn: Any) -> str:
     return f"{name}({', '.join(words)})"
 
 
+@contextmanager
+def private_stdin() -> Iterator[None]:
+    """Move the input of the server to a descriptor of its own; descriptor 0 reads nothing.
+
+    A thread of the server waits on the input all the time. On Windows, loading a
+    compiled module (numpy, shapely, ...) looks at descriptor 0 and then waits as well,
+    for ever. Version 2 of the MCP library does the same as this.
+    """
+    before = sys.stdin
+    own = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    sys.stdin = io.TextIOWrapper(os.fdopen(own, "rb", closefd=False), encoding="utf-8")
+    try:
+        yield
+    finally:
+        sys.stdin = before
+        os.dup2(own, 0)
+
+
 class SaieServer(MCPServer):
     """An MCP server that can list its tools in groups."""
 
@@ -244,6 +274,13 @@ class SaieServer(MCPServer):
             log.warning("Unknown tool list %r; use one of %s", wanted, ", ".join(TOOL_LISTS))
             return "short"
         return wanted
+
+    async def run_stdio_async(self) -> None:
+        if not _READS_FD_0:
+            await super().run_stdio_async()
+            return
+        with private_stdin():
+            await super().run_stdio_async()
 
     async def list_tools(self) -> Any:
         hidden = GROUPS if self.shown() == "all" else GROUP_OF
