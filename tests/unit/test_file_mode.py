@@ -595,6 +595,21 @@ def test_file_export_all_nine_formats_with_readback(
     assert len(gltf_json["nodes"]) > 0
     assert len(gltf_json["accessors"]) > 0
     assert len(gltf_bin) >= gltf_json["buffers"][0]["byteLength"]
+    assert r_glb["units"] == "m"
+
+    # glTF is defined in metres, so the default file is 1,000 times smaller than units="mm"
+    def _extent(result: dict) -> float:
+        doc, _ = _parse_glb_chunks(pathlib.Path(result["output_path"]).read_bytes())
+        boxes = [
+            doc["accessors"][p["attributes"]["POSITION"]]
+            for m in doc["meshes"]
+            for p in m["primitives"]
+        ]
+        return max(max(b["max"]) for b in boxes) - min(min(b["min"]) for b in boxes)
+
+    r_mm = file_export(str(vff_building), format="glb", out_path="building_mm.glb", units="mm")
+    assert r_mm["units"] == "mm"
+    assert _extent(r_mm) == pytest.approx(1000 * _extent(r_glb), rel=1e-5)
 
     r_iglb = file_export(
         str(vff_building),
@@ -613,6 +628,7 @@ def test_file_export_all_nine_formats_with_readback(
     # 4 closed boxes (4 * 12 = 48) + single-sided root slab w/ hole (8) = 56 triangles
     r_stl_bin = file_export(str(vff_building), format="stl", binary_stl=True)
     assert "error" not in r_stl_bin
+    assert r_stl_bin["units"] == "mm"
     stl_bytes = pathlib.Path(r_stl_bin["output_path"]).read_bytes()
     stl_tri_count = struct.unpack("<I", stl_bytes[80:84])[0]
     assert stl_tri_count == 56

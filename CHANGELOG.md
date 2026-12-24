@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — GLB Files 1,000 Times Too Large
+- `file_export` writes a GLB in metres by default, the unit of the glTF standard. It wrote millimetres, so Blender, game engines and web viewers showed a 34 m building as 34 km. `units="mm"` still gives the old file. An STL stays in millimetres. The reply names the unit.
+
 ### Changed — A Shorter Tool List
 - **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).

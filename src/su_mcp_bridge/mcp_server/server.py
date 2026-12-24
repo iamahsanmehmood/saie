@@ -1900,7 +1900,7 @@ def file_export(
     out_path: str = "",
     output_path: str = "",
     output_dir: str = "",
-    units: str = "mm",
+    units: str = "",
     textures: bool = False,
     instanced: bool = False,
     binary_stl: bool = True,
@@ -1923,9 +1923,9 @@ def file_export(
         out_path: Optional destination file path (relative paths resolve under exports/; must differ from path).
         output_path: Alias for out_path (kept for backward compatibility).
         output_dir: Optional destination directory (filename uses the .skp stem).
-        units: Export coordinate units for GLB/STL: "mm" (default) or "m".
+        units: "m" or "mm" for GLB/STL (default: GLB in metres, the glTF unit; STL in mm).
         textures: Embed textures in GLB export (default False).
-        instanced: Preserve component instancing in GLB export (default False).
+        instanced: Keep repeated components shared in GLB: a smaller file, but without part names (default False).
         binary_stl: Write binary STL (True, default) or ASCII STL (False).
         binary_ply: Write binary PLY (True) or ASCII PLY (False, default).
         latitude: Optional WGS84 latitude in degrees for KMZ placement.

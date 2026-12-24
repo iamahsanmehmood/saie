@@ -1838,7 +1838,7 @@ def file_export(
     out_path: str = "",
     output_path: str = "",
     output_dir: str = "",
-    units: str = "mm",
+    units: str = "",
     textures: bool = False,
     instanced: bool = False,
     binary_stl: bool = True,
@@ -1850,7 +1850,9 @@ def file_export(
     """Export a ``.skp`` file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF via OpenSKP.
 
     Never overwrites the input ``.skp`` file. Refuses unknown formats with the
-    exact list of supported formats available in OpenSKP.
+    exact list of supported formats available in OpenSKP. ``units`` applies to GLB
+    and STL. By default a GLB is in metres, as glTF defines it, and an STL, which
+    has no unit of its own, in millimetres.
     """
     fmt = (format or "").strip().lower().lstrip(".")
     if fmt not in SUPPORTED_EXPORT_FORMATS:
@@ -1862,6 +1864,7 @@ def file_export(
             "supported_formats": list(SUPPORTED_EXPORT_FORMATS),
         }
 
+    units = units or ("m" if fmt == "glb" else "mm")
     out_a = (out_path or "").strip()
     out_b = (output_path or "").strip()
     if out_a and out_b and out_a != out_b:
@@ -1955,6 +1958,7 @@ def file_export(
         "source_path": str(resolved),
         "format": fmt,
         "output_path": str(dest.resolve()),
+        **({"units": units} if fmt in ("glb", "stl") else {}),
         "size_bytes": dest.stat().st_size if dest.exists() else 0,
         "sidecar_files": sidecars,
     }
