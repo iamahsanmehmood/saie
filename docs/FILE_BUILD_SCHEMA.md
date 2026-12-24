@@ -30,7 +30,7 @@ Machine-readable JSON Schema (Draft 2020-12): [docs/file_build_plan.schema.json]
 | `definitions` | `list[Definition]` | `[]` | Reusable component or group definitions. May reference other definitions acyclically in any order (emitted in topological order automatically). |
 | `faces` | `list[Face]` | `[]` | Optional root-level loose faces. |
 | `shapes` | `list[Shape]` | `[]` | Optional root-level ready-made parametric solid shapes (`box`, `extrude`, `cylinder`, `cone`, `sphere`, `revolve`, `sweep`, `member`). |
-| `parts` | `list[Part]` | `[]` | Ready-made building parts: walls with doors, windows and openings, floors and roofs. See [Building parts](#building-parts-parts). |
+| `parts` | `list[Part]` | `[]` | Ready-made building parts: walls with doors, windows and openings, floors, roofs, stairs and railings. See [Building parts](#building-parts-parts). |
 | `instances` | `list[Instance]` | `[]` | Root-level placed instances referencing declared `definitions` (each optionally expanded via `array`). |
 | `scenes` | `list[Scene]` | `[]` | Optional saved camera scenes. |
 
@@ -119,7 +119,7 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 
 ### Building parts (`parts`)
 
-Describe walls, floors and roofs by their real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
+Describe walls, floors, roofs, stairs and railings by their real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
 
 ```json
 {
@@ -168,7 +168,7 @@ Describe walls, floors and roofs by their real sizes and let `file_build` work o
 
 **Floor.** A flat slab. Required: `outline`.
 - `outline`: `[x, y]` points, or the name of a closed wall in the same list; the floor then fills it up to its inside face (`"edge": "outside"` for its outside face).
-- `top` is the height of the upper side (default: the foot of the named wall, else 0), `thickness` goes down from there (default 200 mm). `holes`: outlines for a stair well or a shaft.
+- `top` is the height of the upper side (default: the foot of the named wall, else 0), `thickness` goes down from there (default 200 mm). `holes`: outlines for a shaft, or the name of a `stair` in the same list: a hole of its size.
 
 **Roof.** Required: `form`.
 - `form`: `flat`, `shed` (one slope), `gable`, `hip`, or `free`.
@@ -191,9 +191,42 @@ A house with gable walls:
 ] }
 ```
 
-**What you get:** a floor is a group on the tag `Floors`, a roof (with its parapet) one on `Roof`, each a closed solid. A wall is a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). Equal doors and equal windows share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. Scenes can hide these tags without declaring them. Every part carries a `saie_part` attribute dictionary with its type and sizes (mm, m2; for a roof the area of its slopes).
+**Stair.** Required: `rise` (floor to floor) or `up_to` (the name of a floor in the same list), then `direction` with `start` or `end`.
+- `start` is the foot of the first step, `end` the point where the stair meets the upper floor; give one of them. `direction` `[dx, dy]` is the way the **first** steps climb. `line` says which side of the stair the point is on, going up: `center` (default), `left` or `right`; use a side to put a stair against a wall.
+- `width` (default 1000), `going` (depth of a step, default 270), `steps` (default: as few as keep a step at 180 mm or less), `base` (height of the lower floor, default `0`).
+- **How steps are counted:** `steps` are the times you step up. The last one is the edge of the upper floor, so a straight stair of 16 steps has 15 treads and is 15 goings long. The reply says in `notes` where every stair starts, ends and which area it covers.
+- **Turns:** `"turns": [{"after": 8, "to": "left"}]` puts a landing where 8 steps have been climbed, counted from the bottom. `to` is `left`, `right`, `straight` (a landing in a long flight, with `length`), `back-left` or `back-right` (one wide landing and back beside the first flight, with `gap` between the flights, default 100), or an angle in degrees from 1 to 135, positive to the left. Any number of turns.
+- `"winders": 3` in a turn replaces its landing by 3 tapered steps, which count as steps; a turn back needs an even number.
+- `form`: `slab` (default, one body with a sloping underside; `thickness` 150 square to the slope), `solid` (filled down to the floor) or `open` (boards of `thickness` 40 between two stringers). For `open`: `risers: true` closes the steps, `nosing` (default 20), `stringers: false` leaves the boards free.
+- **Opening in the upper floor:** give that floor `"holes": ["Stair"]`, the name of the stair. It also works against a wall. Without it the reply warns that the stair goes through the floor.
+- `railing`: `true`, or an object with `sides` (`both` by default, `left` or `right` going up) and the keys of a railing below; its height (default 900) is measured above the edges of the steps.
+- `material` (body or boards), `tread_material` (top of every step), `riser_material`, `stringer_material`.
+- **Spiral:** `"spiral": {"center": [x, y], "radius": 1000, "start_deg": 0, "turn_deg": 330}` instead of `direction`, `start`, `width`, `going` and `turns`. The first step begins at `start_deg` (0 = +X) and a positive `turn_deg` climbs to the left. `inner_radius` (default 50) becomes a pole up to 200 mm; above that it is an open well with its own railing. `form` is `open` by default.
+- **Any other stair:** `"step_outlines": [[[x, y], ...], ...]`, the outline of every step, lowest first: curved, fanned out, wider at the foot, with landings of any shape. The steps are equally high. With as many `steps` as outlines the last one is level with the upper floor, by default it is one step below. Its railing is a `railing` part with `[x, y, z]` points.
 
-**Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, a wall that runs into a door or window, a floor that runs into a wall, and a wall that goes through a roof. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
+**Railing.** Required: `path`, the middle line as `[x, y]` or `[x, y, z]` points at the height of the floor (plus `base`). It may slope, and `closed: true` joins its ends. Keep it about 50 mm from the edge of a slab.
+- `height` (default 1000, top of the handrail), `infill`: `bars` (default), `rails`, `glass` or `none`, with at most `gap` (default 100) between bars or rails.
+- Posts stand at ends and corners and at most `post_spacing` (default 1200) apart. `posts: false` and `handrail: false` leave them out; a rail on a wall is `"posts": false, "infill": "none"`.
+- **Your own post:** `"post_component": "My newel"` places any definition of the plan at every post, its origin at the foot and x along the railing. For your own infill use `"infill": "none"` and place it as `instances`.
+- `material`, `handrail_material`, `glass_material`.
+
+A stair to the next floor:
+
+```json
+{ "units": "mm", "parts": [
+  { "type": "wall", "name": "Outside", "path": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true,
+    "line": "outside", "thickness": 300, "height": 2700 },
+  { "type": "floor", "name": "Ground floor", "outline": "Outside" },
+  { "type": "floor", "name": "Upper floor", "outline": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "top": 2950,
+    "thickness": 250, "holes": ["Stair"] },
+  { "type": "stair", "name": "Stair", "up_to": "Upper floor", "start": [3190, 300], "direction": [1, 0], "line": "right",
+    "turns": [{ "after": 14, "to": "left" }], "railing": { "sides": "left" } }
+] }
+```
+
+**What you get:** a floor is a group on the tag `Floors`, a roof (with its parapet) one on `Roof`, each a closed solid. A wall is a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). A stair is a group on `Stairs`, every flight, landing and board a closed solid of its own; railings are groups on `Railings`. Equal doors, windows, boards, posts and bars share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. Scenes can hide these tags without declaring them. Every part carries a `saie_part` attribute dictionary with its type and sizes (mm, m2; for a roof the area of its slopes).
+
+**Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, a wall that runs into a door or window, a floor that runs into a wall, a wall that goes through a roof, a stair with less than 2 m of head room, in a wall or in front of a door, and a stair that ends where its floor has no edge. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
 
 Default sizes are for drawing. Nothing here checks a building code, fire safety or strength.
 

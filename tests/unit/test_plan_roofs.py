@@ -434,7 +434,7 @@ def test_examples_in_the_docs_build():
         for b in re.findall(r"```json\n(\{.*?\n\s*\]? ?\})\n```", text, re.S)
         if '"parts"' in b
     ]
-    assert len(plans) == 2
+    assert len(plans) == 3
     for plan in plans:
         _ok(plan)
         assert file_build(plan=plan, dry_run=True)["warnings"] == []
