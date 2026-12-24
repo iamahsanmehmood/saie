@@ -526,7 +526,7 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 
 Offline architectural and structural drawing reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only extraction; never modifies files or generates geometry.
 
-### `drawing_read(path, pages=None, include_vectors=True, max_entities=500)`
+### `drawing_read(path, pages=None, include_vectors=True, include_text_positions=False, max_entities=500)`
 Read a `.pdf` or `.dxf` drawing file directly instead of relying only on screenshots/images. On PDFs, extracts per-page text, dimension strings, scale notes, title-block fields, sheet index entries, paper size, and vector line segments in mm (flagging `is_likely_scanned: true` if neither text nor vectors are present). On DXFs, extracts units, layouts, extents, layers, lines, polylines, `DIMENSION` measurements/overrides, block definitions & placed `INSERT` attributes, `TEXT`/`MTEXT`, title-block fields, scale notes, and dimension strings.
 
 | Param | Type | Default | Notes |
@@ -534,6 +534,7 @@ Read a `.pdf` or `.dxf` drawing file directly instead of relying only on screens
 | `path` | str | *(required)* | Path to a `.pdf` or `.dxf` drawing file on disk |
 | `pages` | list[int] \| None | `None` | PDF only: optional list of 1-based page numbers (omit to read all pages) |
 | `include_vectors` | bool | `True` | PDF only: extract vector line segments (in mm) when present |
+| `include_text_positions` | bool | `False` | PDF only: `text_items` per page, every text with `x`, `y`, `height_mm` and `angle_deg` in the same frame as the vector lines, for example to match a dimension to its line |
 | `max_entities` | int | `500` | Cap on returned entity arrays per category/page (total counts are always exact) |
 
 ---
