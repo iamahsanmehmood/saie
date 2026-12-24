@@ -6,9 +6,6 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
-### Fixed — GLB Files 1,000 Times Too Large
-- `file_export` writes a GLB in metres by default, the unit of the glTF standard. It wrote millimetres, so Blender, game engines and web viewers showed a 34 m building as 34 km. `units="mm"` still gives the old file. An STL stays in millimetres. The reply names the unit.
-
 ### Changed — A Shorter Tool List
 - **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
@@ -46,6 +43,9 @@ All notable changes to this project will be documented in this file.
   - `file_build` propagates `plan["units"]` (`mm`, `m`, `in`) to the `.skp` model's display units for both `"vff"` and `"classic"` formats, adds `dry_run=True` (`saie file build --dry-run`), and prints `--overwrite` in CLI overwrite refusal errors.
 - **Sticky-lock error guidance (`src/su_mcp_bridge/transport/ws_client.py`):** Added actionable recovery steps (re-open that model in SketchUp on the locked port, or restart the MCP server / create a new `SketchUpWSClient` to connect to another window) when the locked SketchUp port stops answering.
 - **Docs & skills:** Updated `docs/FILE_BUILD_SCHEMA.md` (including coplanarity, CCW front-face winding, and `soft_edges` / `smooth_edges` / `auto_triangulate`), `docs/file_build_plan.schema.json`, `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, and `skills/sketchup-modelling/SKILL.md`.
+
+### Fixed — GLB Files 1,000 Times Too Large
+- `file_export` writes a GLB in metres by default, the unit of the glTF standard. It wrote millimetres, so Blender, game engines and web viewers showed a 34 m building as 34 km. `units="mm"` still gives the old file. An STL stays in millimetres. The reply names the unit.
 
 ### Fixed — Live Bridge WebSocket Ping/Pong, Stale Port Fallback & `component.place` Rotation; Big-Model MCP Defaults
 - **WebSocket Ping/Pong handling (`ruby_plugin/su_mcp_bridge/transport.rb`):** Answered RFC 6455 Ping frames (opcode `9`) with Pong frames (opcode `10`) echoing the payload, ignored Pong frames (`10`) cleanly instead of passing control frames to the JSON-RPC dispatcher, drained control frames in `poll` without delaying queued requests, and added clean `close` / optional `write_port_file: false` support.
