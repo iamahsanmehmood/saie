@@ -29,6 +29,15 @@ All notable changes to this project will be documented in this file.
 - Openings take any outline (round, arched) and any component of the plan, not only the built-in doors and windows.
 - Openings that do not fit are refused with the values that would. The reply lists default sizes and shortened walls in `notes`.
 
+### Added — Rounded Walls and Corner Openings in `file_build`
+- **`corner_radius` on a wall:** rounds every corner of the path, or each one by its own radius. The wall stays one closed solid with smooth curves.
+- **Openings around corners:** a plain opening from one point `at` the wall `to` another, past any number of sharp or rounded corners.
+- **`window` and `door` parts without a wall**, between two points, for shop fronts, glass corners and screens.
+- **`setback`** on a door or window places its frame at a depth of your choice behind the front of the wall, and **`frame_width`** sets how wide the frame is (50 mm before).
+
+### Fixed — A Lining Along Another Wall
+- An open wall that runs along the face of another wall is no longer shortened to nothing where it only touches that face.
+
 ### Added — Beams, Columns and Studs by Section Name in `file_build`
 - **`member` shape (`src/su_mcp_bridge/core/sections.py`, `plan_shapes.py`):** `{"type": "member", "section": "IPE 200", "start": [...], "end": [...]}` builds a closed solid with the real profile, with `align`, `roll_deg` and `up`. Knows IPE, HEA/HEB/HEM, UPE, UPN, angles, SHS/RHS/CHS, HSS, common W shapes, SSMA studs and tracks, lipped channels and US lumber. An unknown name fails before writing and lists the nearest sizes.
 - A definition that is exactly one `member` carries its section, length and mass in a `saie_member` attribute dictionary. Every table row is tested against its published mass per metre.

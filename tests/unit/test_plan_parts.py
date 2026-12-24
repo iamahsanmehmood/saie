@@ -630,13 +630,176 @@ def test_saved_file_has_the_part_sizes(tmp_path: pathlib.Path, fmt: str):
     assert (door["type"], door["hinge"], door["swing"]) == ("door", "left", "in")
 
 
+# -- rounded corners, openings around corners, loose windows and doors --------
+
+
+def _rounded(radii: list[float]) -> Polygon:
+    """RECT with an arc of 10 degree steps at each corner."""
+    pts = []
+    for i, (x, y) in enumerate(RECT):
+        r = radii[i]
+        cx, cy = x + (r if x == 0 else -r), y + (r if y == 0 else -r)
+        for k in range(10 if r else 1):
+            t = math.radians(180 + 90 * i + 10 * k)
+            pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
+    return Polygon(pts)
+
+
+def _band_area(outline: Polygon, out: float, inn: float) -> Polygon:
+    """The wall in plan: from ``out`` outside the outline to ``inn`` inside it."""
+    return outline.buffer(out, join_style="mitre").difference(
+        outline.buffer(-inn, join_style="mitre")
+    )
+
+
+@pytest.mark.parametrize("path", [RECT, RECT[::-1]], ids=["ccw", "cw"])
+@pytest.mark.parametrize(("line", "outer"), [("outside", 0), ("center", 100), ("inside", 200)])
+def test_rounded_corners(path, line, outer):
+    wall = _wall(path, closed=True, line=line, corner_radius=1000)
+    faces = _wall_def(_ok(_plan(wall)))["faces"]
+    ring = _band_area(_rounded([1000] * 4), outer, 200 - outer)
+    assert _volume_mm3(faces) == pytest.approx(ring.area * 2700)
+    assert sum(bool(f.get("smooth_edges")) for f in faces) == 4 * 9 * 2
+
+
+def test_a_radius_for_each_corner_and_a_sharp_inner_side():
+    wall = _wall(RECT, closed=True, line="outside", corner_radius=[150, 0, 0, 0])
+    faces = _wall_def(_ok(_plan(wall)))["faces"]
+    ring = _rounded([150, 0, 0, 0]).area - 5600 * 3600
+    assert _volume_mm3(faces) == pytest.approx(ring * 2700)
+
+
+@pytest.mark.parametrize("radius", [0, 800])
+def test_openings_keep_their_place_when_corners_are_rounded(radius):
+    openings = [
+        {"kind": "window", "segment": 2, "at": 1200, "width": 900},
+        {"kind": "window", "at": [3000, 4000], "width": 1000},
+    ]
+    n = _ok(_plan(_wall(RECT, closed=True, corner_radius=radius, openings=openings)))
+    assert _part_box(n, "Window 1")[1] == pytest.approx((1200, 2100), abs=0.01)
+    assert _part_box(n, "Window 2")[0] == pytest.approx((2500, 3500), abs=0.01)
+
+
+@pytest.mark.parametrize("mirror", [False, True], ids=["ccw", "cw"])
+@pytest.mark.parametrize("radius", [0, 600])
+def test_opening_around_a_corner(mirror, radius):
+    ends = [[5000, 0], [6000, 1500]]
+    band = {"kind": "opening", "height": 1500, "sill": 600}
+    band |= {"at": ends[mirror], "to": ends[not mirror]}
+    wall = _wall(RECT[::-1] if mirror else RECT, closed=True, line="outside", corner_radius=radius)
+    full = _volume_mm3(_wall_def(_ok(_plan(wall)))["faces"])
+    left = _volume_mm3(_wall_def(_ok(_plan(wall | {"openings": [band]})))["faces"])
+    ring = _band_area(_rounded([radius] * 4), 0, 200)
+    cut = ring.intersection(Polygon([(5000, 0), (6000, 0), (6000, 1500), (5000, 1500)]))
+    assert full - left == pytest.approx(cut.area * 1500)
+
+
+def test_opening_around_the_corner_at_the_first_point():
+    band = {"kind": "opening", "at": [0, 1000], "to": [900, 0], "height": 1000, "sill": 500}
+    wall = _wall(RECT, closed=True, line="outside")
+    full = _volume_mm3(_wall_def(_ok(_plan(wall)))["faces"])
+    left = _volume_mm3(_wall_def(_ok(_plan(wall | {"openings": [band]})))["faces"])
+    assert full - left == pytest.approx((1000 + 900 - 200) * 200 * 1000)
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"corner_radius": 2500}, "corner_radius: too large for segment"),
+        ({"corner_radius": [100, 0]}, "or a list of 4, one for each point"),
+        ({"corner_radius": -1}, "corner_radius"),
+        ({"openings": [{"to": [5500, 0]}]}, "'to' has to lie past a corner after 'at'"),
+        ({"openings": [{"to": [6000, 2000], "sill": 0}]}, "needs wall below and above it"),
+        ({"openings": [{"to": [6000, 2000], "height": 2100}]}, "needs wall below and above it"),
+        ({"openings": [{"to": [6000, 2000], "width": 900}]}, "width"),
+        ({"openings": [{"to": [6000, 2900]}, {}]}, "overlaps"),
+    ],
+)
+def test_corner_mistakes_are_explained(extra: dict, message: str):
+    band = {"kind": "opening", "at": [5000, 0], "to": [6000, 1500], "height": 900, "sill": 600}
+    if "openings" in extra:
+        extra = {"openings": [band | o for o in extra["openings"]]}
+    errors = _errors(_plan(_wall(RECT, closed=True, line="outside") | extra))
+    assert any(message in e for e in errors), errors
+
+
+def test_window_beside_a_corner_opening_needs_wall_between():
+    band = {"kind": "opening", "at": [5000, 0], "to": [6000, 1500], "height": 900, "sill": 900}
+    window = {"kind": "window", "segment": 1, "at": 4000, "width": 1200}
+    wall = _wall(RECT, closed=True, line="outside", openings=[band, window])
+    assert any("overlaps the opening around a corner" in e for e in _errors(_plan(wall)))
+    wall["openings"][1]["at"] = 3700
+    _ok(_plan(wall))
+
+
+@pytest.mark.parametrize("path", [RECT, RECT[::-1]], ids=["ccw", "cw"])
+@pytest.mark.parametrize("kind", ["door", "window"])
+def test_setback_from_the_front(path, kind):
+    number = 1 if path is RECT else 3
+    opening = {"kind": kind, "segment": number, "at": 2000, "setback": 30, "handle": False}
+    n = _ok(_plan(_wall(path, closed=True, line="outside", openings=[opening])))
+    assert _part_box(n, f"{kind.capitalize()} 1")[1][0] == pytest.approx(30, abs=0.01)
+    bad = _wall(path, closed=True, line="outside", openings=[opening | {"setback": 180}])
+    assert any("setback: the frame can stand at most" in e for e in _errors(_plan(bad)))
+
+
+@pytest.mark.parametrize(("kind", "inner"), [("window", "glass"), ("door", "Leaf")])
+def test_frame_width(kind, inner):
+    openings = [{"kind": kind, "at": 1000, "width": 900, "height": 2100, "sill": 0}]
+    openings.append(openings[0] | {"at": 3000, "frame_width": 25})
+    openings = [o | {"handle": False} for o in openings]
+    n = _ok(_plan(_wall([[0, 0], [5000, 0]], openings=openings)))
+    boxes = []
+    for i in (1, 2):
+        pts = [p for w, ps in _world(n) if f"{kind.capitalize()} {i}" in w for p in ps]
+        assert _box(pts)[0][1] - _box(pts)[0][0] == pytest.approx(900, abs=0.01)
+        pts = [p for w, ps in _world(n) if f"{kind.capitalize()} {i}/" in w and inner in w for p in ps]
+        boxes.append(_box(pts)[0][1] - _box(pts)[0][0])
+    assert boxes[1] - boxes[0] == pytest.approx(50, abs=0.01)
+    bad = _wall([[0, 0], [5000, 0]], openings=[openings[1] | {"frame_width": 0}])
+    assert any("frame_width" in e for e in _errors(_plan(bad)))
+
+
+@pytest.mark.parametrize(("front", "y"), [("right", (0, 60)), ("left", (-60, 0))])
+@pytest.mark.parametrize("kind", ["window", "door"])
+def test_window_and_door_without_a_wall(front, y, kind):
+    part = {"type": kind, "from": [1000, 0], "to": [1900, 0], "height": 2100, "base": 300}
+    n = _ok(_plan(part | {"depth": 60, "front": front, "handle": False}))
+    box = _part_box(n, f"{kind.capitalize()} 1")
+    assert box[0] == pytest.approx((1000, 1900), abs=0.01)
+    assert box[1] == pytest.approx(y, abs=0.01)
+    assert box[2] == pytest.approx((300, 2400), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"to": [0, 0]}, "'from' and 'to' are the same point"),
+        ({"height": None}, "height"),
+        ({"width": 900}, "unknown key 'width' for window"),
+        ({"front": "inside"}, "front"),
+        ({"panes": 0}, "panes"),
+    ],
+)
+def test_loose_window_mistakes_are_explained(change: dict, message: str):
+    part = {"type": "window", "from": [0, 0], "to": [2000, 0], "height": 1200}
+    assert any(message in e for e in _errors(_plan(part | change)))
+
+
+def test_lining_along_another_wall_keeps_its_length():
+    lining = {"type": "wall", "name": "Lining", "thickness": 20, "height": 2700, "line": "right"}
+    lining["path"] = [[5800, 200], [5800, 3800]]
+    n = _ok(_plan(_wall(RECT, closed=True, line="outside"), lining))
+    assert _part_box(n, "Lining")[1] == pytest.approx((200, 3800), abs=0.01)
+
+
 # -- mistakes ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"type": "walls"}, "parts[0].type: expected one of 'floor', 'railing', 'roof', 'stair', 'wall'"),
+        ({"type": "walls"}, "parts[0].type: expected one of 'door', 'floor', 'railing', 'roof'"),
         ({"path": [[0, 0]]}, "at least 2 [x, y] points"),
         ({"path": [[0, 0], [0, 0]]}, "points 0 and 1 are the same"),
         ({"path": [[0, 0], [5000, 0], [100, 100]]}, "the corner at point 1 is"),
@@ -722,6 +885,8 @@ def test_plan_schema_matches_the_part_keys():
     defs = schema["$defs"]
     assert set(defs["wall"]["properties"]) == plan_parts.WALL_KEYS
     assert set(defs["opening"]["properties"]) == set().union(*plan_parts.OPENING_KEYS.values())
+    for kind, keys in plan_parts.LOOSE_KEYS.items():
+        assert set(defs[kind]["properties"]) == keys
     assert set(defs["opening"]["properties"]["kind"]["enum"]) == set(plan_parts.OPENING_KINDS)
     assert set(defs["floor"]["properties"]) == plan_parts.FLOOR_KEYS
     assert set(defs["roof"]["properties"]) == set().union(*plan_parts.ROOF_KEYS.values())
