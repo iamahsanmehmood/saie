@@ -63,5 +63,4 @@ Use these **only as stated defaults** when a user prompt does not specify dimens
 
 ### Known Live-Bridge Caveats
 - **Sequential boolean cuts on one wall:** Cutting a second or third opening into the same wall group can occasionally fail in SketchUp's boolean engine (see `docs/LIMITATIONS.md`). Check each cut with `verify_model` and `view_snapshot`, or keep long multi-opening elevations segmented cleanly.
-- **`create_dimension` units:** Unlike all other SAIE tools (mm), `create_dimension` passes `[x, y, z]` points in **inches**.
 - **Large models:** Always pass `limit` and `offset` on `deep_scan` and `file_tree` (e.g., `limit=50`) instead of fetching thousands of entities in one response.

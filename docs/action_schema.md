@@ -474,7 +474,7 @@ Response includes `"limit_applied": true` when a limit was used.
 
 ### 3.13 Dimensions — `ops.dimension.create`
 
-Creates a linear annotation dimension between `start_pt` and `end_pt` with `offset_vector` (all `[x, y, z]` in **inches**, per [ops/dimension.rb](../ruby_plugin/su_mcp_bridge/ops/dimension.rb)).
+Creates a linear annotation dimension between `start_pt` and `end_pt` with `offset_vector` (all `[x, y, z]` in mm, default offset `[0, 0, 250]`, per [ops/dimension.rb](../ruby_plugin/su_mcp_bridge/ops/dimension.rb)).
 
 ### 3.14 Additional Registered Handlers
 

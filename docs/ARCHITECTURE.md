@@ -70,7 +70,7 @@ All 67 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.r
 | `ops.roof.create` | `Ops::Roof.create` | Roof (`flat`, `shed`, `gable`, `hip`) |
 | `ops.roof.delete` | `Ops::Roof.delete` | Delete roof by `ai_id` |
 | `ops.primitive.create` | `Ops::PrimitiveOps.create` | `box`, `cylinder`, `sphere`, `cone`, `pyramid`, `text` |
-| `ops.dimension.create` | `Ops::Dimension.create` | Linear dimension (points in inches) |
+| `ops.dimension.create` | `Ops::Dimension.create` | Linear dimension (points in mm) |
 
 ### Components, Materials & Layers (8)
 | Method | Handler | Description |

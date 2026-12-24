@@ -125,6 +125,9 @@ jobs:
           find ruby_plugin/ -name "*.rb" -print0 | xargs -0 ruby -c
           echo "All Ruby files pass syntax check."
 
+      - name: Run Ruby tests
+        run: ruby tests/ruby/test_units.rb
+
   # ─── SAIE CLI smoke test ──────────────────────────────────────────────────
   cli-smoke:
     name: CLI smoke test

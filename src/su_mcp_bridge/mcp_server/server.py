@@ -1144,7 +1144,7 @@ def pan_view(dx: float = 0.0, dy: float = 0.0, dz: float = 0.0) -> str:
     """Pan the camera by shifting eye + target by (dx, dy, dz) in world space.
 
     Args:
-        dx, dy, dz: world-space offset in inches
+        dx, dy, dz: world-space offset in mm
     """
     return json.dumps(_call("view.pan", {"dx": dx, "dy": dy, "dz": dz}), indent=2)
 
@@ -1160,8 +1160,8 @@ def set_camera(
     """Set the camera directly. All args optional — omitted fields keep current values.
 
     Args:
-        eye:    [x,y,z] camera position in inches
-        target: [x,y,z] look-at point in inches
+        eye:    [x,y,z] camera position in mm
+        target: [x,y,z] look-at point in mm
         up:     [x,y,z] up vector (default world Z)
         perspective: True for perspective, False for parallel projection
         fov:    field-of-view in degrees (perspective only)
@@ -1182,7 +1182,7 @@ def set_camera(
 
 @mcp.tool()
 def get_camera() -> str:
-    """Read the current camera state (eye, target, up, perspective, fov). Points in inches."""
+    """Read the current camera state (eye, target, up, perspective, fov). Points in mm."""
     return json.dumps(_call("view.get_camera"), indent=2)
 
 
@@ -1295,9 +1295,9 @@ def create_dimension(
 
     Args:
         ai_id: Unique identifier
-        start_pt: Start point [x,y,z] in inches
-        end_pt: End point [x,y,z] in inches
-        offset_vector: Offset direction [x,y,z] in inches (default [0,0,10])
+        start_pt: Start point [x,y,z] in mm
+        end_pt: End point [x,y,z] in mm
+        offset_vector: Offset direction [x,y,z] in mm (default [0,0,250])
     """
     params: dict[str, Any] = {
         "ai_id": ai_id,

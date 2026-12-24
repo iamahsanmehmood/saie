@@ -68,7 +68,7 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `ops.roof.create` | `ai_id?, footprint, kind?, pitch_deg?, ridge_height_mm?, eave_overhang_mm?, base_z_mm?, tags?` | `{ai_id, guid, kind, status}` |
 | `ops.roof.delete` | `ai_id` | `{ai_id, status}` |
 | `ops.primitive.create` | `ai_id?, kind, dimensions, transform?, text?, tags?` | `{ai_id, guid, kind, status}` |
-| `ops.dimension.create` | `ai_id?, start_pt, end_pt, offset_vector?` *(all in inches)* | `{ai_id, entity_id, status}` |
+| `ops.dimension.create` | `ai_id?, start_pt, end_pt, offset_vector?` *(all in mm)* | `{ai_id, entity_id, status}` |
 
 ## Components, Materials & Layers (8)
 
@@ -137,9 +137,9 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `view.zoom` | `factor?` | `{status, factor}` |
 | `view.zoom_extents` | — | `{status}` |
 | `view.zoom_selection` | — | `{status, count}` |
-| `view.pan` | `dx?, dy?, dz?` | `{status, delta}` |
-| `view.set_camera` | `eye?, target?, up?, perspective?, fov?` | `{status, eye, target, up}` |
-| `view.get_camera` | — | `{eye, target, up, perspective, fov}` |
+| `view.pan` | `dx?, dy?, dz?` *(mm)* | `{status, delta}` |
+| `view.set_camera` | `eye?, target?, up?, perspective?, fov?` *(points in mm)* | `{status, eye, target, up}` |
+| `view.get_camera` | — | `{eye, target, up, perspective, fov}` *(points in mm)* |
 | `view.isolate` | `ai_id?, ai_ids?, persistent_id?, persistent_ids?, name?` | `{status, isolated, hidden_count}` |
 | `view.unisolate` | — | `{status, shown_count}` |
 | `selection.select` | `ai_id?, ai_ids?, persistent_id?, persistent_ids?, name?, mode?` | `{status, mode, count}` |

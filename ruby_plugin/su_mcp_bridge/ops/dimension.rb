@@ -4,10 +4,11 @@ module SUMCPBridge
       def self.create(params)
         ai_id = params["ai_id"] || "DIM_#{Time.now.to_i}"
         
-        # Dimensions are expected in INCHES
-        start_pt_array = params["start_pt"]
-        end_pt_array = params["end_pt"]
-        offset_vector_array = params["offset_vector"] || [0, 0, 10]
+        # Points and offset are in mm, SketchUp works in inches.
+        to_inches = ->(mm) { mm.map { |v| v.to_f / 25.4 } }
+        start_pt_array = to_inches.call(params["start_pt"])
+        end_pt_array = to_inches.call(params["end_pt"])
+        offset_vector_array = to_inches.call(params["offset_vector"] || [0, 0, 250])
         
         start_pt = Geom::Point3d.new(*start_pt_array)
         end_pt = Geom::Point3d.new(*end_pt_array)

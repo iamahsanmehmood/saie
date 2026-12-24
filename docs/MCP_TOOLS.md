@@ -9,7 +9,7 @@ All bridge-backed tools require a running SketchUp 2025 instance with the Ruby p
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
 
-Most linear dimensions are in **millimeters** (exceptions: `create_dimension`, `set_camera`, `get_camera` and `pan_view` use SketchUp inches).
+All linear dimensions are in **millimeters**.
 
 ## The Short List
 
@@ -135,7 +135,7 @@ Delete a component instance by `ai_id`. Calls `ops.component.delete`.
 Create a primitive shape (`kind`: `"box"`, `"sphere"`, `"cylinder"`, `"cone"`, or `"pyramid"` — the Ruby handler also accepts `"text"`). `dimensions` is a dict (e.g. `{"width_mm": 1000, "depth_mm": 500, "height_mm": 800}`). `position_mm` is `[x, y, z]` mm; `rotation_deg` is `[rx, ry, rz]` degrees. Calls `ops.primitive.create`.
 
 ### `create_dimension(ai_id, start_pt, end_pt, offset_vector=None)`
-Add a linear dimension between `start_pt` and `end_pt` (`[x, y, z]` in **inches**, per `ops/dimension.rb`). Calls `ops.dimension.create`.
+Add a linear dimension between `start_pt` and `end_pt` (`[x, y, z]` in mm); `offset_vector` (default `[0, 0, 250]`) is how far the line stands off. Calls `ops.dimension.create`.
 
 ### `delete_entity(ai_id)`
 Delete any AI-tracked entity by `ai_id`. Calls `ops.delete`.
@@ -192,13 +192,13 @@ Zoom to fit all visible entities. Calls `view.zoom_extents`.
 Zoom to fit the current selection. Calls `view.zoom_selection`.
 
 ### `pan_view(dx=0.0, dy=0.0, dz=0.0)`
-Pan camera eye and target by `(dx, dy, dz)` in **inches**. Calls `view.pan`.
+Pan camera eye and target by `(dx, dy, dz)` in mm. Calls `view.pan`.
 
 ### `set_camera(eye=None, target=None, up=None, perspective=None, fov=None)`
-Set camera vectors/projection directly (`eye` and `target` in **inches**); omitted fields keep current values. Calls `view.set_camera`.
+Set camera vectors/projection directly (`eye` and `target` in mm); omitted fields keep current values. Calls `view.set_camera`.
 
 ### `get_camera()`
-Read current camera `eye`, `target`, `up`, `perspective`, and `fov` (points in **inches**). Calls `view.get_camera`.
+Read current camera `eye`, `target`, `up`, `perspective`, and `fov` (points in mm). Calls `view.get_camera`.
 
 ### `select_entity(ai_id=None, ai_ids=None, persistent_id=None, persistent_ids=None, name=None, mode="add")`
 Select entities (`mode`: `"add"`, `"replace"`, or `"toggle"`). Calls `selection.select`.
