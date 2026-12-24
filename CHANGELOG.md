@@ -6,15 +6,6 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
-### Fixed — Scales and Sheet Numbers in `drawing_read`
-- A scale printed beside the number of its drawing was read as one number: `1:1001` for drawing 1 at 1:100. Now `1:100`, and `1:10G` is `1:10`.
-- Sheet numbers with a dot (`A.104`) are recognised. A sheet number without a label is found by its place, the same on every sheet, or by its size.
-- Large CAD sheets came back empty without a word, because of a work limit in pypdf. They are read now, and a page that still cannot be read is named under `warnings`.
-- The revision is no longer taken from the next line (`REVISION` above `DWG #` gave the revision "DWG").
-
-### Added — Text Positions in `drawing_read`
-- `include_text_positions=True` returns every text of a PDF page with its position, letter height and angle, in the same millimetres as the vector lines.
-
 ### Changed — A Shorter Tool List
 - **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
@@ -93,6 +84,15 @@ All notable changes to this project will be documented in this file.
   - Written fresh; read-only extraction only (refuses `.dwg` cleanly with export guidance).
 - **Updated `reading-drawings` skill, `AGENTS.md`, and `mcp.instructions`** to instruct agents to call `drawing_read(path)` on `.pdf` and `.dxf` files during intake before asking questions.
 - **Self-drawn PDF & DXF proof suite (`tests/unit/test_drawing_read.py`)**: programmatically draws two complete drawing sets (an LGS wall panel and a small single-room house, in both multi-sheet vector PDF and DXF) and reads back expected dimensions, sheet lists, title blocks, scales, vector lines, layers, polylines, blocks, and attributes offline (direct Python, MCP stdio, and CLI).
+
+### Fixed — Scales and Sheet Numbers in `drawing_read`
+- A scale printed beside the number of its drawing was read as one number: `1:1001` for drawing 1 at 1:100. Now `1:100`, and `1:10G` is `1:10`.
+- Sheet numbers with a dot (`A.104`) are recognised. A sheet number without a label is found by its place, the same on every sheet, or by its size.
+- Large CAD sheets came back empty without a word, because of a work limit in pypdf. They are read now, and a page that still cannot be read is named under `warnings`.
+- The revision is no longer taken from the next line (`REVISION` above `DWG #` gave the revision "DWG").
+
+### Added — Text Positions in `drawing_read`
+- `include_text_positions=True` returns every text of a PDF page with its position, letter height and angle, in the same millimetres as the vector lines.
 
 ### Added — Project Intake Skill (`project-intake`), MCP Server Instructions & Offline Intake Evals
 - **New `project-intake` domain skill (`skills/project-intake/SKILL.md` + `reference-findings-and-questions.md`, exposed as MCP prompt #7 and MCP resources #13–#14)**:
