@@ -2901,8 +2901,8 @@ def drawing_compare(
         view: top (plan), front, back, left or right.
         cut_mm: Height of the cut for a plan (floor + 1200), or its place for a section. Without
             it the visible edges are compared, as in an elevation.
-        tags: Compare only these tags, for example the walls.
-        hide_tags: Leave out these tags, for example trees and furniture.
+        tags: Compare only these tags, for example the walls. The rest still hides what is behind it.
+        hide_tags: Take these tags away, for example trees and furniture.
         region: Compare only this part of the sheet, [left, top, right, bottom] in mm of paper.
         good_mm: Shown green up to this distance, and listed under "off" beyond it.
         reach_mm: How far to look for a line.

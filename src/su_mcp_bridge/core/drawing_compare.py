@@ -175,8 +175,13 @@ def _cut_edges(parts: list[_Part], at: float) -> tuple[dict[str, np.ndarray], di
     return segments, merged, left_out
 
 
-def _visible_edges(parts: list[_Part], pixel_mm: float) -> dict[str, np.ndarray]:
-    """The hard edges that can be seen along the view, as 2D segments per tag."""
+def _visible_edges(
+    parts: list[_Part], pixel_mm: float, only: set[str] | None
+) -> dict[str, np.ndarray]:
+    """The hard edges that can be seen along the view, as 2D segments per tag.
+
+    With *only*, the other parts still hide what lies behind them.
+    """
     tris = [p.tris for p in parts if len(p.tris)]
     if not tris:
         return {}
@@ -230,7 +235,8 @@ def _visible_edges(parts: list[_Part], pixel_mm: float) -> dict[str, np.ndarray]
                 found.append(ends)
                 tags.append(part.tag)
                 near.append(float(a[2] + b[2]))
-    return _nearest_only(np.array(found), tags, np.array(near)) if found else {}
+    lines = _nearest_only(np.array(found), tags, np.array(near)) if found else {}
+    return {t: ends for t, ends in lines.items() if only is None or t.lower() in only}
 
 
 def _nearest_only(segments: np.ndarray, tags: list[str], near: np.ndarray) -> dict[str, np.ndarray]:
@@ -492,7 +498,8 @@ def drawing_compare(
         resolved, _skp, parsed, error = _open_and_parse(model)
         if error is not None or parsed is None:
             return error or {"error": "Unable to parse .skp file."}
-        parts, seen = _collect(parsed, np.stack([right, up, toward]), only, hide)
+        basis = np.stack([right, up, toward])
+        parts, seen = _collect(parsed, basis, only if cut_mm is not None else None, hide)
         notes = list(sheet.notes)
         unknown = sorted(((only or set()) | hide) - seen)
         if unknown:
@@ -504,7 +511,7 @@ def drawing_compare(
             if left_out:
                 notes.append(f"{left_out} bodies that are not closed solids were not cut.")
         else:
-            edges = _visible_edges(parts, max(2.0, min(10.0, good_mm / 3)))
+            edges = _visible_edges(parts, max(2.0, min(10.0, good_mm / 3)), only)
         edges = {tag: _pieces(s, float(min_edge_mm)) for tag, s in edges.items()}
         edges = {tag: s for tag, s in edges.items() if len(s)}
         if not edges:

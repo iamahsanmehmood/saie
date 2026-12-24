@@ -573,6 +573,7 @@ Lay a `.skp` model over a sheet and measure how far each of its edges is from a 
 - `on_a_line_percent`: how much of the edge length lies on a drawn line, within the thickness of that line (`drawn_line_mm`). A drawing is not more exact than its lines are thick.
 - `within_mm_percent`: how much lies within 5, 10, 20, 50 and 100 mm of the middle of a line.
 - `by_chance_percent`: the same edges measured in wrong places. A sheet full of brick courses has a line near everything; trust only what is well above this.
+- Drawn lines that the model does not have are not reported. Look for them in the picture: they are grey, without a coloured line.
 - `typical_shift_mm`: not zero means the calibration is off. `off`: the edges to look at, with the move that would put each on its line.
 
 | Param | Type | Default | Notes |
@@ -582,7 +583,7 @@ Lay a `.skp` model over a sheet and measure how far each of its edges is from a 
 | `calibration` | dict | *(required)* | Model points are `[x, y]` for a plan, `[x, z]` for front and back, `[y, z]` for left and right |
 | `view` | str | `"top"` | `top`, `bottom`, `front`, `back`, `left` or `right` |
 | `cut_mm` | float \| None | `None` | Height of the cut for a plan, or its place for a section. Without it the visible edges are compared, as in an elevation |
-| `tags`, `hide_tags` | list[str] \| None | `None` | Compare only these tags, or all but these |
+| `tags`, `hide_tags` | list[str] \| None | `None` | Compare only these tags; in an elevation the rest still hides what lies behind it. `hide_tags` are taken away completely |
 | `good_mm` | float | `20.0` | Accepted distance |
 | `reach_mm` | float | `150.0` | How far to look for a line |
 | `min_edge_mm` | float | `150.0` | Shorter edges are left out |

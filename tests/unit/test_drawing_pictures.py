@@ -232,6 +232,16 @@ def test_elevation(tmp_path: pathlib.Path, view: str):
     assert "FRONT" in result["view"] or view != "front"
 
 
+def test_a_tag_behind_other_parts_stays_hidden(tmp_path: pathlib.Path):
+    points = [(0, 0), (6000, 0), (6000, 2700)]
+    spec = {"points": [{"sheet": _place(p), "model": list(p)} for p in points]}
+    sheet, model = _sheet(tmp_path), _model(tmp_path)
+    hidden = drawing_compare(sheet, model, spec, view="right", tags=["Cross"])
+    assert "Nothing of the model is in this view" in hidden["error"]
+    open_view = {"view": "right", "tags": ["Cross"], "hide_tags": ["Walls"]}
+    assert drawing_compare(sheet, model, spec, **open_view)["edge_length_m"] > 10
+
+
 def test_wrong_values(tmp_path: pathlib.Path):
     sheet, model, spec = _sheet(tmp_path), _model(tmp_path), _known(*CORNERS)
     for more in ({"view": "iso_se"}, {"cut_mm": 9999}, {"good_mm": 0}, {"page": 2}):
