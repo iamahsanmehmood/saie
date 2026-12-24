@@ -292,6 +292,13 @@
           "type": "boolean",
           "default": false
         },
+        "corner_radius": {
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "type": "array", "items": { "type": "number", "minimum": 0 } }
+          ],
+          "description": "Rounds the corners of the path line: one radius for all, or one for each path point (0 for a sharp corner)."
+        },
         "line": {
           "type": "string",
           "enum": [
@@ -402,6 +409,15 @@
           ],
           "description": "Distance from the start of the segment to the near edge, 'center', or a point [x, y] on the wall at the middle of the opening (then no segment is needed)."
         },
+        "to": {
+          "$ref": "#/$defs/point2",
+          "description": "Only for kind 'opening' with 'at' as a point: the other end, past one or more corners further along the path. 'at' is then the first end, not the middle."
+        },
+        "setback": {
+          "type": "number",
+          "minimum": 0,
+          "description": "How far the frame of a door or window stands behind the front of the wall."
+        },
         "width": {
           "type": "number",
           "exclusiveMinimum": 0
@@ -489,6 +505,64 @@
           "maximum": 170,
           "default": 0
         }
+      }
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "to", "height"],
+      "description": "A window that stands on its own between two points, without a wall.",
+      "properties": {
+        "type": { "const": "window" },
+        "name": { "type": "string", "minLength": 1 },
+        "from": { "$ref": "#/$defs/point2", "description": "One end of its front." },
+        "to": { "$ref": "#/$defs/point2", "description": "The other end of its front." },
+        "base": { "type": "number", "default": 0, "description": "Height of its lower edge." },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "depth": { "type": "number", "exclusiveMinimum": 0, "description": "Depth of the frame, away from the front." },
+        "front": {
+          "type": "string",
+          "enum": ["right", "left"],
+          "default": "right",
+          "description": "The side its front is on, walking from 'from' to 'to'."
+        },
+        "material": { "type": "string", "minLength": 1, "description": "Door leaf, or window frame." },
+        "frame_material": { "type": "string", "minLength": 1 },
+        "glass_material": { "type": "string", "minLength": 1 },
+        "handle": { "type": "boolean", "default": true },
+        "panes": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "tag": { "type": "string", "minLength": 1 }
+      }
+    },
+    "door": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "to", "height"],
+      "description": "A door that stands on its own between two points, without a wall.",
+      "properties": {
+        "type": { "const": "door" },
+        "name": { "type": "string", "minLength": 1 },
+        "from": { "$ref": "#/$defs/point2", "description": "One end of its front." },
+        "to": { "$ref": "#/$defs/point2", "description": "The other end of its front." },
+        "base": { "type": "number", "default": 0, "description": "Height of its lower edge." },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "depth": { "type": "number", "exclusiveMinimum": 0, "description": "Depth of the frame, away from the front." },
+        "front": {
+          "type": "string",
+          "enum": ["right", "left"],
+          "default": "right",
+          "description": "The side its front is on, walking from 'from' to 'to'."
+        },
+        "material": { "type": "string", "minLength": 1, "description": "Door leaf, or window frame." },
+        "frame_material": { "type": "string", "minLength": 1 },
+        "glass_material": { "type": "string", "minLength": 1 },
+        "handle": { "type": "boolean", "default": true },
+        "leaves": { "type": "integer", "enum": [1, 2] },
+        "leaf": { "type": "string", "enum": ["solid", "glass"], "default": "solid" },
+        "hinge": { "type": "string", "enum": ["left", "right"], "default": "left" },
+        "swing": { "type": "string", "enum": ["in", "out"], "default": "in" },
+        "open_deg": { "type": "number", "minimum": 0, "maximum": 170, "default": 0 },
+        "tag": { "type": "string", "minLength": 1 }
       }
     },
     "point2": {
@@ -1133,6 +1207,12 @@
       "oneOf": [
         {
           "$ref": "#/$defs/wall"
+        },
+        {
+          "$ref": "#/$defs/window"
+        },
+        {
+          "$ref": "#/$defs/door"
         },
         {
           "$ref": "#/$defs/floor"

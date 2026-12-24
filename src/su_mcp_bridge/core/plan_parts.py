@@ -30,7 +30,7 @@ import math
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.validation import explain_validity
 
 from su_mcp_bridge.core.plan_shapes import (
@@ -53,7 +53,7 @@ from su_mcp_bridge.core.stair_parts import StairBuilder, _Railing, _Stair
 
 MM_PER_INCH = 25.4
 
-PART_TYPES = frozenset({"wall", "floor", "roof", "stair", "railing"})
+PART_TYPES = frozenset({"wall", "window", "door", "floor", "roof", "stair", "railing"})
 FLOOR_KEYS = frozenset(
     {"type", "name", "outline", "edge", "holes", "top", "thickness", "material", "tag"}
     | {"underside_material", "attributes"}
@@ -78,6 +78,7 @@ WALL_KEYS = frozenset(
         "name",
         "path",
         "closed",
+        "corner_radius",
         "line",
         "front",
         "thickness",
@@ -96,11 +97,17 @@ OPENING_KINDS = ("door", "window", "opening")
 _OPENING_COMMON = frozenset(
     {"kind", "name", "segment", "at", "width", "height", "sill", "component", "tag"}
 )
-_FITTED = frozenset({"material", "frame_material", "glass_material", "handle", "tag"})
+_FITTED = frozenset({"material", "frame_material", "glass_material", "handle", "tag", "setback"})
 OPENING_KEYS: dict[str, frozenset[str]] = {
-    "opening": _OPENING_COMMON | {"outline"},
+    "opening": _OPENING_COMMON | {"outline", "to"},
     "window": _OPENING_COMMON | _FITTED | {"panes", "outline"},
     "door": _OPENING_COMMON | _FITTED | {"leaves", "leaf", "hinge", "swing", "open_deg"},
+}
+# A window or door that stands on its own, between two points instead of in a wall
+_LOOSE = frozenset({"type", "name", "from", "to", "base", "height", "depth", "front"})
+LOOSE_KEYS: dict[str, frozenset[str]] = {
+    "window": _LOOSE | _FITTED - {"setback"} | {"panes"},
+    "door": _LOOSE | _FITTED - {"setback"} | {"leaves", "leaf", "hinge", "swing", "open_deg"},
 }
 PART_ATTRIBUTE_DICT = "saie_part"
 
@@ -138,6 +145,7 @@ _MIN_PANE_MM = 100.0
 _MIN_LEAF_MM = 300.0
 _MIN_GAP_MM = 10.0  # least wall left between two openings, and beside a corner or an edge
 _MIN_CORNER_DEG = 15.0
+_ARC_STEP_DEG = 10.0  # a rounded corner is drawn in steps of at most this
 _ONE_LEAF_MAX_MM = 1200.0
 _ONE_PANE_MAX_MM = 1300.0
 
@@ -186,6 +194,33 @@ class _Opening:
 
 
 @dataclasses.dataclass
+class _Band:
+    """An opening that runs along several segments, around the corners between them."""
+
+    ctx: str
+    start: tuple[int, float]  # segment and distance along it
+    stop: tuple[int, float]
+    sill: float
+    height: float
+
+    @property
+    def head(self) -> float:
+        return self.sill + self.height
+
+    def segments(self, n: int) -> list[int]:
+        """The segments it touches, in order; in a closed wall it may pass the first point."""
+        count = (self.stop[0] - self.start[0]) % n
+        return [(self.start[0] + k) % n for k in range(count + 1)]
+
+    def reach(self, seg: int) -> tuple[float, float]:
+        """Its two ends in one segment; an end beyond a corner is infinite."""
+        return (
+            self.start[1] if seg == self.start[0] else -math.inf,
+            self.stop[1] if seg == self.stop[0] else math.inf,
+        )
+
+
+@dataclasses.dataclass
 class _Wall:
     """A parsed wall. ``front``/``back`` hold one plan point per path corner."""
 
@@ -208,10 +243,21 @@ class _Wall:
     roof: _Roof | None = None
     low_height: float = 0.0
     top: Mesh | None = None
+    # With rounded corners the path has more points than the plan gave. For every segment of the
+    # plan: its number here, how much of its start the rounding took, and its full length.
+    given: list[tuple[int, float, float]] = dataclasses.field(default_factory=list)
+    bands: list[_Band] = dataclasses.field(default_factory=list)
 
     @property
     def segments(self) -> int:
         return len(self.path) if self.closed else len(self.path) - 1
+
+    def given_number(self, seg: int) -> int | None:
+        """The segment's number in the plan, or None inside a rounded corner."""
+        for i, (mine, _, _) in enumerate(self.given):
+            if mine == seg:
+                return i + 1
+        return None
 
     def direction(self, seg: int) -> Point2:
         a, b = self.path[seg], self.path[(seg + 1) % len(self.path)]
@@ -408,6 +454,7 @@ class _PartExpander:
                 if pt is not None:
                     path.append(pt)
 
+        radii = self.read_radii(raw, ctx, len(path), closed)
         thickness = _pos_number(raw.get("thickness"), f"{ctx}.thickness", self.errors)
         up_to = raw.get("up_to")
         if up_to is not None:
@@ -442,6 +489,7 @@ class _PartExpander:
         assert base is not None and cover is not None
 
         n = len(path)
+        raw_path_points = list(path)
         if closed and math.dist(path[0], path[-1]) < 1e-9:
             self.errors.append(
                 f"{ctx}.path: do not repeat the first point; 'closed' joins the ends"
@@ -470,10 +518,16 @@ class _PartExpander:
             right = {"center": thickness / 2, "left": thickness, "right": 0.0}[line]
             offsets = (right, right - thickness) if sign > 0 else (right - thickness, right)
 
+        rounded = self.round_corners(path, radii, closed, ctx)
+        if rounded is None:
+            return None
+        path, given, corner_of = rounded
+        sharp, n = raw_path_points, len(path)
         wall = _Wall(
             ctx, raw, name, path, closed, sign, *offsets, thickness, height, base, cover, [], []
         )
         wall.low_height = height
+        wall.given = given
         for i in range(n):
             if closed or 0 < i < n - 1:
                 d1 = wall.direction((i - 1) % n)
@@ -493,12 +547,15 @@ class _PartExpander:
             mitre = ((d1[1] + d2[1]) / k, -(d1[0] + d2[0]) / k)
             for loop, offset in ((wall.front, offsets[0]), (wall.back, offsets[1])):
                 loop.append((path[i][0] + mitre[0] * offset, path[i][1] + mitre[1] * offset))
+        self.sharpen_inner(wall, sharp, radii, corner_of, offsets)
 
         for seg in range(wall.segments):
+            if wall.given_number(seg) is None:
+                continue
             lo, hi = wall.clear_range(seg)
             if hi - lo < self.mm:
                 self.errors.append(
-                    f"{ctx}.path: segment {seg + 1} is too short for a wall "
+                    f"{ctx}.path: segment {wall.given_number(seg)} is too short for a wall "
                     f"{self.size(thickness)} thick at its corners"
                 )
         if len(self.errors) == before and not wall.footprint().is_valid:
@@ -507,10 +564,145 @@ class _PartExpander:
             return None
 
         for i, item in enumerate(raw_openings):
+            if isinstance(item, dict) and item.get("kind") == "opening" and "to" in item:
+                band = self.read_band(item, f"{ctx}.openings[{i}]", wall)
+                if band is not None:
+                    wall.bands.append(band)
+                continue
             opening = self.read_opening(item, f"{ctx}.openings[{i}]", wall)
             if opening is not None:
                 wall.openings.append(opening)
         return wall
+
+    def read_radii(self, raw: dict[str, Any], ctx: str, n: int, closed: bool) -> list[float]:
+        """``corner_radius``: one number for every corner of the path, or one for each point."""
+        value = raw.get("corner_radius")
+        if value is None or not n:
+            return [0.0] * n
+        if isinstance(value, list) and len(value) != n:
+            self.errors.append(
+                f"{ctx}.corner_radius: expected one number, or a list of {n}, one for each point "
+                f"of the path (0 for a sharp corner); got {len(value)}"
+            )
+            return [0.0] * n
+        values = value if isinstance(value, list) else [value] * n
+        radii = [
+            _pos_number(v, f"{ctx}.corner_radius", self.errors, allow_zero=True) or 0.0
+            for v in values
+        ]
+        if not closed:
+            radii[0] = radii[-1] = 0.0
+        return radii
+
+    def round_corners(
+        self, path: list[Point2], radii: list[float], closed: bool, ctx: str
+    ) -> tuple[list[Point2], list[tuple[int, float, float]], list[int | None]] | None:
+        """The path with arcs for corners, where its segments went, and the corner of each point."""
+        n = len(path)
+        out: list[Point2] = []
+        corner_of: list[int | None] = []
+        cut = [0.0] * n
+        first = [0] * n  # the last new point of every corner: its segment starts there
+        for i, p in enumerate(path):
+            r = radii[i]
+            if r > 0:
+                (ax, ay), (bx, by) = path[i - 1], path[(i + 1) % n]
+                la, lb = math.dist(p, (ax, ay)), math.dist(p, (bx, by))
+                d1 = ((p[0] - ax) / la, (p[1] - ay) / la)
+                d2 = ((bx - p[0]) / lb, (by - p[1]) / lb)
+                turn = math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1])
+                if 1e-6 < abs(turn) < math.pi - math.radians(_MIN_CORNER_DEG):
+                    cut[i] = r * math.tan(abs(turn) / 2)
+                    side = math.copysign(1.0, turn)  # +1: the centre is on the left
+                    start = (p[0] - d1[0] * cut[i], p[1] - d1[1] * cut[i])
+                    centre = (start[0] - d1[1] * side * r, start[1] + d1[0] * side * r)
+                    steps = max(2, math.ceil(abs(math.degrees(turn)) / _ARC_STEP_DEG - 1e-9))
+                    for k in range(steps + 1):
+                        c, sn = math.cos(turn * k / steps), math.sin(turn * k / steps)
+                        x, y = start[0] - centre[0], start[1] - centre[1]
+                        out.append((centre[0] + x * c - y * sn, centre[1] + x * sn + y * c))
+                        corner_of.append(i)
+                    first[i] = len(out) - 1
+                    continue
+            out.append(p)
+            corner_of.append(None)
+            first[i] = len(out) - 1
+        given: list[tuple[int, float, float]] = []
+        for i in range(n if closed else n - 1):
+            nxt = (i + 1) % n
+            length = math.dist(path[i], path[nxt])
+            if cut[i] + cut[nxt] > length - self.mm:
+                self.errors.append(
+                    f"{ctx}.corner_radius: too large for segment {i + 1}, which is "
+                    f"{self.size(length)} long; the corners at its ends take "
+                    f"{self.size(cut[i] + cut[nxt])}"
+                )
+                return None
+            given.append((first[i], cut[i], length))
+        return out, given, corner_of
+
+    def sharpen_inner(
+        self,
+        wall: _Wall,
+        path: list[Point2],
+        radii: list[float],
+        corner_of: list[int | None],
+        offsets: tuple[float, float],
+    ) -> None:
+        """A radius smaller than the wall is thick leaves a sharp corner on its inner side."""
+        n = len(path)
+        for i in {c for c in corner_of if c is not None}:
+            p, a, b = path[i], path[i - 1], path[(i + 1) % n]
+            la, lb = math.dist(p, a), math.dist(p, b)
+            d1 = ((p[0] - a[0]) / la, (p[1] - a[1]) / la)
+            d2 = ((b[0] - p[0]) / lb, (b[1] - p[1]) / lb)
+            to_right = d1[0] * d2[1] - d1[1] * d2[0] < 0
+            k = 1.0 + d1[0] * d2[0] + d1[1] * d2[1]
+            mitre = ((d1[1] + d2[1]) / k, -(d1[0] + d2[0]) / k)
+            for loop, offset in ((wall.front, offsets[0]), (wall.back, offsets[1])):
+                inner = offset if to_right else -offset
+                if inner > 0 and radii[i] - inner < self.mm:
+                    corner = (p[0] + mitre[0] * offset, p[1] + mitre[1] * offset)
+                    for j, c in enumerate(corner_of):
+                        if c == i:
+                            loop[j] = corner
+
+    def read_loose(self, raw: dict[str, Any], ctx: str, index: int) -> _Wall | None:
+        """A window or door without a wall: ``from`` one end ``to`` the other, along its front."""
+        before = len(self.errors)
+        kind = raw["type"]
+        self.check_keys(raw, LOOSE_KEYS[kind], kind, ctx)
+        name, ctx = self.named(raw, ctx, index, kind.capitalize())
+        ends = [_parse_point2(raw.get(k), f"{ctx}.{k}", 1.0, self.errors) for k in ("from", "to")]
+        height = _pos_number(raw.get("height"), f"{ctx}.height", self.errors)
+        base = _finite_number(raw.get("base", 0.0), f"{ctx}.base", self.errors)
+        most = _WINDOW_FRAME_DEPTH_MM if kind == "window" else _DOOR_FRAME_DEPTH_MM
+        depth = _pos_number(raw.get("depth", most * self.mm), f"{ctx}.depth", self.errors)
+        front = self.choice(raw, "front", ("right", "left"), ctx)
+        a, b = ends
+        if a is None or b is None or height is None or base is None or depth is None:
+            return None
+        width = math.dist(a, b)
+        if width < self.mm:
+            self.errors.append(f"{ctx}: 'from' and 'to' are the same point")
+        if len(self.errors) > before:
+            return None
+        sign = 1.0 if front == "right" else -1.0
+        offsets = (0.0, -sign * depth)
+        wall = _Wall(
+            ctx, raw, name, [a, b], False, sign, *offsets, depth, height, base, 0.0, [], []
+        )
+        wall.given = [(0, 0.0, width)]
+        outline = [(0.0, 0.0), (0.0, height), (width, height), (width, 0.0)]
+        wall.openings.append(_Opening(ctx, kind, raw, name, 0, 0.0, width, height, 0.0, outline))
+        return wall
+
+    def build_loose(self, wall: _Wall) -> dict[str, Any] | None:
+        placed = self.place_opening(wall, wall.openings[0])
+        if placed is not None:
+            x, y, z = placed["translation"]
+            placed["translation"] = [wall.path[0][0] + x, wall.path[0][1] + y, wall.base + z]
+        return placed
 
     def read_opening(self, raw: Any, ctx: str, wall: _Wall) -> _Opening | None:
         before = len(self.errors)
@@ -542,15 +734,15 @@ class _PartExpander:
             if point is None:
                 return None
         segment = raw.get("segment")
-        if segment is None and wall.segments == 1:
+        if segment is None and len(wall.given) == 1:
             segment = 1
         if (segment is not None or point is None) and (
             isinstance(segment, bool)
             or not isinstance(segment, int)
-            or not 1 <= segment <= wall.segments
+            or not 1 <= segment <= len(wall.given)
         ):
             self.errors.append(
-                f"{ctx}.segment: expected a number from 1 to {wall.segments} "
+                f"{ctx}.segment: expected a number from 1 to {len(wall.given)} "
                 f"(1 runs from path point 0 to 1), or 'at' as a point [x, y]; got {segment!r}"
             )
             return None
@@ -593,7 +785,7 @@ class _PartExpander:
             segment, middle = found
             at = middle - width / 2
         assert isinstance(segment, int)
-        seg_length = math.dist(wall.path[segment - 1], wall.path[segment % len(wall.path)])
+        mine, cut, seg_length = wall.given[segment - 1]
         if at == "center":
             distance: float | None = (seg_length - width) / 2
         else:
@@ -604,14 +796,17 @@ class _PartExpander:
                 )
         if len(self.errors) > before or distance is None:
             return None
+        distance -= cut
         if not name:
             number = 1 + sum(o.kind == kind for o in wall.openings)
             name = f"{kind.capitalize()} {number}"
         rectangle = [(0.0, 0.0), (0.0, height), (width, height), (width, 0.0)]
         o = _Opening(
-            ctx, kind, raw, name, segment - 1, distance, width, height, sill, outline or rectangle
+            ctx, kind, raw, name, mine, distance, width, height, sill, outline or rectangle
         )
         o.free_form = outline is not None
+        if raw.get("setback") is not None and component is None:
+            self.check_setback(raw["setback"], ctx, wall, o)
         if sill <= -wall.cover + 1e-9:
             low = [i for i, (_, z) in enumerate(o.outline) if z == 0.0]
             n = len(o.outline)
@@ -622,6 +817,84 @@ class _PartExpander:
                 )
                 return None
         return o
+
+    def read_band(self, raw: dict[str, Any], ctx: str, wall: _Wall) -> _Band | None:
+        """``at`` and ``to``: both ends of an opening as points on the wall, in path order."""
+        before = len(self.errors)
+        self.check_keys(
+            raw, frozenset({"kind", "name", "at", "to", "height", "sill"}), "opening with 'to'", ctx
+        )
+        ends: list[tuple[int, float]] = []
+        for key in ("at", "to"):
+            point = _parse_point2(raw.get(key), f"{ctx}.{key}", 1.0, self.errors)
+            if point is None:
+                continue
+            found = self.locate(wall, point, None)
+            if isinstance(found, str):
+                self.errors.append(f"{ctx}.{key}: {found}")
+                continue
+            mine, cut, _ = wall.given[found[0] - 1]
+            ends.append((mine, found[1] - cut))
+        height = _pos_number(raw.get("height"), f"{ctx}.height", self.errors)
+        sill = _finite_number(raw.get("sill", 0.0), f"{ctx}.sill", self.errors)
+        if wall.raw.get("up_to") is not None:
+            self.errors.append(f"{ctx}: around a corner only in a wall with a 'height'")
+        if len(self.errors) > before or height is None or sill is None:
+            return None
+        band = _Band(ctx, ends[0], ends[1], sill, height)
+        gap = _MIN_GAP_MM * self.mm
+        if band.start[0] == band.stop[0] or (not wall.closed and band.stop[0] < band.start[0]):
+            self.errors.append(
+                f"{ctx}: 'to' has to lie past a corner after 'at', following the path; for an "
+                "opening within one segment give 'at' and 'width'"
+            )
+            return None
+        if sill < gap - wall.cover or band.head > wall.height - gap + 1e-9:
+            self.errors.append(
+                f"{ctx}: an opening around a corner needs wall below and above it; "
+                "end the wall at a full-height gap"
+            )
+        for (seg, u), side in ((band.start, 1), (band.stop, 0)):
+            lo, hi = wall.clear_range(seg)
+            if not lo + gap * (1 - side) - 1e-9 <= u <= hi - gap * side + 1e-9:
+                self.errors.append(
+                    f"{ctx}: its end is too close to a corner of the wall; leave at least "
+                    f"{self.size(gap)}"
+                )
+        for other in wall.bands:
+            shared = set(band.segments(wall.segments)) & set(other.segments(wall.segments))
+            if any(
+                max(band.reach(g)[0], other.reach(g)[0]) < min(band.reach(g)[1], other.reach(g)[1])
+                for g in shared
+            ) and max(sill, other.sill) < min(band.head, other.head):
+                self.errors.append(f"{ctx}: overlaps another opening around a corner")
+        return band if len(self.errors) == before else None
+
+    def check_bands(self, wall: _Wall) -> None:
+        gap = _MIN_GAP_MM * self.mm
+        for band in wall.bands:
+            for o in wall.openings:
+                if o.segment not in band.segments(wall.segments):
+                    continue
+                lo, hi = band.reach(o.segment)
+                if (
+                    o.at < hi + gap - 1e-9
+                    and lo < o.end + gap - 1e-9
+                    and o.sill < band.head + gap - 1e-9
+                    and band.sill < o.head + gap - 1e-9
+                ):
+                    self.errors.append(
+                        f"{o.ctx}: overlaps the opening around a corner ({band.ctx})"
+                    )
+
+    def check_setback(self, value: Any, ctx: str, wall: _Wall, o: _Opening) -> None:
+        setback = _pos_number(value, f"{ctx}.setback", self.errors, allow_zero=True)
+        most = wall.thickness - self.frame_depth(wall, o)[0]
+        if setback is not None and setback > most + 1e-9:
+            self.errors.append(
+                f"{ctx}.setback: the frame can stand at most {self.size(most)} behind the front "
+                f"of a wall {self.size(wall.thickness)} thick"
+            )
 
     def read_outline(self, raw: dict[str, Any], ctx: str) -> list[Point2] | None:
         """A free hole shape, moved so that its lower left corner is at (0, 0)."""
@@ -655,8 +928,8 @@ class _PartExpander:
         """The segment a plan point lies in and its distance along it, or what is wrong."""
         low, high = sorted((wall.front_offset, wall.back_offset))
         best: tuple[float, int, float] | None = None
-        for seg in range(wall.segments):
-            if segment is not None and seg != segment - 1:
+        for number, (seg, cut, _) in enumerate(wall.given, 1):
+            if segment is not None and number != segment:
                 continue
             d, origin = wall.direction(seg), wall.path[seg]
             along = wall.along(seg, point)
@@ -664,7 +937,7 @@ class _PartExpander:
             length = math.dist(origin, wall.path[(seg + 1) % len(wall.path)])
             off = math.hypot(max(low - right, right - high, 0.0), max(-along, along - length, 0.0))
             if best is None or off < best[0]:
-                best = (off, seg + 1, along)
+                best = (off, number, along + cut)
         assert best is not None
         if best[0] > self.mm:
             return (
@@ -1072,15 +1345,17 @@ class _PartExpander:
     def shorten(self, wall: _Wall, end: int, area: Polygon, other: str) -> None:
         """Move an end (0 or -1) that lies in ``area`` back to where the wall enters it."""
         seg, inner = (0, 1) if end == 0 else (wall.segments - 1, -2)
+        core = area.buffer(-self.mm * 0.01)
         hits: list[Point2] = []
         for side in (wall.front, wall.back):
             cut = LineString([side[inner], side[end]]).intersection(area)
-            pieces = [g for g in getattr(cut, "geoms", [cut]) if not g.is_empty]
+            # A side that only runs along the other wall's face does not enter it
+            pieces = [g for g in getattr(cut, "geoms", [cut]) if core.intersects(g)]
             if pieces:
                 # The stretch that lies inside the other wall begins at its face
                 piece = min(pieces, key=Point(side[end]).distance)
                 hits.append(max(piece.coords, key=lambda p, t=side[end]: math.dist(p, t)))
-        if len(hits) != 2 or area.buffer(-self.mm * 0.01).intersects(LineString(hits)):
+        if len(hits) != 2 or core.intersects(LineString(hits)):
             return
         moved = max(math.dist(hits[0], wall.front[end]), math.dist(hits[1], wall.back[end]))
         if moved < self.mm * 0.01:
@@ -1100,14 +1375,16 @@ class _PartExpander:
             lo, hi = wall.clear_range(o.segment)
             if o.at < lo + gap - 1e-9 or o.end > hi - gap + 1e-9:
                 free = hi - lo - 2 * gap
+                cut = next((c for mine, c, _ in wall.given if mine == o.segment), 0.0)
                 where = (
-                    f"'at' can be {self.size(lo + gap)} to {self.size(hi - gap - o.width)}"
+                    f"'at' can be {self.size(lo + cut + gap)} to "
+                    f"{self.size(hi + cut - gap - o.width)}"
                     if free >= o.width
                     else f"the widest that fits is {self.size(max(free, 0.0))}"
                 )
                 self.errors.append(
-                    f"{o.ctx}: {self.size(o.width)} wide at {self.size(o.at)} does not fit in "
-                    f"segment {o.segment + 1}, which is {self.size(hi - lo)} long between its "
+                    f"{o.ctx}: {self.size(o.width)} wide at {self.size(o.at + cut)} does not fit in "
+                    f"segment {wall.given_number(o.segment)}, which is {self.size(hi - lo)} long between its "
                     f"corners; {where}"
                 )
             if wall.top is None:
@@ -1315,8 +1592,13 @@ class _PartExpander:
         def p3(p: Point2, z: float) -> list[float]:
             return [p[0] - ox, p[1] - oy, z]
 
+        curved: list[dict[str, Any]] = []
+
         def add(
-            loop: list[list[float]], mat: str | None, holes: list[list[list[float]]] | None = None
+            loop: list[list[float]],
+            mat: str | None,
+            holes: list[list[list[float]]] | None = None,
+            curve: bool = False,
         ) -> None:
             # A side that tapers to nothing at an eave loses its height there
             loop = [p for i, p in enumerate(loop) if p != loop[i - 1]]
@@ -1325,21 +1607,69 @@ class _PartExpander:
             # Loops are written for a front on the right of the path; the other case is mirrored
             face: dict[str, Any] = {"points": loop[::-1] if flip else loop}
             if holes:
-                face["holes"] = [h[::-1] if flip else h for h in holes]
+                # The sharp inner side of a rounded corner has the same point several times
+                rings = [[p for i, p in enumerate(h) if p != h[i - 1]] for h in holes]
+                face["holes"] = [h[::-1] if flip else h for h in rings]
             if mat is not None:
                 face["material"] = mat
-            faces.append(face)
+            if curve:
+                # Written after the flat faces, so that only the seams of the curve go soft
+                curved.append({**face, "soft_edges": True, "smooth_edges": True})
+            else:
+                faces.append(face)
 
         n = len(wall.path)
         # Doors cut out of the bottom: segment, and both jambs from the front to the back
         gaps: list[tuple[int, list[Point2], list[Point2]]] = []
         for seg in range(wall.segments):
             nxt = (seg + 1) % n
+            arc = wall.given_number(seg) is None
             openings = sorted((o for o in wall.openings if o.segment == seg), key=lambda o: o.at)
             for loop, offset, is_front in (
                 (wall.front, wall.front_offset, True),
                 (wall.back, wall.back_offset, False),
             ):
+                bands = [b for b in wall.bands if seg in b.segments(wall.segments)]
+                if bands:
+                    # What is left of this side once the openings are cut out, piece by piece
+                    u0, u1 = (wall.along(seg, loop[k]) for k in (seg, nxt))
+                    if u1 - u0 < 1e-9:
+                        continue
+                    side = box(u0, z0, u1, z1)
+                    for b in bands:
+                        a, e = b.reach(seg)
+                        side = side.difference(
+                            box(max(a, u0 - 1.0), b.sill, min(e, u1 + 1.0), b.head)
+                        )
+                    for o in openings:
+                        side = side.difference(Polygon(wall.hole(o)))
+                    for piece in getattr(side, "geoms", [side]):
+                        rings = [
+                            [
+                                p3(
+                                    loop[seg]
+                                    if u == u0
+                                    else loop[nxt]
+                                    if u == u1
+                                    else wall.at(seg, u, offset),
+                                    z,
+                                )
+                                for u, z in list(ring.coords)[:-1]
+                            ]
+                            for ring in (piece.exterior, *piece.interiors)
+                        ]
+                        # Counter-clockwise as (along, up) is outward for the front, and holes run against it
+                        rings = [
+                            pts if ring.is_ccw == (k == 0) else pts[::-1]
+                            for k, (pts, ring) in enumerate(
+                                zip(rings, (piece.exterior, *piece.interiors), strict=True)
+                            )
+                        ]
+                        if is_front:
+                            add(rings[0], material, rings[1:], arc)
+                        else:
+                            add(rings[0][::-1], inside, [h[::-1] for h in rings[1:]], arc)
+                    continue
                 for run in runs(loop[seg], loop[nxt]):
                     outline = [[*run[0][:2], z0]]
                     holes = []
@@ -1357,9 +1687,9 @@ class _PartExpander:
                             holes.append(ring)
                     outline += [[*run[-1][:2], z0], *reversed(run)]
                     if is_front:
-                        add(outline, material, holes)
+                        add(outline, material, holes, arc)
                     else:
-                        add(outline[::-1], inside, [h[::-1] for h in holes])
+                        add(outline[::-1], inside, [h[::-1] for h in holes], arc)
             for o in openings:
                 notch = o.sill <= z0 + 1e-9
                 hole = wall.hole(o)
@@ -1387,6 +1717,32 @@ class _PartExpander:
                     )
                     gaps.append((seg, jamb_a, jamb_b))
 
+        for b in wall.bands:
+            for seg in b.segments(wall.segments):
+                nxt = (seg + 1) % n
+                a, e = b.reach(seg)
+                fa, ba = (
+                    loop[seg] if math.isinf(a) else wall.at(seg, a, off)
+                    for loop, off in (
+                        (wall.front, wall.front_offset),
+                        (wall.back, wall.back_offset),
+                    )
+                )
+                fe, be = (
+                    loop[nxt] if math.isinf(e) else wall.at(seg, e, off)
+                    for loop, off in (
+                        (wall.front, wall.front_offset),
+                        (wall.back, wall.back_offset),
+                    )
+                )
+                lo, hi = b.sill, b.head
+                add([p3(fa, lo), p3(fe, lo), p3(be, lo), p3(ba, lo)], material)
+                add([p3(ba, hi), p3(be, hi), p3(fe, hi), p3(fa, hi)], material)
+                if not math.isinf(a):
+                    add([p3(fa, lo), p3(ba, lo), p3(ba, hi), p3(fa, hi)], material)
+                if not math.isinf(e):
+                    add([p3(fe, hi), p3(be, hi), p3(be, lo), p3(fe, lo)], material)
+
         front, back = wall.front, wall.back
         if top is not None:
             # Pieces of the roof's own facets, already the right way round
@@ -1409,7 +1765,7 @@ class _PartExpander:
         if wall.closed and not gaps:
             rings = [with_low_corners(r) for r in (front[::-1], back)]
             add([p3(p, z0) for p in rings[0]], material, [[p3(p, z0) for p in rings[1]]])
-            return faces
+            return faces + curved
         # The bottom is one strip from each door to the next
         starts: list[tuple[int, list[Point2]] | None] = [(g[0], g[2]) for g in gaps]
         ends: list[tuple[int, list[Point2]] | None] = [(g[0], g[1]) for g in gaps]
@@ -1430,7 +1786,7 @@ class _PartExpander:
                 *(front[k] for k in reversed(corners)),
             ]
             add([p3(p, z0) for p in with_low_corners(strip)], material)
-        return faces
+        return faces + curved
 
     # -- doors and windows --------------------------------------------------
 
@@ -1725,6 +2081,10 @@ class _PartExpander:
         depth = min(most * self.mm, wall.thickness)
         if o.raw.get("component") is not None:
             return depth, 0.0
+        if wall.raw["type"] != "wall":  # a loose window or door is its own frame
+            return wall.thickness, 0.0
+        if isinstance(o.raw.get("setback"), (int, float)):
+            return depth, float(o.raw["setback"])
         if o.kind == "window":
             return depth, (wall.thickness - depth) / 2
         # Flush with the side the leaf opens to, so that it can open fully
@@ -1788,7 +2148,7 @@ class _PartExpander:
                 "thickness_mm": self.to_mm(wall.thickness),
                 "height_mm": self.to_mm(wall.height),
                 **({"lowest_height_mm": self.to_mm(wall.low_height)} if wall.roof else {}),
-                "openings": len(wall.openings),
+                "openings": len(wall.openings) + len(wall.bands),
             },
             **raw.get("attributes", {}),
         }
@@ -1942,6 +2302,7 @@ class _PartExpander:
             self.errors.append(f"{ctx}: expected a list")
             return []
         walls: list[_Wall] = []
+        loose: list[_Wall] = []
         others: list[tuple[int, str, dict[str, Any]]] = []
         for i, raw in enumerate(raw_parts):
             part_ctx = f"{ctx}[{i}]"
@@ -1953,6 +2314,10 @@ class _PartExpander:
                     f"{part_ctx}.type: expected one of "
                     f"{', '.join(repr(t) for t in sorted(PART_TYPES))}, got {raw.get('type')!r}"
                 )
+                continue
+            if raw["type"] in LOOSE_KEYS:
+                one = self.read_loose(raw, part_ctx, i)
+                loose += [one] if one is not None else []
                 continue
             if raw["type"] != "wall":
                 others.append((i, part_ctx, raw))
@@ -1995,11 +2360,13 @@ class _PartExpander:
         parapets = [p for p in map(self.read_parapet, roofs) if p is not None]
         for wall in walls:
             self.check_openings(wall)
+            self.check_bands(wall)
         self.warn_overlaps(walls)
         self.warn_floors_and_roofs(walls, floors, roofs)
         self.stairs.check(stairs, railings, walls, floors, roofs)
         placed = [self.build_wall(w) for w in (*walls, *parapets)]
         self.check_clashes(walls)
+        placed += [p for p in map(self.build_loose, loose) if p is not None]
         placed += [self.build_floor(f) for f in floors]
         placed += [self.build_roof(r) for r in roofs]
         placed += [self.stairs.build_stair(s) for s in stairs]

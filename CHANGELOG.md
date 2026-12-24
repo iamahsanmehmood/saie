@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Rounded Walls and Corner Openings in `file_build`
+- **`corner_radius` on a wall:** rounds every corner of the path, or each one by its own radius. The wall stays one closed solid with smooth curves.
+- **Openings around corners:** a plain opening from one point `at` the wall `to` another, past any number of sharp or rounded corners.
+- **`window` and `door` parts without a wall**, between two points, for shop fronts, glass corners and screens.
+- **`setback`** on a door or window places its frame at a depth of your choice behind the front of the wall.
+
+### Fixed — A Lining Along Another Wall
+- An open wall that runs along the face of another wall is no longer shortened to nothing where it only touches that face.
+
 ### Changed — A Shorter Tool List
 - **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).

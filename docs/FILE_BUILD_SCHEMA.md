@@ -119,7 +119,7 @@ Ready-made parametric solids expanded into exact closed manifold meshes with out
 
 ### Building parts (`parts`)
 
-Describe walls, floors, roofs, stairs and railings by their real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
+Describe walls, windows, doors, floors, roofs, stairs and railings by their real sizes and let `file_build` work out the geometry. **Parts are shortcuts, not limits:** `parts`, `shapes`, `faces` and `instances` can be mixed freely in one plan. When no part fits what you want (curved, leaning, stepped, sculpted), build that piece from `shapes` (`extrude` any outline with any holes, `sweep`, `revolve`) or from single `faces`, and keep parts for the rest. Use `parts` in the plan itself, or in a `definition` to place the same storey several times.
 
 ```json
 {
@@ -151,6 +151,7 @@ Describe walls, floors, roofs, stairs and railings by their real sizes and let `
 - The **front** is the outside of a closed wall. For an open wall it is the right-hand side walking along the path, or `"front": "left"`. `material` covers the wall, `inside_material` the side away from the front and the room side of window reveals.
 - `"up_to": "Roof"` instead of `height` ends the wall at the underside of the roof with that name, whatever its shape: gable walls, walls under a sloping roof, inside walls up to the ridge. The wall may taper to nothing at an eave.
 - **Gables in another material:** two walls with the same `path`, `line` and `thickness`: the lower one with `"height": 2600`, the upper one with `"base": 2600, "up_to": "Roof"` and its own `material`. The upper one also closes the wedge between the lower wall and the slope along the eaves.
+- **Rounded corners:** `corner_radius` rounds the line your points are on, one number for every corner or a list with one for each path point (`0` stays sharp). Segments keep their numbers, and `at` is still measured from the path point. On the inner side of a radius smaller than the wall is thick the corner stays sharp.
 - `base` is the height of the wall's foot and of the finished floor beside it (default `0`).
 - `cover_below` extends the wall down below `base`, to hide the edge of the floor slab. End the slab at the wall's inside face; a `floor` with the wall's name as `outline` does.
 - **Walls that meet:** draw walls that turn a corner as one wall with a longer path. An open wall that ends inside another wall is shortened to that wall's face when that wall (or two walls on top of each other) is at least as high, so an inside wall can simply run to the centre line of the outside wall. The reply lists this in `notes`. Walls that still overlap give a `warning`.
@@ -164,7 +165,10 @@ Describe walls, floors, roofs, stairs and railings by their real sizes and let `
 - Window: `panes` side by side (default: one for each 1300 mm). A glass front is a window with `"sill": 0`.
 - **Any shape of hole:** `"outline": [[x, z], ...]` instead of `width` and `height`, for an `opening` or a `window`: points seen from the front, x to the right and z up (round, arched, triangular). A window gets a frame that follows it, one pane and no handle. `at` and `sill` then refer to its left and lowest point; at the floor it needs one straight bottom edge.
 - **Your own door or window:** `"component": "My arched door"` puts any definition of the plan into the hole, for all three kinds. Draw it with its lower left corner at the origin, x to the right, y into the wall and z up, seen from the front; it is not scaled.
-- Built-in ones, both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`.
+- Built-in ones, both: `material` (door leaf or window frame), `frame_material`, `glass_material`, `handle: false`, `name`, `tag`, and `setback`, how far the frame stands behind the front of the wall (default: a window in the middle, a door flush with the side it opens to).
+- **Around a corner:** `{"kind": "opening", "at": [x, y], "to": [x, y], "height": 2400, "sill": 300}` cuts one hole from `at` to `to`, following the path past one or more corners, sharp or rounded. Both are points on the wall and its two ends. It needs wall below and above it. Fill it with windows of their own (next paragraph) or anything else.
+
+**Window or door without a wall.** `{"type": "window", "from": [x, y], "to": [x, y], "height": 2400}`, or `"type": "door"`: a shop front, a glass corner, a glazed screen between two rooms. Its front runs from `from` to `to` and faces right, or `"front": "left"`; the frame goes `depth` back from there. `base` is the height of its lower edge. All other keys are those of a built-in door or window above.
 
 **Floor.** A flat slab. Required: `outline`.
 - `outline`: `[x, y]` points, or the name of a closed wall in the same list; the floor then fills it up to its inside face (`"edge": "outside"` for its outside face).
@@ -227,7 +231,7 @@ A stair to the next floor:
 ] }
 ```
 
-**What you get:** a floor is a group on the tag `Floors`, a roof (with its parapet) one on `Roof`, each a closed solid. A wall is a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`). A stair is a group on `Stairs`, every flight, landing and board a closed solid of its own; railings are groups on `Railings`. Equal doors, windows, boards, posts and bars share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. Scenes can hide these tags without declaring them. Every part carries a `saie_part` attribute dictionary with its type and sizes (mm, m2; for a roof the area of its slopes).
+**What you get:** a floor is a group on the tag `Floors`, a roof (with its parapet) one on `Roof`, each a closed solid. A wall is a group with the wall's name holding the wall solid (tag `Walls`), the doors (tag `Doors`) and the windows (tag `Windows`); one without a wall is an instance of its own on the same tag. A stair is a group on `Stairs`, every flight, landing and board a closed solid of its own; railings are groups on `Railings`. Equal doors, windows, boards, posts and bars share one component. Tags and materials that the plan does not define are added (`Glass`, `Door Leaf`, `Door Frame`, `Window Frame`, `Handle`); define one with the same name to change its look. Scenes can hide these tags without declaring them. Every part carries a `saie_part` attribute dictionary with its type and sizes (mm, m2; for a roof the area of its slopes).
 
 **Checked for you** (`warnings`): a door leaf that hits another leaf or stands in a wall as drawn, a wall that runs into a door or window, a floor that runs into a wall, a wall that goes through a roof, a stair with less than 2 m of head room, in a wall or in front of a door, a stair that ends where its floor has no edge, and a railing at another height than the floor under it or through the steps of a stair. Doors whose swings cross, though they are drawn clear of each other, are in `notes`. Clashes with your own `shapes` and `instances` are not checked.
 
