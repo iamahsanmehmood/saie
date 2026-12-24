@@ -134,7 +134,22 @@ def test_calibration_takes_out_turn_and_stretch():
 def test_calibration_shows_a_wrong_point():
     spec = _known(*CORNERS)
     spec["points"][2]["model"][0] += 500
-    assert Calibration(spec).describe()["largest_point_error_mm"] > 100
+    found = Calibration(spec).describe()
+    assert found["largest_point_error_mm"] == max(found["point_errors_mm"]) > 100
+
+
+def test_a_hatched_sheet_is_said_to_prove_little(tmp_path: pathlib.Path):
+    path, model, spec = _sheet(tmp_path), _model(tmp_path), _known(*CORNERS)
+    assert not drawing_compare(path, model, spec, cut_mm=1200).get("notes")
+    image = Image.open(path).convert("L")
+    draw = ImageDraw.Draw(image)
+    for k in range(0, max(image.size), 24):
+        draw.line([(0, k), (image.width, k)], fill=0, width=2)
+        draw.line([(k, 0), (k, image.height)], fill=0, width=2)
+    path = str(tmp_path / "hatched.png")
+    image.save(path, dpi=(DPI, DPI))
+    (note,) = drawing_compare(path, model, spec, cut_mm=1200)["notes"]
+    assert "lines nearly everywhere" in note
 
 
 def test_calibration_of_one_point_with_scale():

@@ -560,6 +560,11 @@ def drawing_compare(
             "no_line_percent": round(float(length[~found].sum() / length.sum() * 100), 1),
             "median_mm": _middle(np.abs(distance[found]), length[found]),
         }
+        if result["by_chance_percent"]["50"] > 25:
+            notes.append(
+                "This sheet has lines nearly everywhere, for example brick courses, so the "
+                "percentages prove little. Look at the picture, or compare parts with tags."
+            )
         moves = {}
         for axis, key in ((0, "horizontal"), (1, "vertical")):
             rows = found & (np.abs(normal[:, axis]) > 0.99)

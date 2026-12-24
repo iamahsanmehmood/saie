@@ -145,7 +145,10 @@ class Calibration:
         else:
             raise ValueError("calibration needs at least one point")
         if np.linalg.det(linear) <= 0:
-            raise ValueError("the calibration points mirror the drawing; check their order")
+            raise ValueError(
+                "the calibration points do not fit together: they mirror the drawing. One of them "
+                "is wrong, or sheet and model points are not in the same order"
+            )
         self.linear, self.offset, self.sign = linear, offset, sign
         self.inverse = np.linalg.inv(linear)
         self.errors = np.linalg.norm(sheet @ linear.T + offset - model, axis=1)
@@ -168,6 +171,7 @@ class Calibration:
         }
         if self.points >= 3:
             out["largest_point_error_mm"] = round(float(self.errors.max()), 1)
+            out["point_errors_mm"] = [round(float(e), 1) for e in self.errors]
             out["stretch_percent"] = round(float(abs(columns[0] / columns[1] - 1) * 100), 2)
         return out
 
