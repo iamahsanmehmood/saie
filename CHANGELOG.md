@@ -100,6 +100,15 @@ All notable changes to this project will be documented in this file.
 - **Updated `reading-drawings` skill, `AGENTS.md`, and `mcp.instructions`** to instruct agents to call `drawing_read(path)` on `.pdf` and `.dxf` files during intake before asking questions.
 - **Self-drawn PDF & DXF proof suite (`tests/unit/test_drawing_read.py`)**: programmatically draws two complete drawing sets (an LGS wall panel and a small single-room house, in both multi-sheet vector PDF and DXF) and reads back expected dimensions, sheet lists, title blocks, scales, vector lines, layers, polylines, blocks, and attributes offline (direct Python, MCP stdio, and CLI).
 
+### Fixed — Scales and Sheet Numbers in `drawing_read`
+- A scale printed beside the number of its drawing was read as one number: `1:1001` for drawing 1 at 1:100. Now `1:100`, and `1:10G` is `1:10`.
+- Sheet numbers with a dot (`A.104`) are recognised. A sheet number without a label is found by its place, the same on every sheet, or by its size.
+- Large CAD sheets came back empty without a word, because of a work limit in pypdf. They are read now, and a page that still cannot be read is named under `warnings`.
+- The revision is no longer taken from the next line (`REVISION` above `DWG #` gave the revision "DWG").
+
+### Added — Text Positions in `drawing_read`
+- `include_text_positions=True` returns every text of a PDF page with its position, letter height and angle, in the same millimetres as the vector lines.
+
 ### Added — Project Intake Skill (`project-intake`), MCP Server Instructions & Offline Intake Evals
 - **New `project-intake` domain skill (`skills/project-intake/SKILL.md` + `reference-findings-and-questions.md`, exposed as MCP prompt #7 and MCP resources #13–#14)**:
   - Codifies SAIE's three-step project intake rule: (1) **analyse everything first** (brief, drawings, `.skp` files, photos, `standards_lookup`) and write a concise Findings Sheet; (2) **ask all open questions once** in a single grouped message (Location & Code, System & Sizes, Scope, Missing Dimensions, Conflicts) with a concrete proposed default on every question; (3) **work end-to-end without stopping for small things**, pausing again only for genuinely new blocking issues and stating why.

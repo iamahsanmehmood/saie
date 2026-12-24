@@ -18,6 +18,7 @@ Scope boundary:
 
 from __future__ import annotations
 
+import contextlib
 import math
 import pathlib
 import re
@@ -59,9 +60,17 @@ _STANDARD_PAPER_SIZES_MM: tuple[tuple[str, float, float], ...] = (
 # Shared text/title-block/scale/dimension extraction helpers
 # ---------------------------------------------------------------------------
 
+_METRIC_SCALES = frozenset(
+    (1, 2, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750)
+    + (1000, 1250, 1500, 2000, 2500, 5000, 10000)
+)
+# Work limit per page for pypdf. Its default of 2 million refuses large CAD sheets.
+_MAX_PAGE_TOKENS = 30_000_000
+# Letters higher than this on paper are not the number in a title block
+_MAX_SHEET_NUMBER_HEIGHT_MM = 15.0
+_RATIO_RE = re.compile(r"(?i)\b1\s*:\s*(\d{1,5})[A-Z]?\b")
+
 _SCALE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # Metric ratio e.g. 1:50, 1 : 100, 1:20 @ A3
-    re.compile(r"(?i)\b1\s*:\s*(?:1|2|5|10|20|25|50|75|100|125|200|250|500|1000|1250|2000)\b"),
     # Imperial architectural scale e.g. 1/4" = 1'-0", 3/16" = 1'-0"
     re.compile(r'(?i)\b\d+(?:/\d+)?\s*"\s*=\s*1\s*\'\s*-?\s*0\s*"'),
     # Explicit NTS / Not To Scale / As Shown when preceded by Scale
@@ -115,9 +124,9 @@ _DIMENSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
-_SHEET_ID_RE = re.compile(r"\b([A-Z]{1,2}-?\d{2,4}[A-Z]?)\b")
+_SHEET_ID_RE = re.compile(r"[A-Z]{1,2}[-.]?\d{2,4}[A-Z]?")
 _SHEET_INDEX_LINE_RE = re.compile(
-    r"^\s*([A-Z]{1,2}-?\d{2,4}[A-Z]?)\s*(?:[-–—:|]|\s{2,})\s*([A-Za-z][^\n]{2,90})$"
+    r"^\s*([A-Z]{1,2}[-.]?\d{2,4}[A-Z]?)\s*(?:[-–—:|]|\s{2,})\s*([A-Za-z][^\n]{2,90})$"
 )
 
 
@@ -130,9 +139,31 @@ def _guess_paper_size(w_mm: float, h_mm: float, tol_mm: float = 8.0) -> str | No
     return None
 
 
+def _metric_scale(match: re.Match[str]) -> str | None:
+    """The scale in a ratio such as ``1:50``.
+
+    Many PDFs print the scale right beside the number of the drawing, and the text then reads
+    ``1:1001`` for drawing 1 at 1:100, or ``1:10G`` for drawing G at 1:10.
+    """
+    digits = match.group(1)
+    if int(digits) in _METRIC_SCALES:
+        return f"1:{digits}"
+    # Three digits or more, so that a ramp of 1:12 stays a slope
+    for label_length in (1, 2):
+        scale = digits[:-label_length]
+        if len(scale) > 1 and int(scale) in _METRIC_SCALES:
+            return f"1:{scale}"
+    return None
+
+
 def _extract_scale_notes(text: str) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
+    for m in _RATIO_RE.finditer(text):
+        ratio = _metric_scale(m)
+        if ratio is not None and ratio not in seen:
+            seen.add(ratio)
+            found.append(ratio)
     for pat in _SCALE_PATTERNS:
         for m in pat.finditer(text):
             val = " ".join(m.group(0).split())
@@ -167,8 +198,58 @@ def _extract_dimension_strings(text: str) -> list[dict[str, Any]]:
     return results
 
 
-def _extract_title_block(lines: list[str], full_text: str) -> dict[str, Any]:
-    """Extract common architectural/structural title block fields from text lines."""
+def _sheet_number_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        i
+        for i in items
+        if i["height_mm"] <= _MAX_SHEET_NUMBER_HEIGHT_MM and _SHEET_ID_RE.fullmatch(i["text"])
+    ]
+
+
+def _sheet_numbers_by_place(
+    candidates: dict[int, list[dict[str, Any]]], tol_mm: float = 3.0
+) -> dict[int, str]:
+    """Sheet numbers from the one place that holds a different number on every sheet.
+
+    The title block sits at the same place on every sheet of a set. Needs three sheets or more.
+    """
+    best: dict[int, str] = {}
+    places = [i for ids in candidates.values() for i in ids]
+    for place in places if len(candidates) > 2 else []:
+        found: dict[int, str] = {}
+        for page, ids in candidates.items():
+            here = [
+                i["text"]
+                for i in ids
+                if abs(i["x"] - place["x"]) <= tol_mm
+                and abs(i["y"] - place["y"]) <= tol_mm
+                and abs(i["height_mm"] - place["height_mm"]) <= 0.1
+            ]
+            if len(set(here)) == 1:
+                found[page] = here[0]
+        if len(found) > len(best) and len(set(found.values())) == len(found):
+            best = found
+    return best if len(best) > 2 and len(best) > len(candidates) / 2 else {}
+
+
+def _large_pages_allowed() -> Any:
+    """Let pypdf read sheets above its default work limit, for this call only."""
+    try:
+        from pypdf import apply_configuration, get_configuration
+    except ImportError:  # older pypdf without this setting
+        return contextlib.nullcontext()
+    if not hasattr(get_configuration(), "stream_parsing_work_maximum_count"):
+        return contextlib.nullcontext()
+    return apply_configuration(stream_parsing_work_maximum_count=_MAX_PAGE_TOKENS)
+
+
+def _extract_title_block(
+    lines: list[str], full_text: str, items: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Extract common architectural/structural title block fields from text lines.
+
+    ``items`` (texts with position and size) finds a sheet number that has no label beside it.
+    """
     tb: dict[str, Any] = {}
 
     # Explicit labelled patterns first
@@ -177,7 +258,7 @@ def _extract_title_block(lines: list[str], full_text: str) -> dict[str, Any]:
         (
             "sheet_number",
             re.compile(
-                r"(?i)^\s*(?:sheet(?:\s*no\.?|\s*number)?|dwg(?:\s*no\.?)?)\s*[:\-]\s*([A-Z]{1,2}-?\d{2,4}[A-Z]?)\b"
+                r"(?i)^\s*(?:sheet(?:\s*no\.?|\s*number)?|dwg(?:\s*no\.?)?)\s*[:\-]\s*([A-Z]{1,2}[-.]?\d{2,4}[A-Z]?)\b"
             ),
         ),
         (
@@ -195,7 +276,7 @@ def _extract_title_block(lines: list[str], full_text: str) -> dict[str, Any]:
             continue
         # Handle combined header line like "SHEET A-101 — GROUND FLOOR PLAN"
         m_hdr = re.match(
-            r"(?i)^\s*sheet\s+([A-Z]{1,2}-?\d{2,4}[A-Z]?)\s*[-–—:|]\s*(.+)$",
+            r"(?i)^\s*sheet\s+([A-Z]{1,2}[-.]?\d{2,4}[A-Z]?)\s*[-–—:|]\s*(.+)$",
             s,
         )
         if m_hdr:
@@ -213,23 +294,39 @@ def _extract_title_block(lines: list[str], full_text: str) -> dict[str, Any]:
                 val = re.split(r"\s{2,}(?:scale|rev|date|sheet|project)\s*[:\-]", val, flags=re.I)[
                     0
                 ].strip()
+                if field == "scale":
+                    ratio = _RATIO_RE.search(val)
+                    if ratio is not None:
+                        val = _metric_scale(ratio) or val
                 if val:
                     tb[field] = val
 
     # Fallback inline search inside full_text for fields sharing a single line
     if "sheet_number" not in tb:
         m = re.search(
-            r"(?i)\b(?:sheet(?:\s*no\.?)?|dwg(?:\s*no\.?)?)\s*[:#\-]?\s*([A-Z]{1,2}-?\d{2,4}[A-Z]?)\b",
+            r"(?i)\b(?:sheet(?:\s*no\.?)?|dwg(?:\s*no\.?)?)\s*[:#\-]?\s*([A-Z]{1,2}[-.]?\d{2,4}[A-Z]?)\b",
             full_text,
         )
         if m:
             tb["sheet_number"] = m.group(1).upper()
+    if "sheet_number" not in tb and items:
+        # A title block shows the number of the sheet larger than any reference to other sheets
+        ids = _sheet_number_candidates(items)
+        if ids:
+            largest = max(i["height_mm"] for i in ids)
+            names = {i["text"] for i in ids if i["height_mm"] > 0.95 * largest}
+            if len(names) == 1:
+                tb["sheet_number"] = names.pop()
     if "scale" not in tb:
         scales = _extract_scale_notes(full_text)
         if scales:
             tb["scale"] = scales[0]
     if "revision" not in tb:
-        m = re.search(r"(?i)\brev(?:ision)?\.?\s*[:#\-]?\s*([A-Z0-9]{1,4})\b", full_text)
+        # On the same line, and never a word: headings such as "REVISION" stand above others
+        m = re.search(
+            r"(?<!\()\b(?i:rev(?:ision)?)\.?[ \t]*[:#\-]?[ \t]*([A-Z]{0,2}\d{1,3}|[A-Z])\b",
+            full_text,
+        )
         if m:
             tb["revision"] = m.group(1)
 
@@ -251,7 +348,7 @@ def _extract_sheet_index_entries(lines: list[str]) -> list[dict[str, str]]:
         if code in seen or len(title) < 3:
             continue
         # Require at least one architectural/engineering sheet prefix letter
-        if not re.match(r"^[AGSCMEPFLTD]-?\d{2,4}[A-Z]?$", code):
+        if not re.match(r"^[AGSCMEPFLTD][-.]?\d{2,4}[A-Z]?$", code):
             continue
         seen.add(code)
         entries.append({"sheet_number": code, "sheet_title": title})
@@ -413,11 +510,38 @@ def _extract_pdf_page_vectors(
     return valid_segs, total_count, bounds
 
 
+def _page_text(page: Any) -> tuple[str, list[dict[str, Any]]]:
+    """The text of a page, and every piece of it with position and letter height in mm.
+
+    Positions use the same origin as the vector lines, the lower left corner of the page.
+    """
+    items: list[dict[str, Any]] = []
+
+    def visit(text: str, cm: Any, tm: Any, _font: Any, size: Any) -> None:
+        value = " ".join(text.split())
+        if not value:
+            return
+        a, b, c, d, e, f = _mat_mul(tuple(tm), tuple(cm))
+        items.append(
+            {
+                "text": value,
+                "x": round(e * _PT_TO_MM, 2),
+                "y": round(f * _PT_TO_MM, 2),
+                "height_mm": round(math.hypot(c, d) * float(size or 1) * _PT_TO_MM, 2),
+                "angle_deg": round(math.degrees(math.atan2(b, a)), 1),
+            }
+        )
+
+    text = page.extract_text(visitor_text=visit) or ""
+    return text, items
+
+
 def _read_pdf(
     pdf_path: pathlib.Path,
     *,
     pages: list[int] | None,
     include_vectors: bool,
+    include_text_positions: bool,
     max_entities: int,
 ) -> dict[str, Any]:
     try:
@@ -457,6 +581,9 @@ def _read_pdf(
     total_vectors = 0
     total_text_chars = 0
 
+    unread: list[dict[str, Any]] = []
+    candidates: dict[int, list[dict[str, Any]]] = {}
+
     for page_num in selected:
         page = reader.pages[page_num - 1]
         mb = page.mediabox
@@ -466,15 +593,17 @@ def _read_pdf(
         h_mm = round(h_pt * _PT_TO_MM, 2)
 
         try:
-            text = page.extract_text() or ""
-        except Exception:
-            text = ""
+            text, items = _page_text(page)
+        except Exception as exc:
+            text, items = "", []
+            unread.append({"page": page_num, "part": "text", "reason": str(exc)})
+        candidates[page_num] = _sheet_number_candidates(items)
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         total_text_chars += len(text.strip())
 
         scale_notes = _extract_scale_notes(text)
         dim_strings = _extract_dimension_strings(text)
-        title_block = _extract_title_block(lines, text)
+        title_block = _extract_title_block(lines, text, items)
         idx_entries = _extract_sheet_index_entries(lines)
 
         for entry in idx_entries:
@@ -496,9 +625,12 @@ def _read_pdf(
         vec_count = 0
         vec_bounds: dict[str, Any] | None = None
         if include_vectors:
-            vec_lines, vec_count, vec_bounds = _extract_pdf_page_vectors(
-                page, reader, max_entities=max_entities
-            )
+            try:
+                vec_lines, vec_count, vec_bounds = _extract_pdf_page_vectors(
+                    page, reader, max_entities=max_entities
+                )
+            except Exception as exc:
+                unread.append({"page": page_num, "part": "lines", "reason": str(exc)})
             total_vectors += vec_count
 
         page_record: dict[str, Any] = {
@@ -507,6 +639,7 @@ def _read_pdf(
             "page_size_mm": [w_mm, h_mm],
             "paper_size": _guess_paper_size(w_mm, h_mm),
             "title_block": title_block,
+            "sheet_number_has_label": "sheet_number" in _extract_title_block(lines, text),
             "scale_notes": scale_notes,
             "dimension_strings": dim_strings,
             "text_line_count": len(lines),
@@ -515,6 +648,9 @@ def _read_pdf(
             "has_vectors": vec_count > 0,
             "vector_line_count": vec_count,
         }
+        if include_text_positions:
+            page_record["text_item_count"] = len(items)
+            page_record["text_items"] = items[:max_entities]
         if include_vectors:
             page_record["vectors_truncated"] = vec_count > len(vec_lines)
             page_record["vector_bounds_mm"] = vec_bounds
@@ -531,7 +667,17 @@ def _read_pdf(
             }
         )
 
-    is_likely_scanned = total_text_chars == 0 and (include_vectors and total_vectors == 0)
+    for page_num, number in _sheet_numbers_by_place(candidates).items():
+        record = pages_out[selected.index(page_num)]
+        if not record["sheet_number_has_label"]:
+            record["title_block"]["sheet_number"] = number
+            sheet_index_pages[selected.index(page_num)]["sheet_number"] = number
+    for record in pages_out:
+        del record["sheet_number_has_label"]
+
+    is_likely_scanned = (
+        not unread and total_text_chars == 0 and (include_vectors and total_vectors == 0)
+    )
 
     result: dict[str, Any] = {
         "status": "ok",
@@ -547,6 +693,10 @@ def _read_pdf(
         "is_likely_scanned": is_likely_scanned,
         "pages": pages_out,
     }
+    if unread:
+        result["warnings"] = [
+            f"Page {u['page']}: the {u['part']} could not be read ({u['reason']})" for u in unread
+        ]
     if is_likely_scanned:
         result["scan_notice"] = (
             "PDF contains no extractable text or vector lines; it is likely a raster/scanned "
@@ -884,6 +1034,7 @@ def drawing_read(
     *,
     pages: list[int] | None = None,
     include_vectors: bool = True,
+    include_text_positions: bool = False,
     max_entities: int = 500,
 ) -> dict[str, Any]:
     """Read a PDF or DXF architectural/structural drawing file offline.
@@ -896,6 +1047,9 @@ def drawing_read(
         Optional list of 1-based page numbers to read (PDF only; omit to read all pages).
     include_vectors:
         PDF only: extract vector line segments (in mm) when present (default ``True``).
+    include_text_positions:
+        PDF only: also return every piece of text with its position, letter height and angle
+        (mm from the lower left corner, the same frame as the vector lines; default ``False``).
     max_entities:
         Cap on returned entity arrays (vector lines per PDF page, or lines/polylines/
         dimensions/inserts/texts in DXF; default ``500``). Total counts are always exact.
@@ -913,12 +1067,14 @@ def drawing_read(
 
     ext = p.suffix.lower()
     if ext == ".pdf":
-        return _read_pdf(
-            p,
-            pages=pages,
-            include_vectors=bool(include_vectors),
-            max_entities=max_entities,
-        )
+        with _large_pages_allowed():
+            return _read_pdf(
+                p,
+                pages=pages,
+                include_vectors=bool(include_vectors),
+                include_text_positions=bool(include_text_positions),
+                max_entities=max_entities,
+            )
     if ext == ".dxf":
         return _read_dxf(p, max_entities=max_entities)
     if ext == ".dwg":

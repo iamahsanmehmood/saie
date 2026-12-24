@@ -247,7 +247,7 @@ Check masonry wall/leaf thickness, cavity width, wall height-to-thickness (`h/t`
 
 Offline PDF and DXF drawing file reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only; never modifies files.
 
-### `saie drawing read <path> [--pages 1,2] [--no-vectors] [--max-entities 500] [--json]`
+### `saie drawing read <path> [--pages 1,2] [--no-vectors] [--text-positions] [--max-entities 500] [--json]`
 Extract text, dimension strings, scale notes, title blocks, sheet index, and vector lines from `.pdf` drawings, or layers, lines, polylines, dimensions, block inserts/attributes, text, layouts, and extents from `.dxf` drawings.
 
 ---

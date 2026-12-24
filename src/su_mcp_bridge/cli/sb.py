@@ -1122,6 +1122,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="PDF only: comma-separated 1-based page numbers (e.g. 1,2,3)",
     )
     p_d_read.add_argument(
+        "--text-positions",
+        action="store_true",
+        default=False,
+        help="PDF only: also return every text with its position in mm",
+    )
+    p_d_read.add_argument(
         "--no-vectors",
         action="store_true",
         default=False,
@@ -2247,7 +2253,8 @@ def cmd_drawing(args):
     subcmd = getattr(args, "drawing_command", None)
     if not subcmd:
         print(
-            "Usage: saie drawing read <path> [--pages 1,2] [--no-vectors] [--json]", file=sys.stderr
+            "Usage: saie drawing read <path> [--pages 1,2] [--no-vectors] [--text-positions] [--json]",
+            file=sys.stderr,
         )
         sys.exit(1)
 
@@ -2268,6 +2275,7 @@ def cmd_drawing(args):
             args.path,
             pages=pages_list,
             include_vectors=not args.no_vectors,
+            include_text_positions=args.text_positions,
             max_entities=args.max_entities,
         )
         _emit_file_result(result, as_json)

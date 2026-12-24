@@ -2749,6 +2749,7 @@ def drawing_read(
     path: str,
     pages: list[int] | None = None,
     include_vectors: bool = True,
+    include_text_positions: bool = False,
     max_entities: int = 500,
 ) -> str:
     """Read a PDF or DXF architectural/structural drawing file offline (no SketchUp needed).
@@ -2770,6 +2771,8 @@ def drawing_read(
         path: Path to a ``.pdf`` or ``.dxf`` drawing file on disk.
         pages: Optional list of 1-based page numbers to read (PDF only; omit for all pages).
         include_vectors: PDF only — extract vector line segments in mm (default True).
+        include_text_positions: PDF only — every text with position, height and angle in the
+            same mm frame as the lines, e.g. to match a dimension to its line (default False).
         max_entities: Cap on returned entity arrays per category/page (default 500;
             total counts are always exact).
     """
@@ -2779,6 +2782,7 @@ def drawing_read(
         path=path,
         pages=pages,
         include_vectors=include_vectors,
+        include_text_positions=include_text_positions,
         max_entities=max_entities,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)

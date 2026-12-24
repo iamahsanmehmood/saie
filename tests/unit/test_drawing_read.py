@@ -19,7 +19,8 @@ import sys
 import ezdxf
 import pytest
 
-from su_mcp_bridge.core.drawing_read import drawing_read
+from su_mcp_bridge.core import drawing_read as drawing_read_module
+from su_mcp_bridge.core.drawing_read import _extract_scale_notes, drawing_read
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MM_TO_PT = 72.0 / 25.4
@@ -469,6 +470,110 @@ def test_small_house_pdf_and_dxf_read_back_expected_dimensions_and_sheet_index(
         b["attributes"].get("TAG"): b["attributes"].get("SIZE") for b in res_dxf["block_inserts"]
     }
     assert block_tags == {"D1": "900 x 2100 mm", "W1": "1200 x 1200 mm"}
+
+
+def test_title_block_without_labels_and_scales_with_drawing_numbers(tmp_path: pathlib.Path):
+    page = {
+        "texts_mm": [
+            (300, 40, "ISSUE DATE REVISION", 6),
+            (300, 34, "DWG #", 6),
+            (300, 20, "FLOOR PLAN - LEVEL 03", 10),
+            (380, 12, "A.104", 24),
+            (50, 200, "REFER A.205-A.207", 7),
+            (60, 190, "A.404", 7),
+            (60, 180, "A.402", 7),
+            (20, 150, "SCALE: 1:1001", 8),
+            (20, 140, "Scale: 1:10G", 8),
+            (20, 130, "Scale: 1:502", 8),
+            (20, 120, "RAMP 1:12", 8),
+            (100, 250, "34375", 7),
+        ],
+        "lines_mm": [((80, 248), (120, 248))],
+    }
+    pdf = _write_vector_pdf(tmp_path / "plan.pdf", [page])
+    result = drawing_read(str(pdf), include_text_positions=True)
+    block = result["pages"][0]["title_block"]
+    assert block["sheet_number"] == "A.104"
+    assert block["scale"] == "1:100"
+    assert "revision" not in block
+    assert result["pages"][0]["scale_notes"] == ["1:100", "1:10", "1:50"]
+    (item,) = [i for i in result["pages"][0]["text_items"] if i["text"] == "34375"]
+    assert (item["x"], item["y"]) == pytest.approx((100, 250), abs=0.05)
+    assert item["height_mm"] == pytest.approx(7 / MM_TO_PT, abs=0.05)
+    assert item["angle_deg"] == 0
+    assert result["pages"][0]["vector_lines"][0]["start_mm"][1] == pytest.approx(248, abs=0.05)
+    assert "text_items" not in drawing_read(str(pdf))["pages"][0]
+
+
+def test_sheet_number_from_the_same_place_on_every_sheet(tmp_path: pathlib.Path):
+    def page(number: str, *more: tuple) -> dict:
+        return {"texts_mm": [(380, 12, number, 13), *more]}
+
+    pages = [
+        page("A.101"),
+        page("A.102", (100, 100, "G.08", 14), (120, 100, "G.07", 14)),
+        page("A.103", (100, 100, "B12", 40)),
+        page("A.104", (100, 100, "B12", 14)),
+    ]
+    pdf = _write_vector_pdf(tmp_path / "set.pdf", pages)
+    result = drawing_read(str(pdf))
+    assert [p["sheet_number"] for p in result["sheet_index"]] == [
+        "A.101",
+        "A.102",
+        "A.103",
+        "A.104",
+    ]
+    assert [p["title_block"]["sheet_number"] for p in result["pages"]][1] == "A.102"
+    assert "warnings" not in result
+    # One sheet alone: two equally large numbers give no answer rather than a wrong one
+    assert "sheet_number" not in drawing_read(str(pdf), pages=[2])["pages"][0]["title_block"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1:1001", "1:100"),
+        ("1:10010", "1:100"),
+        ("1:501A", "1:50"),
+        ("1:10G", "1:10"),
+        ("1:1250", "1:1250"),
+        ("1:150", "1:150"),
+        ("1:12", None),
+        ("1:7", None),
+    ],
+)
+def test_scale_beside_a_drawing_number(text: str, expected: str | None):
+    assert _extract_scale_notes(f"Scale {text}") == ([expected] if expected else [])
+
+
+def test_a_page_that_cannot_be_read_is_reported(tmp_path: pathlib.Path, monkeypatch):
+    pdf = _write_vector_pdf(tmp_path / "big.pdf", [{"texts_mm": [(20, 20, "PLAN", 8)]}])
+
+    def too_large(*_args, **_kwargs):
+        raise ValueError("too large")
+
+    monkeypatch.setattr(drawing_read_module, "_page_text", too_large)
+    monkeypatch.setattr(drawing_read_module, "_extract_pdf_page_vectors", too_large)
+    result = drawing_read(str(pdf))
+    assert result["warnings"] == [
+        "Page 1: the text could not be read (too large)",
+        "Page 1: the lines could not be read (too large)",
+    ]
+    assert result["is_likely_scanned"] is False
+
+
+def test_sheets_above_the_default_limit_of_pypdf_are_read(tmp_path: pathlib.Path):
+    pypdf = pytest.importorskip("pypdf")
+    get_configuration = getattr(pypdf, "get_configuration", None)
+    if not hasattr(get_configuration and get_configuration(), "stream_parsing_work_maximum_count"):
+        pytest.skip("this pypdf has no such limit")
+    page = {"texts_mm": [(20, 20, "PLAN", 8)], "lines_mm": [((10, 10), (50, 10))] * 300}
+    pdf = _write_vector_pdf(tmp_path / "big.pdf", [page])
+    with pypdf.apply_configuration(stream_parsing_work_maximum_count=500):
+        result = drawing_read(str(pdf))
+        assert get_configuration().stream_parsing_work_maximum_count == 500
+    assert "PLAN" in result["pages"][0]["text"]
+    assert result["pages"][0]["vector_line_count"] == 300
 
 
 def test_drawing_read_scanned_pdf_and_error_cases(tmp_path: pathlib.Path):
