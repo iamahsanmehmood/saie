@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — `file_build` No Longer Stores the Folder of a Texture
+- The `.skp` file held the whole path of every texture (`C:\Users\<name>\...\brick.png`), visible to everybody it was shared with. It now holds only the file name; the picture is embedded as before. For files built earlier, use `saie file scrub`.
+
 ### Added — Case Study: the Robie House
 - `examples/robie-house/`: a model built by an AI agent from 25 scanned drawings, with the `.skp` file, pictures, the calibration of every drawing, and `compare.py`, which repeats the measurement.
 
