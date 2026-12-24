@@ -31,9 +31,7 @@ from typing import Any
 
 try:
     from mcp.server.mcpserver import Image as MCPImage
-    from mcp.server.mcpserver import MCPServer
 except ImportError:
-    from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     from mcp.server.fastmcp.utilities.types import Image as MCPImage  # type: ignore[no-redef]
 
 # Ensure src/ is importable when run as a script.
@@ -43,6 +41,7 @@ if _src not in sys.path:
 
 from su_mcp_bridge.core.config import get_config  # noqa: E402
 from su_mcp_bridge.core.logger import get_logger  # noqa: E402
+from su_mcp_bridge.mcp_server.tool_groups import SaieServer  # noqa: E402
 from su_mcp_bridge.transport.ws_client import (  # noqa: E402
     BridgeConnectionError,
     BridgeError,
@@ -57,7 +56,7 @@ log = get_logger(__name__)
 # MCP Server instance
 # ---------------------------------------------------------------------------
 
-mcp = MCPServer(
+mcp = SaieServer(
     "SAIE — SketchUp Automation & Intelligence Engine",
     instructions=(
         "Control SketchUp 2025 for architectural modeling or inspect, build, and export "
@@ -86,6 +85,9 @@ mcp = MCPServer(
         "'construction-systems' (saie://skills/construction-systems), "
         "'lgs-framing' (saie://skills/lgs-framing), and "
         "'takeoff-and-quantities' (saie://skills/takeoff-and-quantities). "
+        "A tool these skills name that is not in your list is an action of a group tool "
+        "(sketchup_query, sketchup_view, sketchup_edit, check, library, file_more): call the "
+        "group with action = that name and args = its values. "
         "Create/modify/delete walls, openings, slabs, roofs, components, "
         "materials, and primitives. Capture views and query model state. "
         "Read/write BIM metadata attributes on any entity. "
@@ -1139,10 +1141,10 @@ def zoom_selection() -> str:
 
 @mcp.tool()
 def pan_view(dx: float = 0.0, dy: float = 0.0, dz: float = 0.0) -> str:
-    """Pan the camera by shifting eye + target by (dx, dy, dz) in world mm.
+    """Pan the camera by shifting eye + target by (dx, dy, dz) in world space.
 
     Args:
-        dx, dy, dz: world-space offset in millimetres
+        dx, dy, dz: world-space offset in inches
     """
     return json.dumps(_call("view.pan", {"dx": dx, "dy": dy, "dz": dz}), indent=2)
 
@@ -1158,8 +1160,8 @@ def set_camera(
     """Set the camera directly. All args optional — omitted fields keep current values.
 
     Args:
-        eye:    [x,y,z] camera position
-        target: [x,y,z] look-at point
+        eye:    [x,y,z] camera position in inches
+        target: [x,y,z] look-at point in inches
         up:     [x,y,z] up vector (default world Z)
         perspective: True for perspective, False for parallel projection
         fov:    field-of-view in degrees (perspective only)
@@ -1180,7 +1182,7 @@ def set_camera(
 
 @mcp.tool()
 def get_camera() -> str:
-    """Read the current camera state (eye, target, up, perspective, fov)."""
+    """Read the current camera state (eye, target, up, perspective, fov). Points in inches."""
     return json.dumps(_call("view.get_camera"), indent=2)
 
 
@@ -1295,7 +1297,7 @@ def create_dimension(
         ai_id: Unique identifier
         start_pt: Start point [x,y,z] in inches
         end_pt: End point [x,y,z] in inches
-        offset_vector: Offset direction [x,y,z] (default [0,-10,0])
+        offset_vector: Offset direction [x,y,z] in inches (default [0,0,10])
     """
     params: dict[str, Any] = {
         "ai_id": ai_id,
@@ -2838,6 +2840,7 @@ def _register_skill_prompts_and_resources() -> None:
             )
 
 
+mcp.add_groups()
 _register_skill_prompts_and_resources()
 
 

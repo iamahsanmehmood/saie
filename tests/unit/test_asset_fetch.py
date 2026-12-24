@@ -800,7 +800,7 @@ def test_asset_mcp_stdio_registers_tools_and_enforces_cc0(tmp_path: pathlib.Path
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "su_mcp_bridge.mcp_server.server"],
-            env=env,
+            env=env | {"SAIE_MCP_TOOLS": "all"},
         )
         async with (
             stdio_client(params) as (read_stream, write_stream),

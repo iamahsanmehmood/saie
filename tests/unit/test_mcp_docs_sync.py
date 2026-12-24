@@ -18,8 +18,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _registered_tool_names() -> list[str]:
-    tools = asyncio.run(mcp.list_tools())
-    return [t.name for t in tools]
+    before, mcp.tool_list = mcp.tool_list, "all"
+    try:
+        return [t.name for t in asyncio.run(mcp.list_tools())]
+    finally:
+        mcp.tool_list = before
 
 
 def _extract_readme_mcp_tools_section(readme_text: str) -> str:

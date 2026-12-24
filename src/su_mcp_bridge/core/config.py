@@ -117,6 +117,11 @@ class SecurityConfig:
 
 
 @dataclass
+class McpConfig:
+    tools: str = "short"  # "short": the most used tools and groups; "all": every tool
+
+
+@dataclass
 class ExperimentalConfig:
     enable_raw_ruby_exec: bool = False
     enable_walkthrough_video: bool = True
@@ -135,6 +140,7 @@ class SaieConfig:
     agents: AgentsConfig = field(default_factory=AgentsConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     security: SecurityConfig = field(default_factory=SecurityConfig)
+    mcp: McpConfig = field(default_factory=McpConfig)
     experimental: ExperimentalConfig = field(default_factory=ExperimentalConfig)
 
     # Provenance — useful for `saie config` to show where each value came from.
@@ -211,6 +217,7 @@ def _apply_env_overrides(cfg: SaieConfig) -> None:
         "agents": cfg.agents,
         "logging": cfg.logging,
         "security": cfg.security,
+        "mcp": cfg.mcp,
         "experimental": cfg.experimental,
     }
     for section_name, dc in sections.items():
@@ -264,6 +271,7 @@ def load_config(path: str | Path | None = None) -> SaieConfig:
         _apply_table(cfg.agents, data.get("agents", {}))
         _apply_table(cfg.logging, data.get("logging", {}))
         _apply_table(cfg.security, data.get("security", {}))
+        _apply_table(cfg.mcp, data.get("mcp", {}))
         _apply_table(cfg.experimental, data.get("experimental", {}))
         cfg.source_path = str(chosen)
 

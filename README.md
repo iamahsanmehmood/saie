@@ -56,7 +56,7 @@ The agent wrote its own Python script to generate the JSON plan, and `saie file 
 
 ### What Ships Today
 
-- **Python MCP server (`saie-mcp`):** registers **93** MCP tools over stdio (or SSE / streamable HTTP) — **23** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
+- **Python MCP server (`saie-mcp`):** registers **93** MCP tools (an AI sees a short list of 19) over stdio (or SSE / streamable HTTP) — **23** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
 - **CLI (`saie`, legacy alias `sb`):** **27** subcommands covering both offline file/drawing/library/asset/check workflows and live SketchUp control.
 - **Ruby SketchUp 2025 plugin:** runs inside SketchUp 2025, listens on `127.0.0.1:9876`, dispatches **67** JSON-RPC methods, and serves an optional local MJPEG viewport stream on `127.0.0.1:9877`.
 - **Shared configuration (`saie.toml`):** read by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
@@ -276,6 +276,8 @@ Optional live-view stream (`http://localhost:9877/`) via `start_live_view` or **
 ## MCP Tools (93)
 
 The MCP server registers **93** tools:
+
+**Short list (the default).** An AI reads every listed tool before it starts. So it sees 19: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 93 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
 
 **File mode (offline `.skp`, no SketchUp needed)**
 `file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view`

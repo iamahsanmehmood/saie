@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Changed — A Shorter Tool List
+- **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- Tools no longer send every reply twice (as text and as `structuredContent`).
+- `set_camera`, `get_camera` and `pan_view` are described with the unit they use: inches.
+
 ### Added — Stairs and Railings in `file_build`
 - **`stair` part (`src/su_mcp_bridge/core/stair_parts.py`, `stair_layout.py`):** straight, with any number of turns (landings or tapered steps), spiral, or free by the outline of every step. As a slab with a sloping underside, solid, or open boards on stringers. The step count follows from the height, or from the floor it leads to.
 - **`railing` part, and `railing` on a stair:** along any level or sloping path, `on` a named floor or climbing `on` a stair of any shape, with bars, rails, glass or nothing between the posts, and any component of the plan as a post.

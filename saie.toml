@@ -113,6 +113,12 @@ localhost_only       = true
 auth_token           = ""
 
 
+[mcp]
+# Which tools an AI sees. "short": the most used ones, and groups for the rest,
+# which leaves the AI more room to work. "all": every tool on its own.
+tools                = "short"      # short | all
+
+
 [experimental]
 # Phase-gated features.
 # Raw Ruby execution is disabled by default (opt-in) and enforced by both the
