@@ -2192,67 +2192,47 @@ def file_view(
     background: str = "#f4f6f8",
     max_triangles: int = 1_000_000,
 ):
-    """Render an offline PNG of a .skp file (no SketchUp, no GPU).
+    """Render a picture of a .skp file (no SketchUp needed).
 
-    Draws the model directly from ``openskp.SkpFile.parse()`` using NumPy and Pillow
-    with a per-pixel depth buffer, front/back material colours, exact per-pixel
-    depth-sorted transparency, simple two-light shading, and scale-aware depth-tested
-    model edges on top. Supports standard parallel views, saved SketchUp scenes
-    (real perspective with near-plane clipping for perspective scenes, parallel for
-    parallel scenes), custom cameras (``eye_mm``, ``target_mm``, ``fov`` /
-    ``ortho_height_mm``), context-preserving zoom (``focus``), ``target``/``tag``
-    isolation, explicit ``hide_tags`` exclusion, and section cuts. Returns the
-    rendered PNG inline (like ``view_snapshot``) alongside JSON metadata containing
-    the exact overall model dimensions in mm. Refuses any ``out_path`` that does not
-    end in ``.png`` or matches the input ``.skp``.
+    Shows standard parallel views, saved scenes, any camera (``eye_mm``, ``target_mm``), a zoom that
+    keeps the surroundings (``focus``), isolated parts (``target``, ``tag``) and section cuts, with
+    materials, transparency and edges. Returns the PNG and JSON with the exact model size in mm.
 
     Args:
-        path: Path to a VFF or classic ``.skp`` file on disk.
-        view: Parallel view preset: ``"top"`` (or ``"plan"``), ``"bottom"``,
-            ``"front"``, ``"back"``, ``"left"``, ``"right"``, or isometric from any
-            corner (``"iso"``/``"iso_se"``, ``"iso_sw"``, ``"iso_ne"``, ``"iso_nw"``,
-            ``"iso_se_bottom"``, ``"iso_sw_bottom"``, ``"iso_ne_bottom"``,
-            ``"iso_nw_bottom"``). Leave empty to use ``scene`` or ``eye_mm`` (defaults
-            to ``"iso_se"`` when both are omitted).
-        scene: Optional saved SketchUp scene name (case-insensitive). Applies the
-            scene's hidden tags/entities and uses its saved camera (real perspective
-            when perspective, parallel when parallel) unless ``view`` or ``eye_mm``
-            overrides the camera.
-        eye_mm: Optional custom camera eye point ``[x, y, z]`` in mm (perspective by
-            default using ``fov``, or parallel when ``ortho_height_mm`` is set).
-        target_mm: Optional custom camera look-at point ``[x, y, z]`` in mm (defaults
-            to ``focus`` centre or visible model centre when ``eye_mm`` is set).
-        up: Optional camera up vector ``[ux, uy, uz]`` (defaults to ``[0, 0, 1]``).
-        fov: Optional vertical field of view in degrees (``1..175``; default ``45``
-            for custom ``eye_mm``, or overrides a perspective ``scene``'s FOV).
-        ortho_height_mm: Optional parallel viewport height in mm (renders in parallel
-            projection instead of perspective).
-        focus: Optional zoom target that **keeps surrounding geometry visible** — either
-            a part/instance/definition name, a 6-number ``[x0, y0, z0, x1, y1, z1]``
-            bounding box in mm, or ``{"min_mm": [...], "max_mm": [...]}``.
-        width: Output image width in pixels (64..4096, default 1024).
-        height: Output image height in pixels (64..4096, default 768).
-        out_path: Optional ``.png`` file path to also save on disk (must end in
-            ``.png`` and must differ from ``path``).
-        target: Optional component/group instance path, name, GUID, definition name,
-            or ``"root"`` to isolate (hides everything else) and zoom to.
-        tag: Optional tag/layer name (case-insensitive) to isolate and zoom to.
-        hide_tags: Optional list of real tag/layer names (case-insensitive) to exclude
-            (e.g. ``["Roof", "Upper Floor"]``). Unknown tag names return an error listing
-            available tags.
-        include_hidden: Include entities/tags marked hidden in the model (default False;
-            tags excluded via ``scene`` or ``hide_tags`` remain hidden).
-        cut_z_mm: Optional horizontal section-cut height in mm (keeps ``z <= cut_z_mm``).
-        cut_plane: Optional general section plane — ``{"normal": [nx, ny, nz],
-            "offset_mm": d}`` (normal is scaled to length 1 before testing
-            ``unit_normal · p <= offset_mm``, so ``offset_mm`` is the signed distance in
-            mm along the unit normal; or pass ``"point_mm": [x, y, z]``), or
-            ``{"axis": "x"|"y"|"z", "value_mm": v, "keep": "below"|"above"}``.
-        show_edges: Draw depth-tested hard model edges on top (default True).
-        show_dimensions: Draw header bar with overall model/target size in mm, bottom
-            scale bar (parallel views), and XYZ triad (default True).
-        background: Background hex colour (default ``"#f4f6f8"``).
-        max_triangles: Triangle ceiling before refusing oversized files (default 1000000).
+        path: Path to the ``.skp`` file.
+        view: ``"top"`` (or ``"plan"``), ``"bottom"``, ``"front"``, ``"back"``, ``"left"``,
+            ``"right"``, or isometric from a corner: ``"iso_se"`` (or ``"iso"``), ``"iso_sw"``,
+            ``"iso_ne"``, ``"iso_nw"``, from below with ``"_bottom"`` added. Default ``"iso_se"``
+            when ``scene`` and ``eye_mm`` are empty too.
+        scene: Name of a saved scene: its hidden tags and entities, and its camera unless ``view``
+            or ``eye_mm`` is given.
+        eye_mm: Camera point ``[x, y, z]``; perspective, or parallel with ``ortho_height_mm``.
+        target_mm: Point to look at ``[x, y, z]`` (default: centre of ``focus`` or of the model).
+        up: Camera up vector (default ``[0, 0, 1]``).
+        fov: Vertical field of view in degrees, 1 to 175 (default 45, or that of the scene).
+        ortho_height_mm: Height of the picture in mm for a parallel camera.
+        focus: Zoom here and **keep the surrounding geometry visible**: a part, instance or
+            definition name, a box ``[x0, y0, z0, x1, y1, z1]`` in mm, or
+            ``{"min_mm": [...], "max_mm": [...]}``.
+        width: Picture width in pixels (64 to 4096).
+        height: Picture height in pixels (64 to 4096).
+        out_path: Also save the picture as this ``.png`` file.
+        target: Show only this part and zoom to it: instance path, name, GUID, definition name, or
+            ``"root"``.
+        tag: Show only this tag and zoom to it.
+        hide_tags: Tags to leave out, e.g. ``["Roof", "Upper Floor"]``. An unknown name returns an
+            error that lists the tags.
+        include_hidden: Also show what is hidden in the model, but not what ``scene`` or
+            ``hide_tags`` hides.
+        cut_z_mm: Horizontal section cut at this height; what is below stays.
+        cut_plane: Any section plane: ``{"axis": "x"|"y"|"z", "value_mm": v, "keep":
+            "below"|"above"}``, or ``{"normal": [nx, ny, nz], "offset_mm": d}`` or with
+            ``"point_mm": [x, y, z]``, which keeps the side the normal points away from
+            (``offset_mm`` is measured along the normal at length 1).
+        show_edges: Draw the model edges.
+        show_dimensions: Draw the model size, a scale bar (parallel views) and the axes.
+        background: Background hex colour.
+        max_triangles: Refuse larger models.
     """
     from su_mcp_bridge.core.file_view import file_view as _file_view
 
@@ -2443,31 +2423,23 @@ def asset_fetch(
     max_mb: float = 500.0,
     overwrite: bool = False,
 ) -> str:
-    """Download a CC0 asset from Poly Haven or ambientCG into a user-specified folder.
+    """Download a CC0 asset from Poly Haven or ambientCG into a folder the user named.
 
-    Verifies the source allowlist (Poly Haven or ambientCG only; refuses 3D Warehouse
-    and any non-CC0 asset), streams files to temporary files in chunks enforcing
-    ``max_mb`` (default 500 MB) against ``Content-Length``, running streamed bytes, and
-    total uncompressed ZIP size, writes ``manifest.json`` (both per-asset and
-    folder-level) with ``source_url``, ``author``, and ``licence`` (``CC0 1.0``), and
-    when ``convert_to_skp=True`` writes a ``.skp`` component (via ``file_import_mesh``
-    for 3D meshes or a 1000×1000 mm swatch component for PBR materials) with
-    ``source_url``, ``author``, and ``licence`` stored in the component's
-    ``saie_asset`` attribute dictionary.
-
-    Never uses a default folder and refuses to overwrite unless ``overwrite=True``.
+    Refuses every other source (also 3D Warehouse) and every other licence. Writes ``manifest.json``
+    with source, author and licence, and a ``.skp`` component of the mesh, or a 1000 x 1000 mm
+    swatch of the material, which carries the same three in its ``saie_asset`` attributes.
 
     Args:
-        asset_id: Exact asset ID from ``asset_search`` (e.g. ``"ArmChair_01"``, ``"Bricks113A"``).
-        source: ``"polyhaven"`` or ``"ambientcg"`` (required).
-        folder: User-given destination folder path (required).
-        resolution: Target texture/mesh resolution — e.g. ``"1k"`` (default), ``"2k"``, ``"4k"``.
-        file_format: Preferred format — ``"auto"`` (default), ``"gltf"``, ``"jpg"``, ``"png"``, etc.
-        convert_to_skp: Convert downloaded mesh (or material swatch) to ``.skp`` (default True).
-        soften_angle_deg: Edge softening angle in degrees passed to ``file_import_mesh`` (default 20.0).
-        skp_format: Output ``.skp`` container format — ``"vff"`` (default) or ``"classic"``.
-        max_mb: Maximum cumulative download / uncompressed ZIP size in MB (default 500.0).
-        overwrite: Allow replacing an existing downloaded asset (default False).
+        asset_id: Exact ID from ``asset_search``, e.g. ``"ArmChair_01"`` or ``"Bricks113A"``.
+        source: ``"polyhaven"`` or ``"ambientcg"``.
+        folder: Destination folder given by the user; there is no default.
+        resolution: ``"1k"``, ``"2k"``, ``"4k"``, ...
+        file_format: ``"auto"``, ``"gltf"``, ``"jpg"``, ``"png"``, ...
+        convert_to_skp: Also write the ``.skp``.
+        soften_angle_deg: Edges flatter than this many degrees are softened.
+        skp_format: ``"vff"`` (SketchUp 2021 and later) or ``"classic"``.
+        max_mb: Largest download, also after unpacking.
+        overwrite: Replace an asset that is already there.
     """
     from su_mcp_bridge.core.asset_fetch import asset_fetch as _asset_fetch
 
@@ -2785,27 +2757,21 @@ def drawing_read(
 ) -> str:
     """Read a PDF or DXF architectural/structural drawing file offline (no SketchUp needed).
 
-    Reads drawing files directly instead of relying only on screenshots/images:
-    - For **PDF** (via ``pypdf``): extracts per-page text, dimension strings, scale notes,
-      title-block fields (sheet number, title, project, scale, revision, date), sheet index
-      entries, paper size, and vector line segments (in mm) where the PDF has vector CAD
-      paths (flagging ``is_likely_scanned: true`` when a PDF has no text or vectors).
-    - For **DXF** (via ``ezdxf``): extracts units, layouts, extents, layers, lines,
-      polylines (``LWPOLYLINE``/``POLYLINE``), ``DIMENSION`` entities (overrides + actual
-      measurements), block definitions and placed ``INSERT`` references (with ``ATTRIB``
-      fields), ``TEXT``/``MTEXT`` annotations, title-block fields, scale notes, and
-      dimension strings.
+    - **PDF**: per page the text, dimension strings, scale notes, title block (sheet number, title,
+      project, scale, revision, date), sheet index, paper size and vector lines in mm of paper.
+      ``is_likely_scanned: true`` means no text and no vectors: use drawing_view.
+    - **DXF**: units, layouts, extents, layers, lines, polylines, dimensions (measured values and
+      overrides), blocks and their placed copies with attributes, texts, title block, scale notes.
 
-    Read-only extraction only; never modifies files or generates geometry.
+    Never changes files or makes geometry.
 
     Args:
-        path: Path to a ``.pdf`` or ``.dxf`` drawing file on disk.
-        pages: Optional list of 1-based page numbers to read (PDF only; omit for all pages).
-        include_vectors: PDF only — extract vector line segments in mm (default True).
-        include_text_positions: PDF only — every text with position, height and angle in the
-            same mm frame as the lines, e.g. to match a dimension to its line (default False).
-        max_entities: Cap on returned entity arrays per category/page (default 500;
-            total counts are always exact).
+        path: Path to a ``.pdf`` or ``.dxf`` file.
+        pages: Page numbers from 1 (PDF only; default all pages).
+        include_vectors: PDF only: the vector lines in mm.
+        include_text_positions: PDF only: every text with position, height and angle in the
+            same mm frame as the lines, e.g. to match a dimension to its line.
+        max_entities: Longest list returned per category and page; total counts are always exact.
     """
     from su_mcp_bridge.core.drawing_read import drawing_read as _drawing_read
 
