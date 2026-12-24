@@ -154,6 +154,6 @@ It spawns `python -m saie`, lists the 19 tools of the [short list](MCP_TOOLS.md#
 | Symptom | Fix |
 |---|---|
 | Host shows `saie` failed to start | Check the host's MCP logs. Most often `saie-mcp` is not on the host's `PATH` — point `command` at your virtual environment's `python` with `args: ["-m", "saie"]`. |
-| Tool calls return `Cannot connect to SketchUp` | The MCP server registers all 93 tools at startup and connects lazily on first bridge-backed tool call (offline `file_*`, `drawing_read`, `library_*`, `asset_*`, `standards_lookup`, and `check_*` tools never connect to SketchUp). Run `saie ping` in a terminal to verify SketchUp 2025 is running and the Ruby plugin loaded. |
+| Tool calls return `Cannot connect to SketchUp` | The MCP server registers all 94 tools at startup and connects lazily on first bridge-backed tool call (offline `file_*`, `drawing_read`, `library_*`, `asset_*`, `standards_lookup`, and `check_*` tools never connect to SketchUp). Run `saie ping` in a terminal to verify SketchUp 2025 is running and the Ruby plugin loaded. |
 | Tool calls time out | Default RPC timeout is 30 s (`ops.batch` auto-scales up to 300 s). Large `deep_scan` calls should use `limit` and `offset` pagination. |
 | Multiple SketchUp instances are open | Pass `SKETCHUP_PORT=<port>` in the server's `env` config to target a specific instance. |

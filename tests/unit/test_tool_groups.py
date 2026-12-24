@@ -151,8 +151,8 @@ def test_wrong_place(sent: list):
     text = _refused("sketchup_query", action="clear_model")
     assert text == "'clear_model' is an action of sketchup_edit, not of sketchup_query"
     assert "call it directly" in _refused("sketchup_edit", action="execute_ruby")
-    assert "Actions: check_rules_list, " in _refused("check", action="stairs")
-    assert "Actions: check_rules_list, " in _refused("check")
+    assert "Actions: file_check, check_rules_list, " in _refused("check", action="stairs")
+    assert "Actions: file_check, check_rules_list, " in _refused("check")
     assert sent == []
 
 
@@ -175,12 +175,12 @@ def test_setting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg = load_config(ROOT / "saie.toml")
     monkeypatch.setattr("su_mcp_bridge.mcp_server.tool_groups.get_config", lambda: cfg)
     monkeypatch.setattr(mcp, "tool_list", None)
-    assert len(_tools()) == 93
+    assert len(_tools()) == 94
     cfg.mcp.tools = "everything"
     assert len(_tools()) == 19
 
 
-@pytest.mark.parametrize(("flags", "count"), [([], 19), (["--tools", "all"], 93)])
+@pytest.mark.parametrize(("flags", "count"), [([], 19), (["--tools", "all"], 94)])
 def test_over_stdio(flags: list[str], count: int):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -199,7 +199,7 @@ def test_over_stdio(flags: list[str], count: int):
             result = await session.call_tool("check_rules_list", {"system": "masonry"})
             assert json.loads(result.content[0].text)["status"] == "ok"
             result = await session.call_tool("check", {"action": "nope"})
-            assert "Actions: check_rules_list" in result.content[0].text
+            assert "Actions: file_check" in result.content[0].text
             assert getattr(result, "is_error", getattr(result, "isError", None))
 
     asyncio.run(run())

@@ -519,6 +519,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_prov.add_argument("path", help="Path to .skp file")
     p_f_prov.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_f_check = file_sub.add_parser("check", help="Find overlapping and floating objects")
+    p_f_check.add_argument("path", help="Path to .skp file")
+    p_f_check.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=5.0,
+        help="Accepted overlap depth and gap width in mm (default: 5)",
+    )
+    p_f_check.add_argument(
+        "--ignore-tag",
+        action="append",
+        default=[],
+        help="Tag whose objects are not reported (repeatable)",
+    )
+    p_f_check.add_argument(
+        "--max-results", type=int, default=50, help="Longest list shown (default: 50)"
+    )
+    p_f_check.add_argument("--json", action="store_true", help="Output raw JSON")
+
     p_f_cmp = file_sub.add_parser(
         "compare", help="Compare two .skp files by names and content (not internal IDs)"
     )
@@ -1678,6 +1697,32 @@ def cmd_file(args):
         for item in result.get("items", []):
             src = item.get("source", {})
             print(f"  [{item.get('kind')}] {item.get('value')}  ({src.get('record', '')})")
+        return
+
+    if subcmd == "check":
+        from su_mcp_bridge.core.file_check import file_check
+
+        result = file_check(
+            args.path,
+            tolerance_mm=args.tolerance_mm,
+            ignore_tags=args.ignore_tag,
+            max_results=args.max_results,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(f"File:      {result['path']}")
+        print(f"Objects:   {result['objects_checked']}")
+        print(f"Clashes:   {result['clash_count']}")
+        for c in result["clashes"]:
+            print(f"  {c['depth_mm']:>7} mm  {c['a']}  <>  {c['b']}")
+        print(f"Floating:  {result['floating_count']}")
+        for f in result["floating"]:
+            gap = f"{f['gap_below_mm']} mm" if f["gap_below_mm"] is not None else "nothing below"
+            more = f" and {f['object_count'] - 1} more" if f["object_count"] > 1 else ""
+            print(f"  {gap:>10}  {f['objects'][0]}{more}")
+        for note in result.get("notes", []):
+            print(f"Note:      {note}")
         return
 
     if subcmd == "compare":

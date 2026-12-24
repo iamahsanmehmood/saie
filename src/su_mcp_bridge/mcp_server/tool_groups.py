@@ -135,9 +135,12 @@ GROUPS: dict[str, Group] = {
         },
     ),
     "check": Group(
-        "Check a .skp file against sourced public construction rules, without SketchUp. "
-        'Advisory only. location such as "US", "Canada", "UK" or "Australia" picks the rules.',
+        "Check a .skp file without SketchUp. file_check finds overlapping and floating objects: "
+        "run it after file_build. The others compare with public construction rules, advisory "
+        'only; location such as "US", "Canada", "UK" or "Australia" picks the rules.',
         {
+            "file_check": "objects that overlap, and objects that touch nothing; tolerance_mm 5; "
+            "ignore_tags [names]; max_results 50",
             "check_rules_list": "the rules and their sources; system all|lgs|timber|concrete|"
             "masonry|openings|floor|roof|...; category all|spacing|size|clearance|bearing|...",
             "check_stud_spacing": "system lgs_wall (steel)|timber_wall|timber_wall_us",

@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **93** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **94** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `drawing_read`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `drawing_read`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -13,7 +13,7 @@ All linear dimensions are in **millimeters**.
 
 ## The Short List
 
-By default an AI sees 19 tools instead of 93, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+By default an AI sees 19 tools instead of 94, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
 
 | Listed | For |
 |---|---|
@@ -23,7 +23,7 @@ By default an AI sees 19 tools instead of 93, which takes about 8,000 tokens ins
 | `sketchup_query` (17) | `scene_summary`, `deep_scan`, `inspect_entity`, `model_info`, `find_entities_by_attribute`, `get_entity_attribute`, `list_entity_dictionaries`, `get_selection`, `get_camera`, `verify_model`, `verify_saved`, `detect_clashes`, `generate_report`, `export_model_json`, `live_view_status`, `ping`, `hello` |
 | `sketchup_view` (19) | `capture_view`, `capture_canonical`, `capture_view_to_dir`, `capture_hq_render`, `generate_walkthrough`, `set_camera`, `orbit_view`, `pan_view`, `zoom_view`, `zoom_extents`, `zoom_selection`, `select_entity`, `deselect_entity`, `clear_selection`, `isolate_entity`, `show_all`, `start_live_view`, `stop_live_view`, `configure_live_view` |
 | `sketchup_edit` (28) | `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
-| `check` (6) | `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
+| `check` (7) | `file_check`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
 | `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
 | `file_more` (6) | `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
 
@@ -35,7 +35,7 @@ A group takes the name of an `action` and its values in `args`:
 
 Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
 
-`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 93 tools instead of the groups. Each of the 93 also answers to its own name when it is not listed.
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 94 tools instead of the groups. Each of the 94 also answers to its own name when it is not listed.
 
 If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
@@ -375,6 +375,18 @@ Export a `.skp` file through OpenSKP's public exporters without SketchUp. Suppor
 
 ### `file_provenance(path)`
 Return OpenSKP's provenance report (`openskp.provenance_report(path).to_dict()`): file format, SketchUp save version, file GUID, stored provenance items with source record paths (timestamps, save clients, embedded file paths, geolocation, plugin dictionaries), and path-derived summary.
+
+### `file_check(path, tolerance_mm=5.0, ignore_tags=None, max_results=50)`
+Find two faults that are easy to miss in a picture. `clashes` lists objects that occupy the same space, deepest first, with `depth_mm`, `volume_l`, `bounds_mm` and both tags. It compares cross-sections of the real solids, not boxes, so a chair under a table is fine. `floating` lists objects that touch nothing which leads to the rest of the model, with `gap_below_mm` and what is below (`null`: nothing). Objects at the lowest level of the main group are left out, because the ground is often not modelled. `clashes_by_tags` gives the counts per pair of tags.
+
+An object is a component up to 5 m wide with all its parts, or else a single body; parts of one object are not checked against each other. Bodies that are not closed solids are not checked for overlaps, and `notes` says how many there are. Not every hit is a mistake: a post cast into a slab overlaps on purpose.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | Path to `.skp` file on disk |
+| `tolerance_mm` | float | `5.0` | Overlaps up to this depth and gaps up to this width are accepted |
+| `ignore_tags` | list[str] \| None | `None` | Tags whose objects are not reported; they still support others |
+| `max_results` | int | `50` | Longest list returned; the counts are always complete |
 
 ### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5)`
 Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, `definitions` (`added`, `removed`, `changed`, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).

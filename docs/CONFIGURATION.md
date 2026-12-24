@@ -159,7 +159,7 @@ All nine sections below are parsed and exposed by `saie.get_config()` (Python) a
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `tools` | string | `"short"` | Which tools an AI sees. `"short"`: 19, the most used ones and [six groups](MCP_TOOLS.md#the-short-list) for the rest. `"all"`: all 93 on their own. Same as `SAIE_MCP_TOOLS` and `saie-mcp --tools`. Restart the MCP server after a change. |
+| `tools` | string | `"short"` | Which tools an AI sees. `"short"`: 19, the most used ones and [six groups](MCP_TOOLS.md#the-short-list) for the rest. `"all"`: all 94 on their own. Same as `SAIE_MCP_TOOLS` and `saie-mcp --tools`. Restart the MCP server after a change. |
 
 ### `[experimental]` — Feature flags
 
