@@ -115,9 +115,9 @@ TOOLS: list[ToolDef] = [
         method="ops.dimension.create",
         params_schema={
             "ai_id": {"type": "string", "required": True},
-            "start_pt": {"type": "array", "required": True, "unit": "inches"},
-            "end_pt": {"type": "array", "required": True, "unit": "inches"},
-            "offset_vector": {"type": "array", "default": [0, 0, 10], "unit": "inches"},
+            "start_pt": {"type": "array", "required": True, "unit": "mm"},
+            "end_pt": {"type": "array", "required": True, "unit": "mm"},
+            "offset_vector": {"type": "array", "default": [0, 0, 250], "unit": "mm"},
         },
     ),
     # --- View Capture ---

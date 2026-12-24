@@ -58,7 +58,7 @@ GROUPS: dict[str, Group] = {
             "get_entity_attribute": "without key: the whole dictionary",
             "list_entity_dictionaries": "",
             "get_selection": "",
-            "get_camera": "points in INCHES",
+            "get_camera": "",
             "verify_model": "expected_ids: list of ai_id",
             "verify_saved": 'saves a copy and compares it; expected e.g. {"definitions": '
             '{"Door": 2}, "materials": ["Oak"], "tags": [...], "bounds_mm": {"size": [x, y, z]}}',
@@ -81,9 +81,9 @@ GROUPS: dict[str, Group] = {
             "capture_view_to_dir": "",
             "capture_hq_render": "",
             "generate_walkthrough": "video; preset orbit|flythrough|cinematic",
-            "set_camera": "eye and target [x, y, z] in INCHES; fov in degrees",
+            "set_camera": "eye and target [x, y, z]; fov in degrees",
             "orbit_view": "degrees",
-            "pan_view": "in INCHES",
+            "pan_view": "",
             "zoom_view": "below 1 zooms in",
             "zoom_extents": "",
             "zoom_selection": "",
@@ -117,7 +117,7 @@ GROUPS: dict[str, Group] = {
             "delete_component": "",
             "create_primitive": "kind box|pyramid with dimensions {width_mm, depth_mm, height_mm}, "
             "cylinder|cone {radius_mm, height_mm}, sphere {radius_mm}; position_mm [x, y, z]",
-            "create_dimension": "points [x, y, z] in INCHES",
+            "create_dimension": "points [x, y, z]; offset_vector: how far the line stands off",
             "delete_entity": "anything with an ai_id",
             "upsert_material": 'color_hex "RRGGBB" without #; alpha 0-1',
             "assign_material": "target_ids: list of ai_id",
@@ -184,7 +184,7 @@ GROUP_OF = {action: name for name, group in GROUPS.items() for action in group.a
 
 _HOW = (
     'Give the name of an action and its values in args, e.g. {"action": "%s", "args": {...}}. '
-    '"?" marks what can be left out, sizes are in mm unless it says INCHES. Action "help" with args '
+    '"?" marks what can be left out, sizes and points are in mm. Action "help" with args '
     '{"action": "<name>"} explains one in full.'
 )
 

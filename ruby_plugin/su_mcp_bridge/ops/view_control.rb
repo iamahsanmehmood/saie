@@ -10,8 +10,18 @@ module SUMCPBridge
     # entities is part of the undo stack.
     module ViewControl
       DICT = 'su_mcp_bridge'.freeze
+      MM_PER_IN = 25.4
 
       class << self
+        # Requests and replies are in mm, SketchUp works in inches.
+        def point_from_mm(mm)
+          Geom::Point3d.new(*mm.map { |v| v.to_f / MM_PER_IN })
+        end
+
+        def mm_from_point(point)
+          point.to_a.map { |v| (v * MM_PER_IN).round(3) }
+        end
+
         # ─── Camera ───────────────────────────────────────────────────────
 
         # Orbit the camera around its current target point.
@@ -47,7 +57,7 @@ module SUMCPBridge
           new_cam.fov = cam.fov if cam.perspective?
           view.camera = new_cam
 
-          { 'status' => 'ok', 'eye' => new_eye.to_a, 'target' => target.to_a }
+          { 'status' => 'ok', 'eye' => mm_from_point(new_eye), 'target' => mm_from_point(target) }
         end
 
         # Zoom by factor. <1 zooms in, >1 zooms out.
@@ -72,14 +82,14 @@ module SUMCPBridge
           { 'status' => 'ok', 'count' => sel.size }
         end
 
-        # Pan: shift eye + target by the same vector in world coordinates.
+        # Pan: shift eye + target by the same vector in world coordinates (mm).
         def pan(params)
           dx = params['dx'].to_f
           dy = params['dy'].to_f
           dz = params['dz'].to_f
           view = Sketchup.active_model.active_view
           cam = view.camera
-          vec = Geom::Vector3d.new(dx, dy, dz)
+          vec = Geom::Vector3d.new(dx / MM_PER_IN, dy / MM_PER_IN, dz / MM_PER_IN)
           new_cam = Sketchup::Camera.new(cam.eye.offset(vec), cam.target.offset(vec), cam.up)
           new_cam.perspective = cam.perspective?
           new_cam.fov = cam.fov if cam.perspective?
@@ -87,26 +97,27 @@ module SUMCPBridge
           { 'status' => 'ok', 'delta' => [dx, dy, dz] }
         end
 
-        # Set camera directly — eye/target/up arrays + perspective/fov flags.
+        # Set camera directly — eye/target (mm), up, perspective/fov flags.
         def set_camera(params)
           view = Sketchup.active_model.active_view
           cam = view.camera
-          eye    = params['eye']    ? Geom::Point3d.new(*params['eye'])    : cam.eye
-          target = params['target'] ? Geom::Point3d.new(*params['target']) : cam.target
+          eye    = params['eye']    ? point_from_mm(params['eye'])    : cam.eye
+          target = params['target'] ? point_from_mm(params['target']) : cam.target
           up     = params['up']     ? Geom::Vector3d.new(*params['up'])    : cam.up
           new_cam = Sketchup::Camera.new(eye, target, up)
           new_cam.perspective = params['perspective'] if params.key?('perspective')
           new_cam.fov = params['fov'].to_f if params['fov']
           view.camera = new_cam
-          { 'status' => 'ok', 'eye' => eye.to_a, 'target' => target.to_a, 'up' => up.to_a }
+          { 'status' => 'ok', 'eye' => mm_from_point(eye), 'target' => mm_from_point(target),
+            'up' => up.to_a }
         end
 
-        # Read current camera state.
+        # Read current camera state; eye and target in mm.
         def get_camera(_params)
           cam = Sketchup.active_model.active_view.camera
           {
-            'eye'         => cam.eye.to_a,
-            'target'      => cam.target.to_a,
+            'eye'         => mm_from_point(cam.eye),
+            'target'      => mm_from_point(cam.target),
             'up'          => cam.up.to_a,
             'perspective' => cam.perspective?,
             'fov'         => (cam.perspective? ? cam.fov : nil)
