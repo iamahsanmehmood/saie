@@ -289,6 +289,7 @@ Default sizes are for drawing. Nothing here checks a building code, fire safety 
   "hidden_tags": ["Helpers"]
 }
 ```
+- `fov` is for a perspective view, in degrees. A parallel view (`"perspective": false`) needs `ortho_height` instead: the height of the picture in the plan's units, for example `12000` for a house 10 m high. Without it the view is about 5 m high.
 
 ---
 

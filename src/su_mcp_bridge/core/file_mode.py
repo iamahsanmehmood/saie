@@ -4201,6 +4201,19 @@ def _check_built_plan_geometry(
                 }
         return non_solid_entry, doubled
 
+    def _volume(faces: list[dict[str, Any]]) -> float:
+        # Six times the volume; the loops of a closed solid run counter-clockwise from outside.
+        total = 0.0
+        ox, oy, oz = faces[0]["points"][0]
+        for f in faces:
+            for loop in [f["points"], *(f.get("holes") or [])]:
+                pts = [(x - ox, y - oy, z - oz) for x, y, z in loop]
+                (ax, ay, az) = pts[0]
+                for (bx, by, bz), (cx, cy, cz) in zip(pts[1:], pts[2:], strict=False):
+                    total += ax * (by * cz - bz * cy)
+                    total += ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+        return total
+
     def _check_dup_instances(owner_name: str, insts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen_inst: dict[tuple[Any, ...], list[tuple[int, str]]] = {}
         for idx, inst in enumerate(insts):
@@ -4229,6 +4242,7 @@ def _check_built_plan_geometry(
     checked_defs = 0
     solid_defs = 0
     non_solids: list[dict[str, Any]] = []
+    inside_out: list[str] = []
     doubled_faces: list[dict[str, Any]] = []
     dup_instances: list[dict[str, Any]] = []
 
@@ -4240,6 +4254,8 @@ def _check_built_plan_geometry(
             ns, df = _check_face_set(def_name, d_spec["faces"], check_solid=True)
             if ns is None:
                 solid_defs += 1
+                if _volume(d_spec["faces"]) < 0:
+                    inside_out.append(def_name)
             else:
                 non_solids.append(ns)
             doubled_faces.extend(df)
@@ -4257,6 +4273,14 @@ def _check_built_plan_geometry(
         warnings.append(f"Definition {item['name']!r} is not a closed solid ({item['reason']}).")
     if len(non_solids) > max_items:
         warnings.append(f"... and {len(non_solids) - max_items} more non-solid definition(s).")
+
+    for name in inside_out[:max_items]:
+        warnings.append(
+            f"Definition {name!r} is inside out: its faces point inwards and show their back side. "
+            "Reverse the point order of every face."
+        )
+    if len(inside_out) > max_items:
+        warnings.append(f"... and {len(inside_out) - max_items} more inside-out definition(s).")
 
     for item in doubled_faces[:max_items]:
         idxs = ", ".join(str(i) for i in item["face_indices"])
@@ -4281,6 +4305,8 @@ def _check_built_plan_geometry(
         "solid_definitions": solid_defs,
         "non_solid_count": len(non_solids),
         "non_solid_definitions": non_solids[:max_items],
+        "inside_out_count": len(inside_out),
+        "inside_out_definitions": inside_out[:max_items],
         "doubled_face_count": len(doubled_faces),
         "doubled_faces": doubled_faces[:max_items],
         "duplicate_instance_count": len(dup_instances),
