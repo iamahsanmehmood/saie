@@ -54,6 +54,12 @@ The agent wrote its own Python script to generate the JSON plan, and `saie file 
 
 <sub>Film music: "Horizons" by Scott Buckley, www.scottbuckley.com.au, CC BY 4.0.</sub>
 
+### Case Study: a House from 25 Scanned Drawings
+
+[![The Robie House, built by an AI agent from scanned drawings](examples/robie-house/images/house.jpg)](https://openskp.com/blog/robie-house-from-25-drawings.html)
+
+An AI agent read the 1963 survey drawings of Frank Lloyd Wright's Robie House, built it as a `.skp` file with SAIE, and measured the result against the sheets: 95 % of the edges on the main floor plan lie within 50 mm of a drawn line (9 % would by chance). [Watch the film and read the story](https://openskp.com/blog/robie-house-from-25-drawings.html), or open the [case study](examples/robie-house/README.md) with the model, the drawings and a script that repeats the measurement.
+
 ### What Ships Today
 
 - **Python MCP server (`saie-mcp`):** registers **96** MCP tools (an AI sees a short list of 20) over stdio (or SSE / streamable HTTP) — **26** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
