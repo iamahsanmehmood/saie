@@ -10,9 +10,12 @@ All notable changes to this project will be documented in this file.
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
 
 ### Changed — A Shorter Tool List
-- **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- **An AI now sees 19 tools instead of 94 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 81 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
+
+### Added — Find Overlapping and Floating Objects (`file_check`)
+- New MCP tool `file_check` (in the group `check`) and `saie file check <path>`, without SketchUp. It finds objects that occupy the same space, measured with cross-sections of the real solids instead of boxes, and objects that touch nothing which leads to the rest of the model.
 
 ### Added — Stairs and Railings in `file_build`
 - **`stair` part (`src/su_mcp_bridge/core/stair_parts.py`, `stair_layout.py`):** straight, with any number of turns (landings or tapered steps), spiral, or free by the outline of every step. As a slab with a sloping underside, solid, or open boards on stringers. The step count follows from the height, or from the floor it leads to.

@@ -2137,6 +2137,37 @@ def file_import_mesh(
 
 
 @mcp.tool()
+def file_check(
+    path: str,
+    tolerance_mm: float = 5.0,
+    ignore_tags: list[str] | None = None,
+    max_results: int = 50,
+) -> str:
+    """Find overlapping and floating objects in a .skp file (no SketchUp). Use after file_build.
+
+    - ``clashes``: two objects in the same space (a cupboard that stands in a wall), measured
+      with cross-sections of the real solids, deepest first, with place, depth and tags.
+    - ``floating``: objects that touch nothing which leads to the rest of the model (a car
+      above the road), with the gap below them.
+
+    An object is a component up to 5 m wide with all its parts, or else a single body. Not every
+    hit is a mistake: a post cast into a slab overlaps on purpose.
+
+    Args:
+        path: Path to a ``.skp`` file on disk.
+        tolerance_mm: Overlaps up to this depth and gaps up to this width are accepted.
+        ignore_tags: Tags whose objects are not reported; they still support others.
+        max_results: Longest list returned. The counts are always complete.
+    """
+    from su_mcp_bridge.core.file_check import file_check as _file_check
+
+    result = _file_check(
+        path, tolerance_mm=tolerance_mm, ignore_tags=ignore_tags, max_results=max_results
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
 def file_view(
     path: str,
     view: str = "",

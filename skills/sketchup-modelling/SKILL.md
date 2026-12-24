@@ -141,6 +141,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
    - **Offline file mode (build → look → fix → look again):**
      - **Inspect data:** run `file_info`, `file_quantities`, and `file_tree` (or `file_inspect` on key definitions) to confirm bounds, closed-solid status, instance counts, materials, and tags.
      - **Look at the model from multiple angles:** call `file_view` (or `saie file view`) for exterior corners (`iso_se`, `iso_nw`), elevations (`front`, `back`, `left`, `right`), floor plans (`top` with `cut_z_mm`), saved scenes (`scene="Roof off"` / `scene="Ground floor"`), and tag cutaways (`hide_tags=["Roof", "Upper Floor"]`) so every room, opening, stair, and roof junction is actually seen—not assumed.
+     - **Check what a picture hides:** call `file_check` (through the group `check`, or `saie file check`). It lists objects that overlap and objects that float. Decide for each whether it is meant.
      - **Fix and look again:** whenever a picture shows a defect (floating part, reversed face colour, blocked opening, slab edge showing through a facade, misaligned roof, or missing interior piece), fix the plan, rebuild with `overwrite=True` (`--overwrite`), and re-run `file_view` on the affected views until every view is clean.
 5. **Respect safety defaults:** `execute_ruby` is disabled by default; prefer declarative tools and only use raw Ruby if the user explicitly opted in and no standard tool covers the operation.
 
