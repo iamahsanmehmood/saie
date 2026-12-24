@@ -2819,6 +2819,126 @@ def drawing_read(
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
+@mcp.tool()
+def drawing_view(
+    path: str,
+    page: int = 1,
+    region: list[float] | None = None,
+    calibration: dict[str, Any] | None = None,
+    width: int = 1400,
+    grid: bool = True,
+    lines: bool = False,
+    min_line_mm: float = 5.0,
+    max_lines: int = 200,
+    out_path: str = "",
+):
+    """Look at a drawing sheet, also a scan, with a measured grid on it (PDF or picture).
+
+    Start with a whole page, then zoom in with region until every dimension can be read. Positions
+    are mm of paper from the top left corner. With calibration the grid shows mm of the building.
+
+    Args:
+        path: .pdf, .tif, .png or .jpg file.
+        page: Page of the file, from 1.
+        region: [left, top, right, bottom] in mm of paper; default the whole page.
+        calibration: {"points": [{"sheet": [x, y], "model": [u, v]}, ...]}, points whose place in
+            the building you know, such as grid crossings: 2 or, better, 3 to 6 far apart. One is
+            enough with "scale": 100 (for 1:100).
+        width: Width of the picture in pixels.
+        grid: Draw the grid.
+        lines: Also list the straight lines along the sheet with exact positions, longest first.
+        min_line_mm: Shortest line listed, in mm of paper.
+        max_lines: Longest list returned; line_count is always complete.
+        out_path: Also save the picture as this .png file.
+    """
+    from su_mcp_bridge.core.drawing_view import drawing_view as _drawing_view
+
+    result = _drawing_view(
+        path,
+        page=page,
+        region=region,
+        calibration=calibration,
+        width=width,
+        grid=grid,
+        lines=lines,
+        min_line_mm=min_line_mm,
+        max_lines=max_lines,
+        out_path=out_path,
+    )
+    return _picture_and_json(result)
+
+
+@mcp.tool()
+def drawing_compare(
+    drawing: str,
+    model: str,
+    calibration: dict[str, Any],
+    page: int = 1,
+    view: str = "top",
+    cut_mm: float | None = None,
+    tags: list[str] | None = None,
+    hide_tags: list[str] | None = None,
+    region: list[float] | None = None,
+    good_mm: float = 20.0,
+    reach_mm: float = 150.0,
+    min_edge_mm: float = 150.0,
+    max_results: int = 30,
+    width: int = 1600,
+    out_path: str = "",
+):
+    """Lay a .skp model over a plan, section or elevation and measure how well it fits.
+
+    Works with scans and CAD sheets. Returns the overlay picture, the share of edges that lie on
+    a drawn line, and the edges that do not, with the move that would put them there.
+    by_chance_percent says how much would match in a wrong place: trust only what is well above.
+
+    Args:
+        drawing: The sheet, as in drawing_view.
+        model: Path to the .skp file.
+        calibration: As in drawing_view. Model points are [x, y] for a plan, [x, z] for front and
+            back, [y, z] for left and right.
+        page: Page of the drawing.
+        view: top (plan), front, back, left or right.
+        cut_mm: Height of the cut for a plan (floor + 1200), or its place for a section. Without
+            it the visible edges are compared, as in an elevation.
+        tags: Compare only these tags, for example the walls.
+        hide_tags: Leave out these tags, for example trees and furniture.
+        region: Compare only this part of the sheet, [left, top, right, bottom] in mm of paper.
+        good_mm: Shown green up to this distance, and listed under "off" beyond it.
+        reach_mm: How far to look for a line.
+        min_edge_mm: Shorter edges are left out.
+        max_results: Longest list under "off".
+        width: Width of the picture in pixels.
+        out_path: Also save the picture as this .png file.
+    """
+    from su_mcp_bridge.core.drawing_compare import drawing_compare as _drawing_compare
+
+    result = _drawing_compare(
+        drawing,
+        model,
+        calibration,
+        page=page,
+        view=view,
+        cut_mm=cut_mm,
+        tags=tags,
+        hide_tags=hide_tags,
+        region=region,
+        good_mm=good_mm,
+        reach_mm=reach_mm,
+        min_edge_mm=min_edge_mm,
+        max_results=max_results,
+        width=width,
+        out_path=out_path,
+    )
+    return _picture_and_json(result)
+
+
+def _picture_and_json(result: dict[str, Any]) -> Any:
+    png = result.pop("png_bytes", None)
+    text = json.dumps(result, indent=2, ensure_ascii=False)
+    return text if png is None else [MCPImage(data=png, format="png"), text]
+
+
 # ===========================================================================
 # DOMAIN SKILLS — MCP PROMPTS & RESOURCES
 # ===========================================================================

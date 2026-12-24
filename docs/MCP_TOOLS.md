@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **94** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **96** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `drawing_read`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `drawing_read`, `drawing_view`, `drawing_compare`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -13,17 +13,17 @@ All linear dimensions are in **millimeters**.
 
 ## The Short List
 
-By default an AI sees 19 tools instead of 94, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+By default an AI sees 20 tools instead of 96, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
 
 | Listed | For |
 |---|---|
 | `file_build`, `file_view`, `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_compare`, `file_export` | `.skp` files on disk |
-| `drawing_read`, `standards_lookup` | Drawings and building standards |
+| `drawing_read`, `drawing_view`, `standards_lookup` | Drawings and building standards |
 | `asset_fetch`, `execute_ruby`, `view_snapshot` | Download an asset, run Ruby, look at the open model |
 | `sketchup_query` (17) | `scene_summary`, `deep_scan`, `inspect_entity`, `model_info`, `find_entities_by_attribute`, `get_entity_attribute`, `list_entity_dictionaries`, `get_selection`, `get_camera`, `verify_model`, `verify_saved`, `detect_clashes`, `generate_report`, `export_model_json`, `live_view_status`, `ping`, `hello` |
 | `sketchup_view` (19) | `capture_view`, `capture_canonical`, `capture_view_to_dir`, `capture_hq_render`, `generate_walkthrough`, `set_camera`, `orbit_view`, `pan_view`, `zoom_view`, `zoom_extents`, `zoom_selection`, `select_entity`, `deselect_entity`, `clear_selection`, `isolate_entity`, `show_all`, `start_live_view`, `stop_live_view`, `configure_live_view` |
 | `sketchup_edit` (28) | `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
-| `check` (7) | `file_check`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
+| `check` (8) | `file_check`, `drawing_compare`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
 | `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
 | `file_more` (6) | `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
 
@@ -35,7 +35,7 @@ A group takes the name of an `action` and its values in `args`:
 
 Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
 
-`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 94 tools instead of the groups. Each of the 94 also answers to its own name when it is not listed.
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 96 tools instead of the groups. Each of the 96 also answers to its own name when it is not listed.
 
 If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
@@ -534,7 +534,7 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 
 ---
 
-## Drawing File Reader (no SketchUp needed) (1)
+## Drawings (no SketchUp needed) (3)
 
 Offline architectural and structural drawing reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only extraction; never modifies files or generates geometry.
 
@@ -548,6 +548,46 @@ Read a `.pdf` or `.dxf` drawing file directly instead of relying only on screens
 | `include_vectors` | bool | `True` | PDF only: extract vector line segments (in mm) when present |
 | `include_text_positions` | bool | `False` | PDF only: `text_items` per page, every text with `x`, `y`, `height_mm` and `angle_deg` in the same frame as the vector lines, for example to match a dimension to its line |
 | `max_entities` | int | `500` | Cap on returned entity arrays per category/page (total counts are always exact) |
+
+### `drawing_view(path, page=1, region=None, calibration=None, width=1400, grid=True, lines=False, min_line_mm=5.0, max_lines=200, out_path="")`
+Show any part of a PDF page, a scan or a photo with a measured grid. Start with the whole page, then zoom in with `region` until the dimensions can be read. Positions are mm of paper from the top left corner; with a `calibration` the grid shows mm of the building.
+
+**Calibration:** `{"points": [{"sheet": [x, y], "model": [u, v]}, ...]}`, points whose place in the building you know, such as grid crossings. Two give scale, rotation and place. Three or more also take out the stretch of paper and scanner, and `largest_point_error_mm` shows a wrong point. One is enough together with `"scale": 100`.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | PDF, TIFF, PNG or JPEG |
+| `page` | int | `1` | Page of the file |
+| `region` | list[float] \| None | `None` | `[left, top, right, bottom]` in mm of paper |
+| `calibration` | dict \| None | `None` | See above |
+| `width` | int | `1400` | Picture width in pixels |
+| `grid` | bool | `True` | Draw the grid |
+| `lines` | bool | `False` | Also list the straight lines along the sheet with exact positions, longest first; with a calibration also in mm of the building |
+| `min_line_mm` | float | `5.0` | Shortest line listed, in mm of paper |
+| `max_lines` | int | `200` | Longest list returned |
+| `out_path` | str | `""` | Also save the picture as PNG |
+
+### `drawing_compare(drawing, model, calibration, page=1, view="top", cut_mm=None, tags=None, hide_tags=None, region=None, good_mm=20.0, reach_mm=150.0, min_edge_mm=150.0, max_results=30, width=1600, out_path="")`
+Lay a `.skp` model over a sheet and measure how far each of its edges is from a drawn line in the same direction. Works with scans. The picture shows edges green (within `good_mm`), orange (farther) or red (no line).
+
+- `on_a_line_percent`: how much of the edge length lies on a drawn line, within the thickness of that line (`drawn_line_mm`). A drawing is not more exact than its lines are thick.
+- `within_mm_percent`: how much lies within 5, 10, 20, 50 and 100 mm of the middle of a line.
+- `by_chance_percent`: the same edges measured in wrong places. A sheet full of brick courses has a line near everything; trust only what is well above this.
+- `typical_shift_mm`: not zero means the calibration is off. `off`: the edges to look at, with the move that would put each on its line.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `drawing`, `page`, `region` | | | The sheet, as in `drawing_view` |
+| `model` | str | *(required)* | Path to the `.skp` file |
+| `calibration` | dict | *(required)* | Model points are `[x, y]` for a plan, `[x, z]` for front and back, `[y, z]` for left and right |
+| `view` | str | `"top"` | `top`, `bottom`, `front`, `back`, `left` or `right` |
+| `cut_mm` | float \| None | `None` | Height of the cut for a plan, or its place for a section. Without it the visible edges are compared, as in an elevation |
+| `tags`, `hide_tags` | list[str] \| None | `None` | Compare only these tags, or all but these |
+| `good_mm` | float | `20.0` | Accepted distance |
+| `reach_mm` | float | `150.0` | How far to look for a line |
+| `min_edge_mm` | float | `150.0` | Shorter edges are left out |
+| `max_results` | int | `30` | Longest list under `off` |
+| `width`, `out_path` | | | As in `drawing_view` |
 
 ---
 

@@ -36,6 +36,7 @@ dependencies = [
     "pillow>=10.0.0",
     "ezdxf>=1.1.0",
     "pypdf>=4.0.0",
+    "pypdfium2>=4.30",
     "openskp>=1.8.0",
     "numpy>=2.2.6",
     "mapbox_earcut>=1.0",

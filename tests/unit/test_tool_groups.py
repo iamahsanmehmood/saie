@@ -22,8 +22,8 @@ mcp = server.mcp
 ROOT = Path(__file__).resolve().parents[2]
 ON_THEIR_OWN = {
     *("file_build", "file_view", "file_info", "file_tree", "file_inspect", "file_quantities"),
-    *("file_compare", "file_export", "drawing_read", "standards_lookup", "asset_fetch"),
-    *("execute_ruby", "view_snapshot"),
+    *("file_compare", "file_export", "drawing_read", "drawing_view", "standards_lookup"),
+    *("asset_fetch", "execute_ruby", "view_snapshot"),
 }
 
 
@@ -152,8 +152,8 @@ def test_wrong_place(sent: list):
     text = _refused("sketchup_query", action="clear_model")
     assert text == "'clear_model' is an action of sketchup_edit, not of sketchup_query"
     assert "call it directly" in _refused("sketchup_edit", action="execute_ruby")
-    assert "Actions: file_check, check_rules_list, " in _refused("check", action="stairs")
-    assert "Actions: file_check, check_rules_list, " in _refused("check")
+    assert "Actions: file_check, drawing_compare, " in _refused("check", action="stairs")
+    assert "Actions: file_check, drawing_compare, " in _refused("check")
     assert sent == []
 
 
@@ -176,12 +176,12 @@ def test_setting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg = load_config(ROOT / "saie.toml")
     monkeypatch.setattr("su_mcp_bridge.mcp_server.tool_groups.get_config", lambda: cfg)
     monkeypatch.setattr(mcp, "tool_list", None)
-    assert len(_tools()) == 94
+    assert len(_tools()) == 96
     cfg.mcp.tools = "everything"
-    assert len(_tools()) == 19
+    assert len(_tools()) == 20
 
 
-@pytest.mark.parametrize(("flags", "count"), [([], 19), (["--tools", "all"], 94)])
+@pytest.mark.parametrize(("flags", "count"), [([], 20), (["--tools", "all"], 96)])
 def test_over_stdio(flags: list[str], count: int):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
