@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — No Hang with the Older MCP Library on Windows
+- With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
+
 ### Changed — A Shorter Tool List
 - **An AI now sees 19 tools instead of 93 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 13 tools as before and six groups that run the other 80 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).

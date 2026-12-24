@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -203,3 +204,20 @@ def test_over_stdio(flags: list[str], count: int):
             assert getattr(result, "is_error", getattr(result, "isError", None))
 
     asyncio.run(run())
+
+
+def test_server_input_is_out_of_the_way():
+    """Descriptor 0 is free while the server reads, and in place again afterwards."""
+    code = """
+import os, sys
+from su_mcp_bridge.mcp_server.tool_groups import private_stdin
+with private_stdin():
+    print(os.read(0, 9), sys.stdin.buffer.readline())
+    import numpy
+print(os.read(0, 4))
+"""
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    done = subprocess.run(
+        [sys.executable, "-c", code], input=b"one\n", capture_output=True, env=env, timeout=60
+    )
+    assert done.stdout.split() == [b"b''", b"b'one\\n'", b"b''"], done.stderr
