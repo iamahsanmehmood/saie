@@ -59,7 +59,8 @@ class Surfaces:
         hit = (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
         z = a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2])
         which, tri, z = which[hit], tri[hit], z[hit]
-        order = np.lexsort((z, which))
+        # At the same height the top of what is below comes first, then the underside of the next
+        order = np.lexsort((-self.side[tri], z.round(2), which))
         which, tri, z = which[order], tri[order], z[order]
         ends = np.searchsorted(which, np.arange(len(points) + 1))
         return [
