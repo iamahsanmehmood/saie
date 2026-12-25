@@ -634,6 +634,10 @@ def test_textured_materials_map_real_size_mm_on_shapes(tmp_path: pathlib.Path, f
     brick_mats = [m for m in model.materials if m.name == "Brick"]
     assert len(brick_mats) == 1
     assert brick_mats[0].texture is not None
+    # Only the file name: the folder would show the author's own folders to everybody.
+    assert brick_mats[0].texture.filename == "brick_pattern.png"
+    paths = [i for i in openskp.provenance_report(str(out_skp)).items if i.kind.endswith("_path")]
+    assert not [i for i in paths if tmp_path.name in str(i.value)]
     assert math.isclose(brick_mats[0].texture.width, 600.0 / 25.4, rel_tol=1e-4)
     assert math.isclose(brick_mats[0].texture.height, 300.0 / 25.4, rel_tol=1e-4)
 

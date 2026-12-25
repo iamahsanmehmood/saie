@@ -4464,6 +4464,8 @@ def file_build(
             if m["texture"] is not None:
                 tex = m["texture"]
                 tex_kwargs: dict[str, Any] = {
+                    # openskp up to 1.11.0 stores the whole path when no name is given.
+                    "filename": pathlib.Path(tex["path"]).name,
                     "applied_width": tex["applied_width_in"],
                     "applied_height": tex["applied_height_in"],
                     "opacity": m["opacity"],
