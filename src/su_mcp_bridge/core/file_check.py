@@ -7,6 +7,9 @@ Two faults that are easy to miss in a picture and hard to see in numbers:
 * **Floating objects:** objects that touch nothing which leads to the rest of the model (a car
   that hovers above the road). Objects at the lowest level of the main group are not reported,
   because the ground is often not modelled.
+* **Hovering walls:** heavy, tall objects that stand on nothing, a little above what should carry
+  them. A whole storey can hover like this while a stair or a pipe still joins it to the rest, so
+  it does not count as floating.
 
 An object is a component up to 5 m wide with all its parts, or else a single body. Parts of one
 object are not checked against each other: a tap may well stick into its basin.
@@ -35,11 +38,19 @@ from su_mcp_bridge.core.file_view import (
     _LocalDefMesh,
     _transform_points_mm,
 )
+from su_mcp_bridge.core.surfaces import Surfaces
 
 # A component up to this width counts as one object, a larger one as a container (a storey, a wing)
 _OBJECT_MAX_MM = 5000.0
 # Point-triangle pairs per step, to keep memory low
 _CHUNK = 1_000_000
+# What hovers: tall and heavy like a wall or a chimney, over something within this distance.
+# Windows and cupboards hang in or on a wall, so lighter objects are not looked at.
+_HOVER_HEIGHT_MM, _HOVER_VOLUME_M3, _HOVER_REACH_MM = 1000.0, 0.3, 1000.0
+# A gap that people leave on purpose: a joint, a frame
+_HOVER_LEAST_MM = 30.0
+# A ceiling board or a parapet that touches a small share of a wall does not carry it
+_HOVER_CARRIED = 0.2
 
 
 class _Body:
@@ -303,6 +314,68 @@ def _gap_below(
     return (None if best is None else round(best, 1)), below
 
 
+def _hovering(objects: list[_Object], skip: list[bool], tol: float) -> list[dict[str, Any]]:
+    """Tall, heavy objects with nothing under them but a gap."""
+    places, owner = [], []
+    random = np.random.default_rng(1)
+    for i, item in enumerate(objects):
+        if skip[i] or item.hi[2] - item.lo[2] < _HOVER_HEIGHT_MM:
+            continue
+        tris = np.concatenate([b.tris for b in item.bodies])
+        cross = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+        middle = (item.lo + item.hi) / 2
+        volume = abs(((tris[:, 0] - middle) * cross).sum()) / 6e9
+        if volume < _HOVER_VOLUME_M3:
+            continue
+        foot = (tris[:, :, 2].max(1) < item.lo[2] + 3) & (np.abs(cross[:, 2]) > 2)
+        tris, area = tris[foot], np.abs(cross[foot, 2]) / 2
+        if not len(tris):
+            continue
+        count = int(np.clip(area.sum() / 1e4, 40, 400))
+        pick = random.choice(len(tris), count, p=area / area.sum())
+        u, v = random.random((2, count))
+        fold = u + v > 1
+        u[fold], v[fold] = 1 - u[fold], 1 - v[fold]
+        a, b, c = (tris[pick, k] for k in range(3))
+        places.append(a + (b - a) * u[:, None] + (c - a) * v[:, None])
+        owner.append(np.full(count, i))
+    if not places:
+        return []
+    points, who = np.concatenate(places), np.concatenate(owner)
+    gap, below = np.full(len(points), np.inf), np.full(len(points), -1)
+    for n, (level, side, of) in enumerate(Surfaces(objects, set()).at(points[:, :2])):
+        under = np.flatnonzero((of != who[n]) & (level <= points[n, 2] + tol))
+        if len(under):
+            top = under[-1]
+            # An underside as the nearest face below: the point is inside that solid
+            gap[n] = 0.0 if side[top] < 0 else max(0.0, points[n, 2] - level[top])
+            below[n] = of[top]
+    found = []
+    for i in np.unique(who):
+        mine = who == i
+        near = (gap[mine] > max(tol, _HOVER_LEAST_MM)) & (gap[mine] <= _HOVER_REACH_MM)
+        carried = float((gap[mine] <= max(tol, _HOVER_LEAST_MM)).mean())
+        if carried > _HOVER_CARRIED or near.mean() < 0.3:
+            continue
+        under = int(np.bincount(below[mine][near]).argmax())
+        item, base = objects[i], objects[under]
+        # Something hung above a bench or a floor is not a fault, a storey above another one is
+        tall = item.hi[2] - item.lo[2] >= 2 * _HOVER_HEIGHT_MM
+        if not tall and base.hi[2] - base.lo[2] < _HOVER_HEIGHT_MM:
+            continue
+        found.append(
+            {
+                "object": item.path,
+                "tag": item.tag,
+                "gap_mm": round(float(np.median(gap[mine][near])), 1),
+                "above": base.path,
+                "carried_percent": round(carried * 100),
+                "bounds_mm": [[round(float(v), 1) for v in p] for p in (item.lo, item.hi)],
+            }
+        )
+    return sorted(found, key=lambda f: -f["gap_mm"])
+
+
 def file_check(
     path: str,
     *,
@@ -310,7 +383,7 @@ def file_check(
     ignore_tags: list[str] | None = None,
     max_results: int = 50,
 ) -> dict[str, Any]:
-    """Find objects that overlap and objects that float in a ``.skp`` file.
+    """Find objects that overlap, float or hover above their support in a ``.skp`` file.
 
     Parameters
     ----------
@@ -400,10 +473,11 @@ def file_check(
 
     clashes.sort(key=lambda c: -c["depth_mm"])
     floating.sort(key=lambda f: -(f["gap_below_mm"] or 0))
+    hovering = _hovering(objects, skip, tol)
     by_tags = Counter(" / ".join(sorted((c["tag_a"], c["tag_b"]))) for c in clashes)
     open_bodies = sum(any(not b.closed for b in o.bodies) for o in objects)
     result: dict[str, Any] = {
-        "status": "ok" if not clashes and not floating else "issues_found",
+        "status": "ok" if not (clashes or floating or hovering) else "issues_found",
         "path": str(resolved),
         "tolerance_mm": tol,
         "objects_checked": len(objects),
@@ -412,6 +486,8 @@ def file_check(
         "clashes": clashes[:max_results],
         "floating_count": len(floating),
         "floating": floating[:max_results],
+        "hovering_count": len(hovering),
+        "hovering": hovering[:max_results],
     }
     notes = []
     if open_bodies:

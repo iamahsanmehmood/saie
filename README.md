@@ -62,7 +62,7 @@ An AI agent read the 1963 survey drawings of Frank Lloyd Wright's Robie House, b
 
 ### What Ships Today
 
-- **Python MCP server (`saie-mcp`):** registers **96** MCP tools (an AI sees a short list of 20) over stdio (or SSE / streamable HTTP) — **26** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
+- **Python MCP server (`saie-mcp`):** registers **97** MCP tools (an AI sees a short list of 20) over stdio (or SSE / streamable HTTP) — **27** offline/non-bridge tools + **70** live SketchUp bridge tools — plus **7** built-in domain skills exposed as MCP prompts (`7`) and `saie://skills/*` MCP resources (`14`).
 - **CLI (`saie`, legacy alias `sb`):** **27** subcommands covering both offline file/drawing/library/asset/check workflows and live SketchUp control.
 - **Ruby SketchUp 2025 plugin:** runs inside SketchUp 2025, listens on `127.0.0.1:9876`, dispatches **67** JSON-RPC methods, and serves an optional local MJPEG viewport stream on `127.0.0.1:9877`.
 - **Shared configuration (`saie.toml`):** read by both `saie.get_config()` (Python) and `SUMCPBridge::Config` (Ruby).
@@ -75,7 +75,7 @@ An AI agent read the 1963 survey drawings of Frank Lloyd Wright's Robie House, b
                          ┌──────────────────────────────┐
 Claude Desktop / Code ──▶│                              │───▶ Offline on disk (no SketchUp):
 Cursor / Cline (MCP)     │  saie-mcp / saie CLI         │     • .skp read/build/diff/scrub/export (openskp)
-saie CLI / Python API ──▶│  96 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
+saie CLI / Python API ──▶│  97 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
 Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .skp component library index & search
                          └──────────────┬───────────────┘     • CC0 asset fetch (Poly Haven, ambientCG)
                                         │                     • Jurisdiction standards & check_* rules
@@ -107,7 +107,8 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_quantities` | `saie file quantities <path>` | Builder takeoff: face area by material and tag, edge length by tag, placed instance counts by definition, and volumes of closed manifold solids |
 | `file_build` | `saie file build <plan.json> <out.skp>` | Build a VFF or classic `.skp` from a validated declarative JSON geometry plan (definitions, transforms, faces with holes, materials, tags, scenes); refuses overwrite unless `--overwrite` ([schema](docs/FILE_BUILD_SCHEMA.md)) |
 | `file_import_mesh` | `saie file import-mesh <mesh> <out.skp>` | Convert `.glb`, `.gltf`, or `.obj` (+ `.mtl`) into a single-component `.skp` scaled to mm with bottom-center origin, coplanar triangle merging, edge softening, material retention, and clean refusal of Draco/meshopt/skins/morph targets |
-| `file_check` | `saie file check <path>` | Overlapping objects (measured on the real solids) and objects that float |
+| `file_check` | `saie file check <path>` | Overlapping objects (measured on the real solids), objects that float and walls that hover above their support |
+| `file_walk` | `saie file walk <path>` | Walks every stair, or your own lines: holes in the floor, walls in the way, headroom, unequal steps |
 | `file_compare` | `saie file compare <a> <b>` | Content-based diff (definitions, instance counts, materials, tags, face areas, world bounds) ignoring internal IDs |
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
@@ -282,14 +283,14 @@ Optional live-view stream (`http://localhost:9877/`) via `start_live_view` or **
 
 ---
 
-## MCP Tools (96)
+## MCP Tools (97)
 
-The MCP server registers **96** tools:
+The MCP server registers **97** tools:
 
-**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 96 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
+**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 97 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
 
 **File mode (offline `.skp`, no SketchUp needed)**
-`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view` `file_check`
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view` `file_check` `file_walk`
 
 **Component library & CC0 public assets (offline, no SketchUp needed)**
 `library_index` `library_search` `asset_search` `asset_fetch`
@@ -365,7 +366,7 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 | Document | What it covers |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 7-skill index and mandatory `project-intake` workflow |
-| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 96 MCP tools with parameters and defaults |
+| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 97 MCP tools with parameters and defaults |
 | [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 27 `saie` / `sb` subcommands |
 | [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder and optional external generator licence boundaries (Sculta, `manifold3d`, `build123d`) |

@@ -2149,6 +2149,8 @@ def file_check(
       with cross-sections of the real solids, deepest first, with place, depth and tags.
     - ``floating``: objects that touch nothing which leads to the rest of the model (a car
       above the road), with the gap below them.
+    - ``hovering``: walls and chimneys that stand on nothing, with the gap to what should carry
+      them. A storey can hover while a stair still joins it to the rest.
 
     An object is a component up to 5 m wide with all its parts, or else a single body. Not every
     hit is a mistake: a post cast into a slab overlaps on purpose.
@@ -2163,6 +2165,47 @@ def file_check(
 
     result = _file_check(
         path, tolerance_mm=tolerance_mm, ignore_tags=ignore_tags, max_results=max_results
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_walk(
+    path: str,
+    walks: list[dict[str, Any]] | None = None,
+    headroom_mm: float = 2000.0,
+    step_mm: float = 260.0,
+    width_mm: float = 500.0,
+    ignore_tags: list[str] | None = None,
+    max_results: int = 50,
+) -> str:
+    """Can a person use the building? Walk every stair of a .skp file (no SketchUp).
+
+    Finds the stairs from their level faces, whatever made them, and walks each one from the
+    floor below to the floor above. Faults: ``no_floor`` (a hole, with the drop), ``blocked``
+    (a wall in the way), ``low`` (too little headroom), ``uneven`` (unequal steps); each with its
+    place and the object. Look at the list of stairs too: one that is missing was not walked.
+
+    Args:
+        path: Path to a ``.skp`` file on disk.
+        walks: Your own lines instead, for example from the front door to every room:
+            [{"name": "hall", "points": [[x, y], ...], "start_z": 0}] in mm.
+        headroom_mm: Free height above the floor.
+        step_mm: Highest step that is not a fault.
+        width_mm: Free width along your own lines (``narrow``); not used for stairs.
+        ignore_tags: Tags that are not there for the walk, such as closed doors.
+        max_results: Most stairs or walks returned, those with faults first.
+    """
+    from su_mcp_bridge.core.file_walk import file_walk as _file_walk
+
+    result = _file_walk(
+        path,
+        walks=walks,
+        headroom_mm=headroom_mm,
+        step_mm=step_mm,
+        width_mm=width_mm,
+        ignore_tags=ignore_tags,
+        max_results=max_results,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
