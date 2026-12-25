@@ -25,7 +25,7 @@ Sheets 15 to 25 are later additions, ten of them a donated student project, so t
 
 ![Versions 1, 4, 5 and 21 from the same camera](images/steps.jpg)
 
-The final file has 757 closed solids, about 120 windows, six stairs, 25 tags and 26 scenes.
+The final file has 759 closed solids, about 120 windows, six stairs, 25 tags and 26 scenes.
 
 ## How close it is
 
@@ -63,6 +63,8 @@ The table was measured on the original scans. The PDF gives the same numbers wit
 ![Version 6 with a floating third floor, and version 7](images/floating.jpg)
 
 In version 6 the third floor hovered 450 mm above the walls, and the drawing comparisons hardly noticed. The agent saw it in a picture. Later its own walking test found that the main stair ended in a hole. It also found three stairs that were inside out while SAIE called them fine; `file_build` now warns about that.
+
+**Corrected on 25 December 2026.** The first published file had one more fault, on the same stair: a part of the chimney block stood across the landing, half a metre high. The agent's test had walked straight through it. SAIE's own `file_walk` stops at solid parts and found it. The landing now has the two single steps that sheets 3 and 7 show, with 10 steps below and 3 above. Every number in the table above is still within a point of what it was.
 
 ## What is not proven
 

@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added — Case Study: the Robie House
 - `examples/robie-house/`: a model built by an AI agent from 25 scanned drawings, with the `.skp` file, pictures, the calibration of every drawing, and `compare.py`, which repeats the measurement.
+- **Corrected model:** a wall stood across the landing of the main stair. The landing now has its two single steps, as drawn.
 
 ### Fixed — No Hang with the Older MCP Library on Windows
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
