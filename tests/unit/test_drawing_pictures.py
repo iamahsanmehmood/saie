@@ -196,6 +196,79 @@ def test_a_misplaced_wall_is_found_with_its_move(tmp_path: pathlib.Path):
     assert long and all(e["move_mm"] == pytest.approx([-60, 0], abs=4) for e in long)
 
 
+def _with_lines(path: str, tmp_path: pathlib.Path, *lines: tuple) -> str:
+    image = Image.open(path).convert("L")
+    draw = ImageDraw.Draw(image)
+    for line in lines:
+        draw.line([tuple(v / 25.4 * DPI for v in _place(p)) for p in line], fill=0, width=4)
+    out = tmp_path / "more.png"
+    image.save(out, dpi=(DPI, DPI))
+    return str(out)
+
+
+def test_what_the_model_leaves_out(tmp_path: pathlib.Path):
+    sheet, model, spec = _sheet(tmp_path), _model(tmp_path), _known(*CORNERS)
+    whole = drawing_compare(sheet, model, spec, cut_mm=1200)
+    assert (whole["not_in_model"], whole["not_in_model_percent"]) == ([], 0)
+    assert whole["drawn_line_m"] == pytest.approx(whole["edge_length_m"], abs=1)
+    # Without the cross wall what is left still fits, but its lines are missing
+    less = drawing_compare(sheet, model, spec, cut_mm=1200, hide_tags=["Cross"])
+    assert less["within_mm_percent"]["10"] > 98
+    assert less["not_in_model_percent"] > 10
+    (first, second) = less["not_in_model"]
+    assert first["length_m"] > second["length_m"]
+    assert first["from"] == pytest.approx([4900, 2900], abs=10)
+    assert first["to"] == pytest.approx([5100, 5700], abs=10)
+
+
+def test_steps_below_the_cut_and_lines_outside_are_not_missing(tmp_path: pathlib.Path):
+    model, spec = _model(tmp_path), _known(*CORNERS)
+    outside = [((0, -900), (8000, -900)), ((9000, 0), (9000, 6000))]
+    steps = [((1000, 1000 + 250 * i), (2000, 1000 + 250 * i)) for i in range(6)]
+    sheet = _with_lines(_sheet(tmp_path), tmp_path, *outside, *steps)
+    (found,) = drawing_compare(sheet, model, spec, cut_mm=1200)["not_in_model"]
+    assert (found["lines"], found["length_m"]) == (6, pytest.approx(6, abs=0.1))
+    assert [*found["from"], *found["to"]] == pytest.approx([1000, 1000, 2000, 2250], abs=10)
+    # A stair that goes down from the floor, through a hole in it
+    down = [
+        {"type": "box", "min": [1000, 1000 + 250 * i, -2700], "max": [2000, 1250 + 250 * i, z]}
+        for i, z in enumerate(range(-1000, -2000, -200))
+    ]
+    plan = {
+        "units": "mm",
+        "definitions": [
+            {"name": n, "shapes": [{"type": "box", "min": [a, b, 0], "max": [c, d, 2700]}]}
+            for n, (a, b, c, d) in SOLIDS.items()
+        ]
+        + [{"name": "down", "shapes": down}],
+        "instances": [{"definition": n, "name": n} for n in (*SOLIDS, "down")],
+    }
+    out = tmp_path / "stairs.skp"
+    assert "error" not in file_build(plan, str(out))
+    assert drawing_compare(sheet, str(out), spec, cut_mm=1200)["not_in_model"] == []
+
+
+def test_a_window_missing_in_an_elevation(tmp_path: pathlib.Path):
+    def place(u: float, z: float) -> list[float]:
+        return [40 + u / 50, 190 - z / 50]
+
+    image = Image.new("L", (round(260 / 25.4 * DPI), round(220 / 25.4 * DPI)), 255)
+    draw = ImageDraw.Draw(image)
+    for x0, z0, x1, z1 in ((0, 0, 8000, 2700), (2000, 900, 3000, 2100)):
+        ring = [place(x0, z0), place(x1, z0), place(x1, z1), place(x0, z1), place(x0, z0)]
+        draw.line([(x / 25.4 * DPI, y / 25.4 * DPI) for x, y in ring], fill=0, width=4)
+    path = tmp_path / "elevation.png"
+    image.save(path, dpi=(DPI, DPI))
+    points = [(0, 0), (8000, 0), (8000, 2700)]
+    spec = {"points": [{"sheet": place(*p), "model": list(p)} for p in points]}
+    result = drawing_compare(str(path), _model(tmp_path), spec, view="front")
+    (window,) = result["not_in_model"]
+    assert window["lines"] == 4
+    assert [*window["from"], *window["to"]] == pytest.approx([2000, 900, 3000, 2100], abs=10)
+    only = drawing_compare(str(path), _model(tmp_path), spec, view="front", tags=["Walls"])
+    assert "not_in_model" not in only
+
+
 def test_a_wrong_calibration_is_no_better_than_chance(tmp_path: pathlib.Path):
     spec = _known(*CORNERS)
     for point in spec["points"]:

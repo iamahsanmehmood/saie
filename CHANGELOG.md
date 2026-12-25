@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 ### Fixed — `file_build` No Longer Stores the Folder of a Texture
 - The `.skp` file held the whole path of every texture (`C:\Users\<name>\...\brick.png`), visible to everybody it was shared with. It now holds only the file name; the picture is embedded as before. For files built earlier, use `saie file scrub`.
 
+### Added — What the Drawing Has and the Model Has Not
+- **`drawing_compare` lists the places where lines are drawn that the model does not have (`not_in_model`)**, violet in the picture. Until now a stair or a wall that was left out cost nothing: the fit counts only what is there.
+
 ### Added — Case Study: the Robie House
 - `examples/robie-house/`: a model built by an AI agent from 25 scanned drawings, with the `.skp` file, pictures, the calibration of every drawing, and `compare.py`, which repeats the measurement.
 - **Corrected model:** a wall stood across the landing of the main stair. The landing now has its two single steps, as drawn.

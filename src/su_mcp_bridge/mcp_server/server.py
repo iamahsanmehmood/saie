@@ -2900,6 +2900,8 @@ def drawing_compare(
     Works with scans and CAD sheets. Returns the overlay picture, the share of edges that lie on
     a drawn line, and the edges that do not, with the move that would put them there.
     by_chance_percent says how much would match in a wrong place: trust only what is well above.
+    not_in_model lists places with drawn lines that the model does not have (violet in the
+    picture): a forgotten stair or wall, but also arrows and hatching. Look at each.
 
     Args:
         drawing: The sheet, as in drawing_view.
@@ -2911,12 +2913,13 @@ def drawing_compare(
         cut_mm: Height of the cut for a plan (floor + 1200), or its place for a section. Without
             it the visible edges are compared, as in an elevation.
         tags: Compare only these tags, for example the walls. The rest still hides what is behind it.
+            Then there is no not_in_model.
         hide_tags: Take these tags away, for example trees and furniture.
         region: Compare only this part of the sheet, [left, top, right, bottom] in mm of paper.
         good_mm: Shown green up to this distance, and listed under "off" beyond it.
         reach_mm: How far to look for a line.
         min_edge_mm: Shorter edges are left out.
-        max_results: Longest list under "off".
+        max_results: Longest list under "off" and "not_in_model".
         width: Width of the picture in pixels.
         out_path: Also save the picture as this .png file.
     """

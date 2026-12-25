@@ -2426,6 +2426,11 @@ def _cmd_drawing_picture(args, as_json: bool) -> None:
         print(f"On a line: {result['on_a_line_percent']}% (by chance {chance}%)")
         print("Within:    " + ", ".join(f"{k} mm {v}%" for k, v in shares.items()))
         print(f"No line:   {result['no_line_percent']}%")
+        if "not_in_model" in result:
+            share, count = result["not_in_model_percent"], result["not_in_model_count"]
+            print(f"Missing:   {share}% of the drawn lines are not in the model, {count} places")
+            for place in result["not_in_model"]:
+                print(f"  {place['length_m']:>6} m  {place['from']}  to  {place['to']}")
     if "out_path" in result:
         print(f"Picture:   {result['out_path']}")
 

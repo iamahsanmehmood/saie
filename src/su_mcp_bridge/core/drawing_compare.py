@@ -12,6 +12,10 @@ something only as far as it is above that.
 A drawing is not more exact than its lines are thick: a pen line of 0.35 mm on a sheet at 1:100 is
 35 mm of building. ``drawn_line_mm`` gives this thickness, and ``on_a_line_percent`` how much of the
 model lies on a drawn line, within its thickness.
+
+All this says nothing about what the model leaves out: a house without its stairs fits as well as
+one with them. So the other way round, straight lines of the drawing inside the outline of the model
+are searched for an edge along them, and what has none is listed under ``not_in_model``.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from su_mcp_bridge.core.drawing_view import (
     _draw_grid,
     _font,
     check_region,
+    find_lines,
     png_bytes,
     save_png,
 )
@@ -52,6 +57,10 @@ from su_mcp_bridge.core.file_view import (
 _VIEWS = ("top", "bottom", "front", "back", "left", "right")
 _LIMITS = (5, 10, 20, 50, 100)
 _PIECE_MM = 1000.0
+# Openings in the outer wall up to this width are bridged to tell inside from outside
+_OPENING_MM = 5000.0
+# A plan is cut about 1.2 m above the floor and shows what stands on it
+_PLAN_DEPTH_MM = 1700.0
 _MAX_DPI = 400.0
 # Grey values below this are ink. CAD sheets draw what lies behind in pale grey, which is only
 # looked at where no dark line is found: hatching is pale too.
@@ -298,14 +307,18 @@ def _pieces(segments: np.ndarray, least: float) -> np.ndarray:
 
 def _square(ink: np.ndarray, size: int, all_of_it: bool) -> np.ndarray:
     """Pixels whose surrounding square of 2 x size + 1 holds only ink, or else any ink."""
-    out = ink
+    out, width = ink, 2 * size + 1
     for axis in (0, 1):
-        pad = [(size + 1, size) if a == axis else (0, 0) for a in (0, 1)]
-        total = np.cumsum(np.pad(out, pad), axis=axis, dtype=np.int32)
-        width = 2 * size + 1
-        upper = np.take(total, np.arange(width, total.shape[axis]), axis=axis)
-        lower = np.take(total, np.arange(0, total.shape[axis] - width), axis=axis)
-        out = upper - lower == width if all_of_it else upper > lower
+        rows = np.moveaxis(out, axis, 0)
+        seen = np.zeros((len(rows) + 2 * size, *rows.shape[1:]), dtype=bool)
+        seen[size : size + len(rows)] = rows
+        # What one pixel sees, then 2, 4, 8 ... from there onwards
+        reach = 1
+        while reach < width:
+            step = min(reach, width - reach)
+            seen = seen[:-step] & seen[step:] if all_of_it else seen[:-step] | seen[step:]
+            reach += step
+        out = np.moveaxis(seen, 0, axis)
     return out
 
 
@@ -383,6 +396,142 @@ class _DrawnLines:
         return result, thickness
 
 
+def _edges_below(parts: list[_Part], at: float) -> np.ndarray:
+    """What a plan shows below the cut: all that stands on the floor, seen or not (hidden edges
+    are often dashed), and what can be seen deeper down, such as a stair in its opening."""
+    found, lower = [], []
+    for part in parts:
+        height = part.edges[:, :, 2]
+        if len(part.edges):
+            keep = (height.min(1) < at) & (height.max(1) > at - _PLAN_DEPTH_MM)
+            found.append(part.edges[keep][:, :, :2])
+        under = part.tris[part.tris[:, :, 2].max(1) < at] if len(part.tris) else part.tris
+        edges = part.edges[height.max(1) < at] if len(part.edges) else part.edges
+        lower.append(_Part(part.tag, part.path, under, edges, False))
+    found += list(_visible_edges(lower, 10.0, None).values())
+    return np.concatenate(found) if found else np.empty((0, 2, 2))
+
+
+def _outline_of(
+    parts: list[_Part], shapes: dict[str, Any], area: list[float], fit: Calibration, step: float
+) -> np.ndarray:
+    """Which places of the sheet lie on the model or in its rooms, one per *step* mm of paper."""
+    from PIL import Image, ImageDraw
+
+    size = [max(1, math.ceil((area[i + 2] - area[i]) / step)) for i in (0, 1)]
+    image = Image.new("L", size, 0)
+    draw = ImageDraw.Draw(image)
+
+    def pixels(points: np.ndarray) -> np.ndarray:
+        return (fit.to_sheet(points) - area[:2]) / step
+
+    if shapes:
+        import shapely
+
+        # Doors and glass leave holes in the wall, not in the building
+        whole = shapely.buffer(shapely.union_all(list(shapes.values())), _OPENING_MM / 2)
+        whole = shapely.union_all([shapely.Polygon(p.exterior) for p in shapely.get_parts(whole)])
+        for polygon in shapely.get_parts(shapely.buffer(whole, 50 - _OPENING_MM / 2)):
+            if not polygon.is_empty:
+                corners = pixels(np.asarray(polygon.exterior.coords))
+                draw.polygon([tuple(p) for p in corners], fill=1)
+    else:
+        for part in parts:
+            if len(part.tris):
+                corners = pixels(part.tris[:, :, :2].reshape(-1, 2)).reshape(-1, 6)
+                for triangle in corners.tolist():
+                    draw.polygon(triangle, fill=1, outline=1)
+    return np.asarray(image, dtype=bool)
+
+
+def _not_in_model(
+    sheet: Sheet,
+    area: list[float],
+    fit: Calibration,
+    inside: np.ndarray,
+    step: float,
+    segments: np.ndarray,
+    near_mm: float,
+    least_mm: float,
+) -> tuple[float, np.ndarray]:
+    """Lines of the drawing without an edge of the model along them.
+
+    Returns the length of all lines inside the outline of the model, and the pieces that are not
+    in the model as ``(n, 2, 2)`` view coordinates.
+    """
+    dpi = min(sheet.dpi, _MAX_DPI)
+    per_mm = dpi / 25.4
+    # Letters are shorter than 5 mm of paper
+    least = max(5.0, least_mm / fit.scale) * per_mm
+    lines = find_lines(sheet.pixels(area, dpi), max(12, round(least)))
+    ends = fit.to_sheet(segments.reshape(-1, 2)).reshape(-1, 2, 2) - area[:2]
+    reach = near_mm / fit.scale
+    total, missing = 0.0, []
+    for axis, name in ((0, "h"), (1, "v")):
+        span = ends[:, 1] - ends[:, 0]
+        long = np.linalg.norm(span, axis=1)
+        along = ends[(np.abs(span[:, 1 - axis]) <= 0.12 * long) & (long > 0)]
+        low, high = np.sort(along[:, :, axis], axis=1).T if len(along) else (np.empty(0),) * 2
+        beside = along[:, :, 1 - axis]
+        for line in lines:
+            if line["direction"] != name:
+                continue
+            a, b = (np.array(p) / per_mm for p in line["ends"])
+            count = max(2, math.ceil(math.dist(a, b) / 0.5))
+            share = (np.arange(count) + 0.5) / count
+            places = a + (b - a) * share[:, None]
+            col, row = (places / step).astype(int).T
+            ok = (row < inside.shape[0]) & (col < inside.shape[1])
+            here = np.zeros(count, dtype=bool)
+            here[ok] = inside[row[ok], col[ok]]
+            if not here.any():
+                continue
+            wide = reach + line["thick"] / per_mm / 2
+            level = places[:, 1 - axis].mean()
+            near = (
+                (np.abs(beside.mean(1) - level) <= wide + 0.12 * (high - low) / 2)
+                if len(along)
+                else np.zeros(0, dtype=bool)
+            )
+            known = np.zeros(count, dtype=bool)
+            for k in np.flatnonzero(near):
+                known |= (places[:, axis] >= low[k] - reach) & (places[:, axis] <= high[k] + reach)
+            piece = math.dist(a, b) / count
+            total += here.sum() * piece
+            step_at = np.diff(np.concatenate([[0], (here & ~known).astype(np.int8), [0]]))
+            for first, last in zip(
+                np.flatnonzero(step_at == 1), np.flatnonzero(step_at == -1), strict=True
+            ):
+                if (last - first) * piece * per_mm >= least:
+                    missing.append([a + (b - a) * first / count, a + (b - a) * last / count])
+    found = np.array(missing).reshape(-1, 2, 2) + area[:2]
+    return total * fit.scale / 1000, fit.to_view(found.reshape(-1, 2)).reshape(-1, 2, 2)
+
+
+def _places_of(pieces: np.ndarray, apart: float) -> list[dict[str, Any]]:
+    """Lines close to each other are one thing: a bath, a stair. The longest first."""
+    import shapely
+
+    if not len(pieces):
+        return []
+    lines = shapely.linestrings(pieces)
+    groups = shapely.get_parts(shapely.union_all(shapely.buffer(lines, apart / 2)))
+    owner = shapely.STRtree(groups).query(shapely.centroid(lines), predicate="intersects")
+    length = shapely.length(lines)
+    out = []
+    for g in np.unique(owner[1]):
+        mine = owner[0][owner[1] == g]
+        box = pieces[mine].reshape(-1, 2)
+        out.append(
+            {
+                "lines": len(mine),
+                "length_m": round(float(length[mine].sum()) / 1000, 1),
+                "box": [box.min(0), box.max(0)],
+            }
+        )
+    return sorted(out, key=lambda o: -o["length_m"])
+
+
 def _shares(distance: np.ndarray, length: np.ndarray, limits: tuple[int, ...]) -> dict[str, float]:
     total = length.sum()
     near = np.nan_to_num(np.abs(distance), nan=np.inf)
@@ -411,6 +560,7 @@ def _picture(
     distance: np.ndarray,
     good: float,
     width: int,
+    missing: np.ndarray,
 ) -> Any:
     from PIL import Image, ImageDraw
 
@@ -439,8 +589,11 @@ def _picture(
         near = abs(d) if d == d else math.inf
         colour = (0, 150, 70) if near <= good else (240, 140, 0) if near < math.inf else (220, 0, 0)
         draw.line(to_pixel(np.array([a, b])), fill=(*colour, 255), width=max(2, width // 700))
+    for a, b in missing:
+        draw.line(to_pixel(np.array([a, b])), fill=(150, 0, 220, 255), width=max(2, width // 700))
     _draw_grid(base, region, calibration)
     text = f"green: a drawn line within {good:g} mm   orange: farther   red: none found"
+    text += "   violet: drawn, not in the model" if len(missing) else ""
     font = _font(16)
     draw.rectangle((6, size[1] - 28, 22 + draw.textlength(text, font=font), size[1] - 4), "white")
     draw.text((14, size[1] - 26), text, font=font, fill=(30, 30, 30))
@@ -512,6 +665,7 @@ def drawing_compare(
                 notes.append(f"{left_out} bodies that are not closed solids were not cut.")
         else:
             edges = _visible_edges(parts, max(2.0, min(10.0, good_mm / 3)), only)
+        all_edges = edges
         edges = {tag: _pieces(s, float(min_edge_mm)) for tag, s in edges.items()}
         edges = {tag: s for tag, s in edges.items() if len(s)}
         if not edges:
@@ -602,7 +756,31 @@ def drawing_compare(
         ]
         if notes:
             result["notes"] = notes
-        picture = _picture(sheet, area, fit, shapes, pieces, distance, good_mm, int(width))
+        drawn, missing = 0.0, np.empty((0, 2, 2))
+        if only is None:
+            step = max(0.25, 20 / fit.scale)
+            outline = _outline_of(parts, shapes, area, fit, step)
+            every = np.concatenate(list(all_edges.values()))
+            if cut_mm is not None:
+                every = np.concatenate([every, _edges_below(parts, plane)])
+            drawn, missing = _not_in_model(
+                sheet, area, fit, outline, step, every, float(good_mm), float(min_edge_mm)
+            )
+            share = np.linalg.norm(missing[:, 1] - missing[:, 0], axis=1).sum() / 1000
+            result["drawn_line_m"] = round(drawn, 1)
+            result["not_in_model_percent"] = round(float(share) / drawn * 100, 1) if drawn else 0.0
+            places = _places_of(missing, 300.0)
+            result["not_in_model_count"] = len(places)
+            result["not_in_model"] = [
+                {
+                    "lines": p["lines"],
+                    "length_m": p["length_m"],
+                    "from": np.minimum(*(c * flip for c in p["box"])).round(0).tolist(),
+                    "to": np.maximum(*(c * flip for c in p["box"])).round(0).tolist(),
+                }
+                for p in places[: int(max_results)]
+            ]
+        picture = _picture(sheet, area, fit, shapes, pieces, distance, good_mm, int(width), missing)
         if out_path:
             result["out_path"] = save_png(picture, out_path)
         result["png_bytes"] = png_bytes(picture)
