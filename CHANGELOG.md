@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — A Warning When a Model Is Heavy to Draw
+- **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
+
 ### Added — Walk Through a Model (`file_walk`), and Storeys That Hover
 - **New MCP tool `file_walk`** (in the group `check`) and `saie file walk <path>`, without SketchUp: finds every stair of a `.skp` file, whatever made it, and walks it from the floor below to the floor above. It reports a hole where the stair arrives, a wall or a chimney in the way, too little headroom and unequal steps. Own lines, for example from the entrance to every room, go through `walks`.
 - **`file_check` lists walls that hover (`hovering`):** a storey 450 mm above the one below passed every check while a stair still joined the two.
