@@ -2267,7 +2267,8 @@ def file_view(
             error that lists the tags.
         include_hidden: Also show what is hidden in the model, but not what ``scene`` or
             ``hide_tags`` hides.
-        cut_z_mm: Horizontal section cut at this height; what is below stays.
+        cut_z_mm: Horizontal section cut at this height; what is below stays. Without a cut here, a
+            ``scene`` shows its own.
         cut_plane: Any section plane: ``{"axis": "x"|"y"|"z", "value_mm": v, "keep":
             "below"|"above"}``, or ``{"normal": [nx, ny, nz], "offset_mm": d}`` or with
             ``"point_mm": [x, y, z]``, which keeps the side the normal points away from
