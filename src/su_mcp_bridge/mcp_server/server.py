@@ -1792,8 +1792,8 @@ def file_info(path: str) -> str:
 
     Returns SketchUp version, file format (VFF/classic), units, entity counts
     (definitions, instances, faces, edges, materials, tags, scenes), world
-    bounding box (mm and inches), tag/material/scene names, and model-level
-    attribute dictionaries.
+    bounding box (mm and inches), tag/material/scene names, model-level attribute
+    dictionaries, and in ``weight`` the triangles SketchUp has to draw, with every copy.
 
     Args:
         path: Path to a .skp file on disk.
@@ -2055,8 +2055,8 @@ def file_build(
     instance ``array`` (``linear``, ``grid``, ``radial``), textured materials, and
     ``dry_run=True`` validation without writing disk bytes. Never overwrites unless
     ``overwrite=True``, and reports any non-closed definitions, doubled faces, or
-    duplicate coincident instances in ``warnings`` and ``geometry_check``.
-    See ``docs/FILE_BUILD_SCHEMA.md``.
+    duplicate coincident instances in ``warnings`` and ``geometry_check``, and the triangles
+    SketchUp has to draw in ``weight``. See ``docs/FILE_BUILD_SCHEMA.md``.
 
     Args:
         plan: Inline JSON geometry plan dict (omit if using ``plan_path``).

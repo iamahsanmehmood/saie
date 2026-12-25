@@ -39,6 +39,7 @@ from openskp.export import obj as openskp_obj
 from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
+from su_mcp_bridge.core.model_weight import Part, face_triangles, weigh, weight_warning
 from su_mcp_bridge.core.plan_parts import DEFAULT_TAGS, expand_plan_parts
 from su_mcp_bridge.core.plan_shapes import (
     BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
@@ -870,6 +871,35 @@ def _build_unique_child_paths(
 # ---------------------------------------------------------------------------
 
 
+def _model_weight(model: openskp_model.SkpModel) -> dict[str, Any]:
+    """Triangles of a parsed model with every copy, see :mod:`model_weight`."""
+
+    def part(defn: openskp_model.Definition) -> Part:
+        triangles = sum(face_triangles(map(len, face.loops)) for face in defn.faces.values())
+        children = [i.ref_idx for i in defn.instances if i.ref_idx is not None]
+        return Part(defn.name or f"Definition_{defn.id}", triangles, children)
+
+    parts: dict[Any, Part] = {key: part(defn) for key, defn in model.definitions.items()}
+    parts["root"] = part(model.root)._replace(name="(not in a group)")
+    return weigh(parts, "root")
+
+
+def _plan_weight(normalized: dict[str, Any]) -> dict[str, Any]:
+    """The same for a build plan, before anything is written."""
+
+    def part(name: str, spec: dict[str, Any]) -> Part:
+        triangles = sum(
+            face_triangles(map(len, [f["points"], *(f["holes"] or [])])) for f in spec["faces"]
+        )
+        return Part(name, triangles, [i["definition"] for i in spec["instances"]])
+
+    parts: dict[Any, Part] = {
+        name: part(name, spec) for name, spec in normalized["definitions_by_name"].items()
+    }
+    parts[None] = part("(not in a group)", normalized)
+    return weigh(parts, None)
+
+
 def _compute_info_from_model(
     resolved: pathlib.Path,
     model: openskp_model.SkpModel,
@@ -919,6 +949,7 @@ def _compute_info_from_model(
             active.discard(inst.ref_idx)
 
     _walk_counts(model.root, set())
+    weight = _model_weight(model)
 
     bbox = _BBox()
     _collect_definition_bounds(model.root, model, _IDENTITY_MAT, bbox, set())
@@ -951,6 +982,8 @@ def _compute_info_from_model(
             "tags": len(model.layers),
             "scenes": len(model.pages),
         },
+        "weight": weight,
+        "warnings": weight_warning(weight),
         "bounds_mm": bbox.to_mm_dict(),
         "bounds_in": bbox.to_in_dict(),
         "tags": [layer.name for layer in model.layers],
@@ -4334,8 +4367,8 @@ def file_build(
     ``openskp.create()``). Validates the full plan before touching disk (and supports
     ``dry_run=True`` to validate without writing), sets the model's display units from
     ``plan["units"]``, never overwrites an existing file unless ``overwrite=True``,
-    and reports any non-closed definitions, doubled faces, or duplicate coincident
-    instances as advisory ``warnings`` in the reply.
+    and reports any non-closed definitions, doubled faces, duplicate coincident
+    instances, or a model that is heavy to draw as advisory ``warnings`` in the reply.
     """
     if plan is not None and plan_path is not None and str(plan_path).strip():
         return {"error": "Specify either plan or plan_path, not both."}
@@ -4431,6 +4464,7 @@ def file_build(
         "scenes": len(normalized["scenes"]),
     }
 
+    weight = _plan_weight(normalized)
     part_reply: dict[str, Any] = {}
     if normalized["part_counts"]:
         counts_summary["parts"] = normalized["part_counts"]
@@ -4439,13 +4473,14 @@ def file_build(
 
     if dry_run:
         geom_check, warnings = _check_built_plan_geometry(normalized)
-        warnings = [*normalized["part_warnings"], *warnings]
+        warnings = [*weight_warning(weight), *normalized["part_warnings"], *warnings]
         res_dry: dict[str, Any] = {
             "status": "valid",
             "dry_run": True,
             "format": normalized["format"],
             "units": normalized["units"],
             "counts": counts_summary,
+            "weight": weight,
             "geometry_check": geom_check,
             "warnings": warnings,
             **part_reply,
@@ -4580,7 +4615,7 @@ def file_build(
         }
 
     geom_check, warnings = _check_built_plan_geometry(normalized)
-    warnings = [*normalized["part_warnings"], *warnings]
+    warnings = [*weight_warning(weight), *normalized["part_warnings"], *warnings]
 
     return {
         "status": "built",
@@ -4589,6 +4624,7 @@ def file_build(
         "format": fmt,
         "units": normalized["units"],
         "counts": counts_summary,
+        "weight": weight,
         "geometry_check": geom_check,
         "warnings": warnings,
         **part_reply,

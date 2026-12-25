@@ -1605,6 +1605,9 @@ def cmd_file(args):
             f"{counts['faces']} faces, {counts['edges']} edges"
         )
         print(
+            f"To draw:    {result['weight']['triangles_with_copies']:,} triangles with all copies"
+        )
+        print(
             f"Library:    {counts['materials']} materials, "
             f"{counts['tags']} tags, {counts['scenes']} scenes"
         )
@@ -1613,6 +1616,8 @@ def cmd_file(args):
             print(f"Bounds mm:  min={bounds['min']}  max={bounds['max']}  size={bounds['size']}")
         if result.get("attribute_dictionaries"):
             print(f"Model dicts: {', '.join(sorted(result['attribute_dictionaries']))}")
+        for w in result["warnings"]:
+            print(f"Warning: {w}")
         return
 
     if subcmd == "tree":
@@ -1924,6 +1929,7 @@ def cmd_file(args):
             f"({c['root_instances']} root), {c['total_faces']} faces, "
             f"{c['materials']} materials, {c['tags']} tags, {c['scenes']} scenes"
         )
+        print(f"To draw: {result['weight']['triangles_with_copies']:,} triangles with all copies")
         for note in result.get("notes", []):
             print(f"Note: {note}")
         for w in result.get("warnings", []):
