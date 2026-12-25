@@ -12,7 +12,7 @@ Read this skill before interpreting, measuring, verifying, or modelling from any
 > - On **DXF** files, `drawing_read` extracts units (`$INSUNITS`), layers, lines, polylines, `DIMENSION` measurements/overrides, blocks & placed `INSERT` attributes (title blocks, door/window tags), `TEXT`/`MTEXT`, layouts, and extents directly from the CAD data.
 > - **To see a sheet, call `drawing_view(path, page)`**, for scans and wherever a dimension is unclear. Look at the whole page first, then at one `region` after another until every number can be read. Never guess a number from a small picture. `lines=true` gives exact line positions.
 > - **Calibrate each view once** with 3 to 6 known points far apart, such as grid crossings, and check `largest_point_error_mm`. Written dimensions win over measured ones.
-> - **After building, call `drawing_compare`** (through the group `check`) for every plan and elevation. Correct what is listed under `off`, or note why it differs, and compare again.
+> - **After building, call `drawing_compare`** (through the group `check`) for every plan and elevation. Correct what is listed under `off`, or note why it differs, and compare again. Then go through `not_in_model`: look at each place with `drawing_view` and decide whether something was forgotten.
 > - Combine `drawing_read` output with `project-intake` to build your Findings Sheet before asking your grouped intake questions.
 
 ---

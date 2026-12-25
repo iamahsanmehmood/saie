@@ -568,12 +568,12 @@ Show any part of a PDF page, a scan or a photo with a measured grid. Start with 
 | `out_path` | str | `""` | Also save the picture as PNG |
 
 ### `drawing_compare(drawing, model, calibration, page=1, view="top", cut_mm=None, tags=None, hide_tags=None, region=None, good_mm=20.0, reach_mm=150.0, min_edge_mm=150.0, max_results=30, width=1600, out_path="")`
-Lay a `.skp` model over a sheet and measure how far each of its edges is from a drawn line in the same direction. Works with scans. The picture shows edges green (within `good_mm`), orange (farther) or red (no line).
+Lay a `.skp` model over a sheet and measure how far each of its edges is from a drawn line in the same direction. Works with scans. The picture shows edges green (within `good_mm`), orange (farther) or red (no line), and drawn lines that the model does not have violet.
 
 - `on_a_line_percent`: how much of the edge length lies on a drawn line, within the thickness of that line (`drawn_line_mm`). A drawing is not more exact than its lines are thick.
 - `within_mm_percent`: how much lies within 5, 10, 20, 50 and 100 mm of the middle of a line.
 - `by_chance_percent`: the same edges measured in wrong places. A sheet full of brick courses has a line near everything; trust only what is well above this.
-- Drawn lines that the model does not have are not reported. Look for them in the picture: they are grey, without a coloured line.
+- `not_in_model`: places with drawn lines that have no model edge along them within `good_mm`, violet in the picture, the most lines first. `from` and `to` are the corners of the place in model mm. The fit alone does not notice what was left out: without its partitions and stairs, the Robie House fits its plan as well as before. Arrows, hatching and dashed lines overhead are in the list too, so look at each place. `not_in_model_percent` is their share of all drawn lines inside the outline of the model (`drawn_line_m`). Only straight lines along the sheet from 5 mm of paper are found, and there is no such list when `tags` picks parts of the model.
 - `typical_shift_mm`: not zero means the calibration is off. `off`: the edges to look at, with the move that would put each on its line.
 
 | Param | Type | Default | Notes |
@@ -587,7 +587,7 @@ Lay a `.skp` model over a sheet and measure how far each of its edges is from a 
 | `good_mm` | float | `20.0` | Accepted distance |
 | `reach_mm` | float | `150.0` | How far to look for a line |
 | `min_edge_mm` | float | `150.0` | Shorter edges are left out |
-| `max_results` | int | `30` | Longest list under `off` |
+| `max_results` | int | `30` | Longest list under `off` and `not_in_model` |
 | `width`, `out_path` | | | As in `drawing_view` |
 
 ---
