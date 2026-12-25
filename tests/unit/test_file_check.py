@@ -30,7 +30,7 @@ def _model(
         ],
     }
     out = tmp_path / "model.skp"
-    result = file_build(plan, str(out))
+    result = file_build(plan, str(out), overwrite=True)
     assert "error" not in result, result
     return str(out)
 
@@ -212,3 +212,50 @@ def test_command_line(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     monkeypatch.setattr("sys.argv", ["saie", "file", "check", path, "--json"])
     sb.main()
     assert json.loads(capsys.readouterr().out)["floating"][0]["below"] == "floor"
+
+
+WALLS = [_box(0, 0, 0, 6000, 200, 2700), _box(0, 200, 0, 200, 4000, 2700)]
+
+
+def _upper(z: float) -> list[dict[str, Any]]:
+    return [_box(0, 0, z, 6000, 200, z + 2700), _box(0, 200, z, 200, 4000, z + 2700)]
+
+
+def test_a_storey_that_hovers(tmp_path: pathlib.Path):
+    house = {
+        "floor": [FLOOR],
+        "walls": WALLS,
+        "upper": _upper(3150),
+        "pipe": [_box(3000, 200, 0, 3100, 300, 5000)],  # joins both, so nothing floats
+        "ceiling": [_box(200, 150, 3140, 6000, 4000, 3150)],
+    }
+    result = file_check(_model(tmp_path, house))
+    assert (result["status"], result["floating_count"]) == ("issues_found", 0)
+    (wall,) = result["hovering"]
+    assert (wall["object"], wall["above"], wall["gap_mm"]) == ("upper", "walls", 450)
+    assert 0 < wall["carried_percent"] <= 20
+    stands = file_check(_model(tmp_path, house | {"upper": _upper(2700)}))
+    assert stands["hovering"] == []
+
+
+def test_a_wall_on_a_slab_or_let_into_it_does_not_hover(tmp_path: pathlib.Path):
+    slab = [_box(0, 0, 2700, 6000, 4000, 2900)]
+    for z in (2900, 2850):
+        house = {"floor": [FLOOR], "walls": WALLS, "slab": slab, "upper": _upper(z)}
+        assert file_check(_model(tmp_path, house))["hovering"] == [], z
+
+
+def test_what_hangs_on_purpose_does_not_hover(tmp_path: pathlib.Path):
+    house = {
+        "floor": [FLOOR],
+        "wall": [WALL],
+        "bench": [_box(1000, 100, 0, 4000, 700, 900)],
+        "cupboard": [_box(1000, 100, 1400, 4000, 450, 2500)],
+        "window": [_box(4500, 40, 1000, 5500, 60, 2200)],
+    }
+    result = file_check(_model(tmp_path, house))
+    assert result["hovering"] == []
+    ignored = {"floor": [FLOOR], "walls": WALLS, "upper": _upper(3150)}
+    path = _model(tmp_path, ignored, upper={"tag": "Later"})
+    assert file_check(path)["hovering_count"] == 1
+    assert file_check(path, ignore_tags=["later"])["hovering_count"] == 0

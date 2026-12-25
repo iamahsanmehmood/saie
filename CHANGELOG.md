@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Walk Through a Model (`file_walk`), and Storeys That Hover
+- **New MCP tool `file_walk`** (in the group `check`) and `saie file walk <path>`, without SketchUp: finds every stair of a `.skp` file, whatever made it, and walks it from the floor below to the floor above. It reports a hole where the stair arrives, a wall or a chimney in the way, too little headroom and unequal steps. Own lines, for example from the entrance to every room, go through `walks`.
+- **`file_check` lists walls that hover (`hovering`):** a storey 450 mm above the one below passed every check while a stair still joined the two.
+
 ### Fixed — `file_build` No Longer Stores the Folder of a Texture
 - The `.skp` file held the whole path of every texture (`C:\Users\<name>\...\brick.png`), visible to everybody it was shared with. It now holds only the file name; the picture is embedded as before. For files built earlier, use `saie file scrub`.
 

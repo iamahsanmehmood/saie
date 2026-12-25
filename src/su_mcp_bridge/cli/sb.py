@@ -519,7 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_prov.add_argument("path", help="Path to .skp file")
     p_f_prov.add_argument("--json", action="store_true", help="Output raw JSON")
 
-    p_f_check = file_sub.add_parser("check", help="Find overlapping and floating objects")
+    p_f_check = file_sub.add_parser("check", help="Find overlapping, floating and hovering objects")
     p_f_check.add_argument("path", help="Path to .skp file")
     p_f_check.add_argument(
         "--tolerance-mm",
@@ -537,6 +537,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-results", type=int, default=50, help="Longest list shown (default: 50)"
     )
     p_f_check.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_walk = file_sub.add_parser("walk", help="Walk every stair: holes, obstacles, headroom")
+    p_f_walk.add_argument("path", help="Path to .skp file")
+    p_f_walk.add_argument(
+        "--line",
+        action="append",
+        default=[],
+        metavar="Z:X,Y;X,Y",
+        help="Walk this line instead: floor height, then points in mm (repeatable)",
+    )
+    p_f_walk.add_argument("--headroom-mm", type=float, default=2000.0, help="Default: 2000")
+    p_f_walk.add_argument("--step-mm", type=float, default=260.0, help="Highest step (260)")
+    p_f_walk.add_argument("--width-mm", type=float, default=500.0, help="Width of a line (500)")
+    p_f_walk.add_argument(
+        "--ignore-tag", action="append", default=[], help="Tag that is not there (repeatable)"
+    )
+    p_f_walk.add_argument("--max-results", type=int, default=50, help="Default: 50")
+    p_f_walk.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_cmp = file_sub.add_parser(
         "compare", help="Compare two .skp files by names and content (not internal IDs)"
@@ -1751,6 +1769,52 @@ def cmd_file(args):
             gap = f"{f['gap_below_mm']} mm" if f["gap_below_mm"] is not None else "nothing below"
             more = f" and {f['object_count'] - 1} more" if f["object_count"] > 1 else ""
             print(f"  {gap:>10}  {f['objects'][0]}{more}")
+        print(f"Hovering:  {result['hovering_count']}")
+        for h in result["hovering"]:
+            print(f"  {h['gap_mm']:>7} mm  {h['object']}  above  {h['above']}")
+        for note in result.get("notes", []):
+            print(f"Note:      {note}")
+        return
+
+    if subcmd == "walk":
+        from su_mcp_bridge.core.file_walk import file_walk
+
+        walks = []
+        for text in args.line:
+            try:
+                level, points = text.split(":")
+                line = [[float(v) for v in p.split(",")] for p in points.split(";")]
+                walks.append({"name": text, "points": line, "start_z": float(level)})
+            except ValueError:
+                _emit_file_result({"error": f"--line {text!r}: expected Z:X,Y;X,Y"}, as_json)
+                return
+        result = file_walk(
+            args.path,
+            walks=walks or None,
+            headroom_mm=args.headroom_mm,
+            step_mm=args.step_mm,
+            width_mm=args.width_mm,
+            ignore_tags=args.ignore_tag,
+            max_results=args.max_results,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        what = result["checked"]
+        print(f"File:      {result['path']}")
+        print(
+            f"{what.capitalize() + ':':<10} {result['count']}, {result['with_faults']} with faults"
+        )
+        for s in result[what]:
+            room = s["least_headroom"]
+            room = f"headroom {room['headroom_mm']} mm" if room else "open above"
+            steps = f"{s['rises']} rises, " if "rises" in s else ""
+            print(f"  {'FAULT' if s['faults'] else 'ok':<6} {s['name']}  ({steps}{room})")
+            for f in s["faults"]:
+                spot = f" at {f['from']}" if "from" in f else ""
+                by = f": {f['object']}" if f["object"] else ""
+                more = [f"{k} {v}" for k, v in f.items() if k.endswith("_mm") and v is not None]
+                print(f"           {f['kind']}{spot}{by}  {', '.join(more)}")
         for note in result.get("notes", []):
             print(f"Note:      {note}")
         return
