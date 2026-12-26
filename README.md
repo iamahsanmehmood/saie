@@ -46,6 +46,26 @@ It was not perfect at the first try: a second round of 31 minutes, after our rev
 
 ---
 
+## SketchUp doesn't have to be installed
+
+The whole house above was made with SketchUp closed. An agent can build a complex model, look at it, change it and check it with SAIE alone.
+
+| Drawn by SAIE, in seven seconds | Rendered in Blender, from the same file |
+|---|---|
+| ![The Robie House with brick, tiles and windows, drawn by SAIE from the .skp file](examples/robie-house/images/seen-by-saie.jpg) | ![The same house from the same side, rendered in Blender](examples/robie-house/images/seen-in-blender.jpg) |
+
+| | SketchUp closed, or not installed | SketchUp 2025 open |
+|---|---|---|
+| **Build** | Writes a real `.skp` file from nothing | Draws walls, openings, slabs and roofs in your window |
+| **See** | Draws its own pictures of the file, from any side or cut open | Takes pictures of the SketchUp window |
+| **Change** | Changes its plan, builds the next version and lists what is different | Changes the model you have open, with undo |
+| **Check** | Clashes, floating parts, blocked stairs, fit to the drawing | Clashes, and whether the saved file matches the model |
+| **Tools** | 27 | 70 |
+
+Without SketchUp, an agent changes a model by building a new version from its plan. It can read, picture, count, check and convert a `.skp` file made by someone else, but does not edit it in place. For nicer pictures, export a GLB and open it in [Blender](https://www.blender.org), which is free.
+
+---
+
 ## Built with SAIE
 
 **A villa from one written request.** The agent built it, opened 87 pictures of its own work, found a balcony roof with nothing holding it up and a shower nobody could walk into, and corrected both.
