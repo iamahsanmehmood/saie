@@ -10,7 +10,7 @@ An AI agent got 25 scanned sheets of Frank Lloyd Wright's Robie House (Chicago, 
 
 | File | What it is | Rights |
 |---|---|---|
-| [robie-house.skp](robie-house.skp) (2.9 MB) | The finished model, for SketchUp 2021 and later | MIT, like SAIE |
+| [robie-house.skp](robie-house.skp) (3.2 MB) | The finished model, for SketchUp 2021 and later | MIT, like SAIE |
 | [Sheets 1 to 14, PDF](https://openskp.com/assets/media/robie/robie-house-habs-il-1005-sheets-1-14.pdf) (10.5 MB) | Plans, elevations, sections, windows and furniture, drawn by the Historic American Buildings Survey in 1963 and 1967 | U.S. Government work, [no known restrictions](https://www.loc.gov/rr/print/res/114_habs.html) |
 | [All 25 sheets](https://www.loc.gov/item/il0039/) | The full record HABS IL-1005 at the Library of Congress | See the Library's page |
 
@@ -65,6 +65,8 @@ The table was measured on the original scans. The PDF gives the same numbers wit
 In version 6 the third floor hovered 450 mm above the walls, and the drawing comparisons hardly noticed. The agent saw it in a picture. Later its own walking test found that the main stair ended in a hole. It also found three stairs that were inside out while SAIE called them fine; `file_build` now warns about that.
 
 **Corrected on 25 December 2026.** The first published file had one more fault, on the same stair: a part of the chimney block stood across the landing, half a metre high. The agent's test had walked straight through it. SAIE's own `file_walk` stops at solid parts and found it. The landing now has the two single steps that sheets 3 and 7 show, with 10 steps below and 3 above. Every number in the table above is still within a point of what it was.
+
+**Updated on 26 December 2026.** The grain of the oak ran sideways on posts, chair backs and window frames. It now follows each piece of wood. No dimension changed, and the numbers above are the same.
 
 ## What is not proven
 
