@@ -788,6 +788,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_f_view.add_argument("--no-edges", action="store_true", default=False, help="Omit model edges")
     p_f_view.add_argument(
+        "--no-textures",
+        action="store_true",
+        default=False,
+        help="One colour per material instead of its texture",
+    )
+    p_f_view.add_argument(
         "--no-dimensions",
         action="store_true",
         default=False,
@@ -2028,6 +2034,7 @@ def cmd_file(args):
             cut_z_mm=args.cut_z,
             cut_plane=cut_plane_dict,
             show_edges=not args.no_edges,
+            textures=not args.no_textures,
             show_dimensions=not args.no_dimensions,
             background=args.background,
             max_triangles=args.max_triangles,
