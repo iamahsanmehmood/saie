@@ -536,6 +536,22 @@ def _parse_cut_plane(
     return (unit_n, offset, label), None
 
 
+def _scene_cut(
+    model: openskp_model.SkpModel, page: openskp_model.Page
+) -> tuple[np.ndarray, float, str] | None:
+    """The section plane that cuts the model in a saved scene, as from :func:`_parse_cut_plane`."""
+    active = getattr(page, "active_section_plane_id", None)
+    if active is None or not page.use_section_planes:
+        return None
+    for plane in model.root.section_planes:
+        if getattr(plane, "id", None) == active:
+            # SketchUp keeps the side the plane's normal points to
+            a, b, c, d = plane.plane
+            offset = d * INCHES_TO_MM
+            return np.array([-a, -b, -c], dtype=np.float64), offset, f"Cut {plane.name!r}"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Material lookup & cached local Definition triangulation
 # ---------------------------------------------------------------------------
@@ -1803,6 +1819,8 @@ def file_view(
         scene_hidden_eids = {
             int(eid) for eid in (getattr(matched_page, "hidden_entity_ids", None) or [])
         }
+        if cut_spec is None:
+            cut_spec = _scene_cut(model, matched_page)
         if not explicit_view_str and custom_eye is None:
             cam_from_scene = _camera_from_scene(matched_page)
             if cam_from_scene is not None:

@@ -290,6 +290,12 @@ Default sizes are for drawing. Nothing here checks a building code, fire safety 
 }
 ```
 - `fov` is for a perspective view, in degrees. A parallel view (`"perspective": false`) needs `ortho_height` instead: the height of the picture in the plan's units, for example `12000` for a house 10 m high. Without it the view is about 5 m high.
+- `cut` slices the model open in this scene, so a floor plan shows cut walls instead of the storey seen from above. Nothing is removed, and the other scenes show the whole model.
+  - `"cut": 1200` cuts at that height and keeps what is below.
+  - `"cut": {"axis": "y", "value": 3000, "keep": "above"}` is a section across the house (`keep`: `below`, the default, or `above`).
+  - `"cut": {"normal": [1, 1, 0], "point": [2000, 0, 0]}` is any other plane; the side the normal points to goes away. `offset`, the distance from the origin along the normal, can replace `point`.
+  - SketchUp shows cut walls hollow until "Section Fill" is switched on (View menu).
+  - Needs `"format": "vff"` (the default) and an openskp newer than 1.11.0.
 
 ---
 

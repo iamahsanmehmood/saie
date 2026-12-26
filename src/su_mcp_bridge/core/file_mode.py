@@ -13,6 +13,7 @@ where useful for cross-checking against SketchUp's native C API.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import math
 import os
@@ -3229,8 +3230,55 @@ _BUILD_INST_KEYS = frozenset(
 )
 _BUILD_ROT_KEYS = frozenset({"axis", "angle_deg"})
 _BUILD_SCENE_KEYS = frozenset(
-    {"name", "eye", "target", "up", "perspective", "fov", "ortho_height", "hidden_tags"}
+    {"name", "eye", "target", "up", "perspective", "fov", "ortho_height", "hidden_tags", "cut"}
 )
+
+
+_BUILD_CUT_KEYS = frozenset({"axis", "value", "keep", "normal", "point", "offset"})
+
+
+def _parse_scene_cut(
+    raw: Any, ctx: str, fmt: str, unit_scale: float, errors: list[str]
+) -> tuple[tuple[float, ...], float] | None:
+    """The cut of a scene as (unit normal, offset in inches); the normal points to what goes away.
+
+    A number is a floor plan cut at that height. An object has the keys of ``cut_plane`` in
+    ``file_view``, in the units of the plan.
+    """
+    from su_mcp_bridge.core.file_view import _parse_cut_plane
+
+    if raw is None:
+        return None
+    if fmt != "vff":
+        errors.append(f"{ctx}: a cut needs a file for SketchUp 2021 or later ('format': 'vff')")
+        return None
+    if "section_plane" not in inspect.signature(openskp.VffBuilder.add_scene).parameters:
+        errors.append(
+            f"{ctx}: needs a newer openskp than the installed {openskp.__version__}; update it, or "
+            "leave the cut out and hide the storeys above with 'hidden_tags'"
+        )
+        return None
+    if not isinstance(raw, dict):
+        raw = {"axis": "z", "value": raw}
+    _check_unknown_keys(raw, _BUILD_CUT_KEYS, ctx, errors)
+    to_mm = unit_scale * INCHES_TO_MM
+    spec: dict[str, Any] = {k: v for k, v in raw.items() if k in ("axis", "keep", "normal")}
+    for key in ("value", "offset"):
+        if key in raw:
+            size = _finite_number(raw[key], f"{ctx}.{key}", errors)
+            if size is None:
+                return None
+            spec[f"{key}_mm"] = size * to_mm
+    if "point" in raw:
+        point = _parse_point3(raw["point"], f"{ctx}.point", to_mm, errors)
+        if point is None:
+            return None
+        spec["point_mm"] = list(point)
+    cut, problem = _parse_cut_plane(None, spec)
+    if cut is None:
+        errors.append((problem or "").replace("cut_plane", ctx).replace("_mm", ""))
+        return None
+    return tuple(float(v) for v in cut[0]), cut[1] / INCHES_TO_MM
 
 
 def _check_unknown_keys(
@@ -4120,6 +4168,7 @@ def validate_build_plan(
                             errors.append(f"{ctx}.hidden_tags[{ht_idx}]: unknown tag {ht!r}")
                         else:
                             hidden_tags.append(ht)
+            cut = _parse_scene_cut(s_raw.get("cut"), f"{ctx}.cut", fmt, unit_scale, errors)
             if eye is not None and target is not None:
                 scenes_out.append(
                     {
@@ -4131,6 +4180,7 @@ def validate_build_plan(
                         "fov": fov,
                         "ortho_height": ortho_h,
                         "hidden_tags": hidden_tags,
+                        "cut": cut,
                     }
                 )
 
@@ -4584,7 +4634,22 @@ def file_build(
         for inst in normalized["instances"]:
             _emit_instance(builder, inst, def_builders)
 
+        planes: dict[Any, int] = {}
         for sc in normalized["scenes"]:
+            cut_args: dict[str, Any] = {}
+            if sc["cut"] is not None:
+                if sc["cut"] not in planes:
+                    normal, offset = sc["cut"]
+                    # SketchUp keeps the side the normal points to. The plane is hidden, so that
+                    # its frame does not cover the picture; it cuts all the same.
+                    planes[sc["cut"]] = builder.add_section_plane(
+                        tuple(v * offset for v in normal),
+                        tuple(-v for v in normal),
+                        name=sc["name"],
+                        symbol=str(len(planes) + 1),
+                        hidden=True,
+                    )
+                cut_args["section_plane"] = planes[sc["cut"]]
             hidden_layer_ids = [tag_ids[ht] for ht in sc["hidden_tags"] if ht in tag_ids]
             builder.add_scene(
                 sc["name"],
@@ -4595,6 +4660,7 @@ def file_build(
                 fov=sc["fov"],
                 ortho_height=sc["ortho_height"],
                 hidden_layers=hidden_layer_ids,
+                **cut_args,
             )
 
         dst.parent.mkdir(parents=True, exist_ok=True)

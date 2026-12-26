@@ -1276,6 +1276,32 @@
         "hidden_tags": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "cut": {
+          "description": "Section cut of this scene: a height for a floor plan, or any plane.",
+          "oneOf": [
+            { "type": "number" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["axis", "value"],
+              "properties": {
+                "axis": { "enum": ["x", "y", "z"] },
+                "value": { "type": "number" },
+                "keep": { "enum": ["below", "above"], "default": "below" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["normal"],
+              "properties": {
+                "normal": { "$ref": "#/$defs/point3" },
+                "point": { "$ref": "#/$defs/point3" },
+                "offset": { "type": "number" }
+              }
+            }
+          ]
         }
       }
     }

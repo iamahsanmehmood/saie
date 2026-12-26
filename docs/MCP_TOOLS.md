@@ -489,7 +489,7 @@ Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` u
 | `tag` | str \| None | `None` | Optional real tag/layer name (case-insensitive) to isolate and zoom to |
 | `hide_tags` | list[str] \| None | `None` | Optional list of real tag/layer names (case-insensitive) to exclude (e.g. `["Roof", "Upper Floor"]`); unknown tags return an error with available tags |
 | `include_hidden` | bool | `False` | Include model-hidden entities and tags (tags hidden by `scene` or `hide_tags` remain excluded) |
-| `cut_z_mm` | float \| None | `None` | Optional horizontal section-cut height in mm (keeps `z <= cut_z_mm`) |
+| `cut_z_mm` | float \| None | `None` | Optional horizontal section-cut height in mm (keeps `z <= cut_z_mm`). Without `cut_z_mm` or `cut_plane`, a `scene` is shown with its own section cut |
 | `cut_plane` | dict \| None | `None` | Optional general section plane (`{"normal": [nx,ny,nz], "offset_mm": d}` — normal is scaled to length 1 so `offset_mm` is signed mm along the unit normal — or `"point_mm"`, or `{"axis": "x"\|"y"\|"z", "value_mm": v, "keep": "below"\|"above"}`) |
 | `show_edges` | bool | `True` | Draw depth-tested hard model edges (and cut edges) on top |
 | `show_dimensions` | bool | `True` | Draw top header with overall `W x D x H mm`, bottom scale bar, and XYZ axis triad |
