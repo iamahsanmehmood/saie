@@ -18,7 +18,7 @@
 
 </div>
 
-SAIE (SketchUp Automation & Intelligence Engine) is a free, open-source MCP server. It lets Claude, Cursor and other AI programs read drawings, build `.skp` models from real parts, look at their own work and correct it. **SketchUp does not need to be installed.**
+SAIE (SketchUp Automation & Intelligence Engine) is a free, open-source MCP server. It lets Claude, Cursor and other AI programs read drawings, build `.skp` models from real parts, look at their own work and correct it. **It works live inside SketchUp 2025, and can also generate complex models without it.**
 
 ---
 
@@ -46,23 +46,25 @@ It was not perfect at the first try: a second round of 31 minutes, after our rev
 
 ---
 
-## SketchUp doesn't have to be installed
+## Inside SketchUp, or without it
 
-The whole house above was made with SketchUp closed. An agent can build a complex model, look at it, change it and check it with SAIE alone.
+If you work in SketchUp, the agent works there with you, in the model you have open. It can also generate a complex model without SketchUp. Either way you get a normal `.skp` file.
+
+| | With SketchUp 2025 open | Without SketchUp |
+|---|---|---|
+| **Build** | Draws walls, openings, slabs and roofs in your window | Writes the `.skp` file by itself, up to a whole furnished house |
+| **See** | Takes pictures of the SketchUp window | Draws its own pictures of the file, from any side or cut open |
+| **Change** | Changes the model you have open, with undo | Changes its plan, builds the next version and lists what is different |
+| **Check** | Clashes, and whether the saved file matches the model | Clashes, floating parts, blocked stairs, fit to the drawing |
+| **Tools** | 70 | 27 |
+
+They go together: let the agent generate the model first, then open it in SketchUp and carry on there. A `.skp` file made by someone else can be read, drawn, checked and converted without SketchUp; to change it, have it open in SketchUp.
+
+The Robie House above was generated without SketchUp. Two views of that file:
 
 | Drawn by SAIE, in seven seconds | Rendered in Blender, from the same file |
 |---|---|
 | ![The Robie House with brick, tiles and windows, drawn by SAIE from the .skp file](examples/robie-house/images/seen-by-saie.jpg) | ![The same house from the same side, rendered in Blender](examples/robie-house/images/seen-in-blender.jpg) |
-
-| | SketchUp closed, or not installed | SketchUp 2025 open |
-|---|---|---|
-| **Build** | Writes a real `.skp` file from nothing | Draws walls, openings, slabs and roofs in your window |
-| **See** | Draws its own pictures of the file, from any side or cut open | Takes pictures of the SketchUp window |
-| **Change** | Changes its plan, builds the next version and lists what is different | Changes the model you have open, with undo |
-| **Check** | Clashes, floating parts, blocked stairs, fit to the drawing | Clashes, and whether the saved file matches the model |
-| **Tools** | 27 | 70 |
-
-Without SketchUp, an agent changes a model by building a new version from its plan. It can read, picture, count, check and convert a `.skp` file made by someone else, but does not edit it in place. For nicer pictures, export a GLB and open it in [Blender](https://www.blender.org), which is free.
 
 ---
 
@@ -92,7 +94,7 @@ https://github.com/user-attachments/assets/2b38c108-3a05-417a-89bd-c0db39dc8ae9
 | **Count** | Areas, lengths, numbers of parts and volumes |
 | **Check building rules** | 53 published rules for light steel, timber, concrete and masonry. It never sizes a beam: an engineer still decides |
 | **Convert** | GLB, OBJ, STL, PLY, IFC, DAE, KMZ, DXF and JSON |
-| **Work live in SketchUp 2025** | Walls, openings, roofs, clash detection and views in an open SketchUp window (optional) |
+| **Work live in SketchUp 2025** | Walls, openings, roofs, clash detection and views in an open SketchUp window |
 
 It registers **97** MCP tools and **27** commands. Every one is described in [What SAIE can do, in detail](docs/CAPABILITIES.md). File reading and writing is done by [OpenSKP](https://github.com/iamahsanmehmood/openskp).
 
@@ -137,9 +139,9 @@ saie drawing read plans.pdf       # text, dimensions and scales of a drawing
 ```
 
 <details>
-<summary>Optional: the live mode inside SketchUp 2025</summary>
+<summary>Set up the live mode inside SketchUp 2025</summary>
 
-Only needed for live SketchUp modeling, captures, and viewport streaming:
+A small plugin connects SAIE to your open SketchUp window:
 
 **Windows (PowerShell):**
 
