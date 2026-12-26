@@ -1,3 +1,4 @@
+require_relative '../undo'
 module SUMCPBridge
   module Ops
     module Slab

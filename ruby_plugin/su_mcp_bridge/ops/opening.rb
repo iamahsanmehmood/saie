@@ -1,4 +1,6 @@
 require_relative '../logger'
+require_relative '../spec'
+require_relative '../undo'
 
 module SUMCPBridge
   module Ops

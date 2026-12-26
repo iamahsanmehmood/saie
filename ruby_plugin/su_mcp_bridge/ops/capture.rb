@@ -1,4 +1,5 @@
 require_relative '../logger'
+require_relative '../undo'
 require 'fileutils'
 require 'json'
 
