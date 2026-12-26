@@ -2231,6 +2231,7 @@ def file_view(
     cut_z_mm: float | None = None,
     cut_plane: dict[str, Any] | None = None,
     show_edges: bool = True,
+    textures: bool = True,
     show_dimensions: bool = True,
     background: str = "#f4f6f8",
     max_triangles: int = 1_000_000,
@@ -2239,7 +2240,7 @@ def file_view(
 
     Shows standard parallel views, saved scenes, any camera (``eye_mm``, ``target_mm``), a zoom that
     keeps the surroundings (``focus``), isolated parts (``target``, ``tag``) and section cuts, with
-    materials, transparency and edges. Returns the PNG and JSON with the exact model size in mm.
+    textures, transparency and edges. Returns the PNG and JSON with the exact model size in mm.
 
     Args:
         path: Path to the ``.skp`` file.
@@ -2274,6 +2275,8 @@ def file_view(
             ``"point_mm": [x, y, z]``, which keeps the side the normal points away from
             (``offset_mm`` is measured along the normal at length 1).
         show_edges: Draw the model edges.
+        textures: Draw materials with their texture, at its real size and direction. ``False``: one
+            colour per material.
         show_dimensions: Draw the model size, a scale bar (parallel views) and the axes.
         background: Background hex colour.
         max_triangles: Refuse larger models.
@@ -2300,6 +2303,7 @@ def file_view(
         cut_z_mm=cut_z_mm,
         cut_plane=cut_plane,
         show_edges=show_edges,
+        textures=textures,
         show_dimensions=show_dimensions,
         background=background,
         max_triangles=max_triangles,

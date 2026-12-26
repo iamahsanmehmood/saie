@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — Textures in Pictures
+- **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
+
 ### Added — Scenes with a Section Cut
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.

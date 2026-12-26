@@ -30,12 +30,20 @@ import math
 import os
 import pathlib
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from openskp import model as openskp_model
 from PIL import Image, ImageDraw, ImageFont
 
+from su_mcp_bridge.core.face_textures import (
+    PIXELS_PER_BATCH,
+    ModelTextures,
+    texture_colours,
+    uv_map,
+    world_to_local,
+)
 from su_mcp_bridge.core.file_mode import (
     DEFAULT_TAG,
     INCHES_TO_MM,
@@ -592,6 +600,7 @@ class _LocalDefMesh:
         "face_tag",
         "face_hidden",
         "face_id",
+        "face_ref",
         "edge_p0",
         "edge_p1",
         "edge_tag",
@@ -609,6 +618,7 @@ class _LocalDefMesh:
         face_tags: list[str] = []
         face_hidden: list[bool] = []
         face_ids: list[int | None] = []
+        face_refs: list[openskp_model.Face] = []
 
         # Map edge.id -> max adjacent face hydraulic width (2*area/perim in inches)
         edge_max_width: dict[int, float] = {}
@@ -686,6 +696,7 @@ class _LocalDefMesh:
                 face_tags.append(f_tag)
                 face_hidden.append(f_hid)
                 face_ids.append(int(f_id) if f_id is not None else None)
+                face_refs.append(face)
 
         if v0_list:
             self.face_tri_v0 = np.asarray(v0_list, dtype=np.float64)
@@ -701,6 +712,7 @@ class _LocalDefMesh:
         self.face_tag = face_tags
         self.face_hidden = face_hidden
         self.face_id = face_ids
+        self.face_ref = face_refs
 
         # Hard (non-soft, non-smooth) edges
         ep0: list[tuple[float, float, float]] = []
@@ -764,27 +776,17 @@ def _clip_triangles_against_plane(
     v0: np.ndarray,
     v1: np.ndarray,
     v2: np.ndarray,
-    front_rgb: np.ndarray,
-    front_alpha: np.ndarray,
-    back_rgb: np.ndarray,
-    back_alpha: np.ndarray,
+    source: np.ndarray,
     unit_n: np.ndarray,
     offset_mm: float,
-) -> tuple[
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-    np.ndarray,
-]:
-    """Clip triangles to half-space ``dot(unit_n, p) <= offset_mm`` and return cut edges."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Clip triangles to half-space ``dot(unit_n, p) <= offset_mm`` and return cut edges.
+
+    *source* holds one number per triangle; the pieces of a cut triangle keep it.
+    """
     if v0.shape[0] == 0:
         empty_e = np.empty((0, 3), dtype=np.float64)
-        return v0, v1, v2, front_rgb, front_alpha, back_rgb, back_alpha, empty_e, empty_e
+        return v0, v1, v2, source, empty_e, empty_e
 
     eps = 1e-4
     d0 = v0 @ unit_n - offset_mm
@@ -802,10 +804,7 @@ def _clip_triangles_against_plane(
     out_v0 = [v0[all_in]]
     out_v1 = [v1[all_in]]
     out_v2 = [v2[all_in]]
-    out_frgb = [front_rgb[all_in]]
-    out_fa = [front_alpha[all_in]]
-    out_brgb = [back_rgb[all_in]]
-    out_ba = [back_alpha[all_in]]
+    out_source = [source[all_in]]
 
     cut_p0: list[np.ndarray] = []
     cut_p1: list[np.ndarray] = []
@@ -815,10 +814,7 @@ def _clip_triangles_against_plane(
         sv0: list[np.ndarray] = []
         sv1: list[np.ndarray] = []
         sv2: list[np.ndarray] = []
-        sfrgb: list[np.ndarray] = []
-        sfa: list[float] = []
-        sbrgb: list[np.ndarray] = []
-        sba: list[float] = []
+        s_source: list[int] = []
 
         for idx in straddle_indices:
             pts = (v0[idx], v1[idx], v2[idx])
@@ -847,27 +843,17 @@ def _clip_triangles_against_plane(
                 cut_p1.append(intersections[1])
 
             if len(poly) >= 3:
-                fr = front_rgb[idx]
-                fa_val = float(front_alpha[idx])
-                br = back_rgb[idx]
-                ba_val = float(back_alpha[idx])
                 for k in range(1, len(poly) - 1):
                     sv0.append(poly[0])
                     sv1.append(poly[k])
                     sv2.append(poly[k + 1])
-                    sfrgb.append(fr)
-                    sfa.append(fa_val)
-                    sbrgb.append(br)
-                    sba.append(ba_val)
+                    s_source.append(source[idx])
 
         if sv0:
             out_v0.append(np.asarray(sv0, dtype=np.float64))
             out_v1.append(np.asarray(sv1, dtype=np.float64))
             out_v2.append(np.asarray(sv2, dtype=np.float64))
-            out_frgb.append(np.asarray(sfrgb, dtype=np.float32))
-            out_fa.append(np.asarray(sfa, dtype=np.float32))
-            out_brgb.append(np.asarray(sbrgb, dtype=np.float32))
-            out_ba.append(np.asarray(sba, dtype=np.float32))
+            out_source.append(np.asarray(s_source, dtype=source.dtype))
 
     cp0 = np.asarray(cut_p0, dtype=np.float64) if cut_p0 else np.empty((0, 3), dtype=np.float64)
     cp1 = np.asarray(cut_p1, dtype=np.float64) if cut_p1 else np.empty((0, 3), dtype=np.float64)
@@ -876,10 +862,7 @@ def _clip_triangles_against_plane(
         np.concatenate(out_v0, axis=0),
         np.concatenate(out_v1, axis=0),
         np.concatenate(out_v2, axis=0),
-        np.concatenate(out_frgb, axis=0),
-        np.concatenate(out_fa, axis=0),
-        np.concatenate(out_brgb, axis=0),
-        np.concatenate(out_ba, axis=0),
+        np.concatenate(out_source, axis=0),
         cp0,
         cp1,
     )
@@ -1110,8 +1093,8 @@ def _rasterize_transparent(
     sx2: np.ndarray,
     sy2: np.ndarray,
     sz2: np.ndarray,
-    rgb_f32: np.ndarray,
-    alpha_f32: np.ndarray,
+    tri_ids: np.ndarray,
+    pixel_colours: Callable[..., tuple[np.ndarray, np.ndarray]],
     zbuf: np.ndarray,
     color_buf: np.ndarray,
     *,
@@ -1120,6 +1103,8 @@ def _rasterize_transparent(
     """Exact per-pixel depth-sorted (A-buffer) transparency against the opaque depth buffer.
 
     Eliminates centroid-sorting artifacts and diagonal seams across split transparent faces.
+    ``pixel_colours(tri_ids, x, y)`` gives the colour and opacity of every covered pixel.
+    Solid parts of a see-through texture also enter *zbuf*, so they hide edges behind them.
     """
     n = sx0.shape[0]
     if n == 0:
@@ -1132,7 +1117,7 @@ def _rasterize_transparent(
     min_y = np.maximum(0, np.floor(np.minimum(np.minimum(sy0, sy1), sy2)).astype(np.int32))
     max_y = np.minimum(h, np.ceil(np.maximum(np.maximum(sy0, sy1), sy2)).astype(np.int32))
 
-    valid = (np.abs(area2) > 1e-4) & (max_x > min_x) & (max_y > min_y) & (alpha_f32 > 1e-3)
+    valid = (np.abs(area2) > 1e-4) & (max_x > min_x) & (max_y > min_y)
     indices = np.nonzero(valid)[0]
     if indices.size == 0:
         return
@@ -1142,8 +1127,7 @@ def _rasterize_transparent(
 
     frag_px_chunks: list[np.ndarray] = []
     frag_z_chunks: list[np.ndarray] = []
-    frag_rgb_chunks: list[np.ndarray] = []
-    frag_a_chunks: list[np.ndarray] = []
+    frag_tri_chunks: list[np.ndarray] = []
 
     for i in indices:
         a2 = float(area2[i])
@@ -1184,16 +1168,18 @@ def _rasterize_transparent(
         count = flat_p.size
         frag_px_chunks.append(flat_p)
         frag_z_chunks.append(fz)
-        frag_rgb_chunks.append(np.broadcast_to(rgb_f32[i], (count, 3)).copy())
-        frag_a_chunks.append(np.full(count, float(alpha_f32[i]), dtype=np.float32))
+        frag_tri_chunks.append(np.full(count, tri_ids[i], dtype=np.int64))
 
     if not frag_px_chunks:
         return
 
     all_px = np.concatenate(frag_px_chunks, axis=0)
     all_z = np.concatenate(frag_z_chunks, axis=0)
-    all_rgb = np.concatenate(frag_rgb_chunks, axis=0)
-    all_a = np.concatenate(frag_a_chunks, axis=0)
+    all_rgb, all_a = pixel_colours(np.concatenate(frag_tri_chunks), all_px % w, all_px // w)
+    solid = all_a >= 0.995
+    np.maximum.at(zbuf.reshape(-1), all_px[solid], all_z[solid])
+    seen = all_a > 1e-3
+    all_px, all_z, all_rgb, all_a = all_px[seen], all_z[seen], all_rgb[seen], all_a[seen]
 
     # Sort exact back-to-front per pixel: primary key all_px, secondary key all_z ascending
     order = np.lexsort((all_z, all_px))
@@ -1608,6 +1594,7 @@ def file_view(
     cut_z_mm: float | None = None,
     cut_plane: dict[str, Any] | None = None,
     show_edges: bool = True,
+    textures: bool = True,
     show_dimensions: bool = True,
     background: str = "#f4f6f8",
     max_triangles: int = DEFAULT_MAX_TRIANGLES,
@@ -1620,7 +1607,8 @@ def file_view(
     perspective with near-plane clipping for perspective scenes, parallel for parallel
     scenes), custom camera placement (``eye_mm``, ``target_mm``, ``up``, ``fov``,
     ``ortho_height_mm``), context-preserving zoom (``focus``), ``target``/``tag``
-    isolation, explicit ``hide_tags`` exclusion, and section cuts.
+    isolation, explicit ``hide_tags`` exclusion, and section cuts. Materials are drawn with
+    their texture at its real size and position, or in one colour with ``textures=False``.
     """
     t_start = time.perf_counter()
 
@@ -1858,6 +1846,7 @@ def file_view(
         explicit_hidden_tags_lower.add(st.lower())
 
     mat_table = _build_material_table(model)
+    model_textures = ModelTextures(model) if textures else None
     def_cache: dict[int, _LocalDefMesh] = {}
 
     def _get_def_mesh(defn: openskp_model.Definition) -> _LocalDefMesh:
@@ -1882,6 +1871,10 @@ def file_view(
     fa_chunks: list[np.ndarray] = []
     brgb_chunks: list[np.ndarray] = []
     ba_chunks: list[np.ndarray] = []
+    # Material whose texture a side shows (-1: none), and where each chunk came from
+    ftex_chunks: list[np.ndarray] = []
+    btex_chunks: list[np.ndarray] = []
+    chunk_origin: list[tuple[_LocalDefMesh, np.ndarray, tuple[float, ...]]] = []
     ep0_chunks: list[np.ndarray] = []
     ep1_chunks: list[np.ndarray] = []
     efeat_chunks: list[np.ndarray] = []
@@ -1906,6 +1899,12 @@ def file_view(
         if mid is not None and mid in mat_table:
             return mat_table[mid]
         return default_rgb, 1.0
+
+    def _texture_id(face_mid: int | None, inherited_mid: int | None) -> int:
+        mid = face_mid if face_mid is not None else inherited_mid
+        if model_textures is None or mid is None or mid not in model_textures:
+            return -1
+        return mid if model_textures.get(mid) is not None else -1
 
     def _collect_defn(
         defn: openskp_model.Definition,
@@ -1958,6 +1957,9 @@ def file_view(
                         fa_chunks.clear()
                         brgb_chunks.clear()
                         ba_chunks.clear()
+                        ftex_chunks.clear()
+                        btex_chunks.clear()
+                        chunk_origin.clear()
                         ep0_chunks.clear()
                         ep1_chunks.clear()
                         efeat_chunks.clear()
@@ -1979,6 +1981,8 @@ def file_view(
                 fa = np.empty(len(keep_idx), dtype=np.float32)
                 brgb = np.empty((len(keep_idx), 3), dtype=np.float32)
                 ba = np.empty(len(keep_idx), dtype=np.float32)
+                ftex = np.empty(len(keep_idx), dtype=np.int64)
+                btex = np.empty(len(keep_idx), dtype=np.int64)
                 for k, orig_i in enumerate(keep_idx):
                     fc, fop = _resolve_mat(
                         mesh.face_front_mat[orig_i], eff_mat_id, _DEFAULT_FRONT_RGB
@@ -1990,6 +1994,8 @@ def file_view(
                     fa[k] = fop
                     brgb[k] = bc
                     ba[k] = bop
+                    ftex[k] = _texture_id(mesh.face_front_mat[orig_i], eff_mat_id)
+                    btex[k] = _texture_id(mesh.face_back_mat[orig_i], eff_mat_id)
 
                 v0_chunks.append(w0)
                 v1_chunks.append(w1)
@@ -1998,6 +2004,9 @@ def file_view(
                 fa_chunks.append(fa)
                 brgb_chunks.append(brgb)
                 ba_chunks.append(ba)
+                ftex_chunks.append(ftex)
+                btex_chunks.append(btex)
+                chunk_origin.append((mesh, idx_arr, world_mat))
                 if in_focus_subtree:
                     focus_pts_chunks.extend([w0, w1, w2])
 
@@ -2258,6 +2267,8 @@ def file_view(
         fa = np.concatenate(fa_chunks, axis=0)
         brgb = np.concatenate(brgb_chunks, axis=0)
         ba = np.concatenate(ba_chunks, axis=0)
+        ftex = np.concatenate(ftex_chunks, axis=0)
+        btex = np.concatenate(btex_chunks, axis=0)
     else:
         empty3 = np.empty((0, 3), dtype=np.float64)
         empty3f = np.empty((0, 3), dtype=np.float32)
@@ -2265,6 +2276,9 @@ def file_view(
         v0 = v1 = v2 = empty3
         frgb = brgb = empty3f
         fa = ba = empty1f
+        ftex = btex = np.empty((0,), dtype=np.int64)
+    # Number of the triangle each (possibly clipped) triangle came from
+    source = np.arange(v0.shape[0], dtype=np.int64)
 
     if ep0_chunks:
         ep0 = np.concatenate(ep0_chunks, axis=0)
@@ -2293,8 +2307,8 @@ def file_view(
     cut_info: dict[str, Any] | None = None
     if cut_spec is not None:
         unit_n, offset_mm, cut_label = cut_spec
-        v0, v1, v2, frgb, fa, brgb, ba, cut_p0, cut_p1 = _clip_triangles_against_plane(
-            v0, v1, v2, frgb, fa, brgb, ba, unit_n, offset_mm
+        v0, v1, v2, source, cut_p0, cut_p1 = _clip_triangles_against_plane(
+            v0, v1, v2, source, unit_n, offset_mm
         )
         ep0, ep1, efeat_clipped = _clip_edges_against_plane(ep0, ep1, unit_n, offset_mm, efeat)
         efeat = efeat_clipped if efeat_clipped is not None else np.empty((0,), dtype=np.float32)
@@ -2439,8 +2453,8 @@ def file_view(
         # Clip geometry against near plane zc >= near_mm (i.e. dot(view_dir, p) <= eye·view_dir - near_mm)
         near_offset = float(cam_eye_mm @ view_dir) - near_mm
         if v0.shape[0] > 0:
-            v0, v1, v2, frgb, fa, brgb, ba, _, _ = _clip_triangles_against_plane(
-                v0, v1, v2, frgb, fa, brgb, ba, view_dir, near_offset
+            v0, v1, v2, source, _, _ = _clip_triangles_against_plane(
+                v0, v1, v2, source, view_dir, near_offset
             )
         if ep0.shape[0] > 0:
             ep0, ep1, efeat_c = _clip_edges_against_plane(ep0, ep1, view_dir, near_offset, efeat)
@@ -2528,10 +2542,7 @@ def file_view(
             v0 = v0[non_degen]
             v1 = v1[non_degen]
             v2 = v2[non_degen]
-            frgb = frgb[non_degen]
-            fa = fa[non_degen]
-            brgb = brgb[non_degen]
-            ba = ba[non_degen]
+            source = source[non_degen]
             normals = normals[non_degen] / n_lens[non_degen][:, None]
 
             # Front vs back side selection relative to camera ray
@@ -2543,8 +2554,9 @@ def file_view(
                 ndotv = normals @ view_dir
                 is_front = ndotv >= 0.0
             shade_normals = np.where(is_front[:, None], normals, -normals)
-            base_rgb = np.where(is_front[:, None], frgb, brgb)
-            base_alpha = np.where(is_front, fa, ba)
+            base_rgb = np.where(is_front[:, None], frgb[source], brgb[source])
+            base_alpha = np.where(is_front, fa[source], ba[source])
+            tri_texture = np.where(is_front, ftex[source], btex[source])
 
             # Simple two-light architectural shading in camera space
             l_key = _normalize_vec3(
@@ -2576,11 +2588,97 @@ def file_view(
                     sz1 = np.where(back_mask, sz1 - back_nudge, sz1)
                     sz2 = np.where(back_mask, sz2 - back_nudge, sz2)
 
-            is_opaque = base_alpha >= 0.995
+            see_through = [
+                mid
+                for mid in np.unique(tri_texture[tri_texture >= 0])
+                if model_textures is not None and model_textures.get(int(mid)).has_alpha  # type: ignore[union-attr]
+            ]
+            is_opaque = (base_alpha >= 0.995) & ~np.isin(tri_texture, see_through)
             opaque_count = int(np.sum(is_opaque))
             transparent_count = int(v0.shape[0] - opaque_count)
 
+            def _pixel_colours(
+                tri: np.ndarray, px: np.ndarray, py: np.ndarray
+            ) -> tuple[np.ndarray, np.ndarray]:
+                """Shaded colour and opacity of triangle *tri* at each pixel."""
+                rgb = shaded_rgb[tri].astype(np.float32)
+                alpha = base_alpha[tri].astype(np.float32)
+                for mid in np.unique(tri_texture[tri]):
+                    if mid < 0:
+                        continue
+                    texture = model_textures.get(int(mid))  # type: ignore[union-attr]
+                    at = np.nonzero(tri_texture[tri] == mid)[0]
+                    for k in range(0, at.size, PIXELS_PER_BATCH):
+                        sel = at[k : k + PIXELS_PER_BATCH]
+                        used, which = np.unique(tri[sel], return_inverse=True)
+                        points = tuple(
+                            _points_on_faces(tri[sel], px[sel] + dx, py[sel] + dy)
+                            for dx, dy in ((0.5, 0.5), (1.5, 0.5), (0.5, 1.5))
+                        )
+                        colour, opacity = texture_colours(
+                            texture,  # type: ignore[arg-type]
+                            np.stack([_world_uv_map(int(t)) for t in used]),
+                            which.reshape(-1),
+                            points,  # type: ignore[arg-type]
+                        )
+                        rgb[sel] = colour * intensity[tri[sel]][:, None]
+                        if opacity is not None:
+                            alpha[sel] *= opacity
+                return rgb, alpha
+
+            def _points_on_faces(tri: np.ndarray, sx: np.ndarray, sy: np.ndarray) -> np.ndarray:
+                """World points where the sight lines of the pixels meet their triangles."""
+                if is_perspective and cam_eye_mm is not None:
+                    start = np.broadcast_to(cam_eye_mm, (tri.size, 3))
+                    ray = (
+                        -view_dir * focal_px + np.outer(sx - cx, right) - np.outer(sy - cy, up_vec)
+                    )
+                else:
+                    start = np.outer((sx - cx) / scale + mid_u, right) + np.outer(
+                        mid_v - (sy - cy) / scale, up_vec
+                    )
+                    ray = np.broadcast_to(view_dir, (tri.size, 3))
+                n = normals[tri]
+                slope = np.einsum("ij,ij->i", ray, n)
+                slope = np.where(np.abs(slope) < 1e-12, 1e-12, slope)
+                along = np.einsum("ij,ij->i", v0[tri] - start, n) / slope
+                return start + ray * along[:, None]
+
+            chunk_start = np.cumsum([0] + [len(o[1]) for o in chunk_origin])
+            local_maps: dict[tuple[int, bool], np.ndarray] = {}
+            chunk_inverse: dict[int, np.ndarray] = {}
+
+            def _world_uv_map(tri: int) -> np.ndarray:
+                """3x4 matrix from world mm to the texture position on the side seen."""
+                chunk = int(np.searchsorted(chunk_start, source[tri], side="right")) - 1
+                mesh, idx_arr, world_mat = chunk_origin[chunk]
+                local = int(idx_arr[source[tri] - chunk_start[chunk]])
+                front = bool(is_front[tri])
+                face = mesh.face_ref[local]
+                key = (id(face), front)
+                if key not in local_maps:
+                    side = "" if front else "_back"
+                    own_paint = (mesh.face_front_mat if front else mesh.face_back_mat)[local]
+                    normal = face.normal
+                    if normal is None:
+                        corner = mesh.face_tri_v0[local]
+                        normal = np.cross(
+                            mesh.face_tri_v1[local] - corner, mesh.face_tri_v2[local] - corner
+                        )
+                    # A texture position belongs to the face's own paint, not to an inherited one
+                    placed = own_paint is not None
+                    local_maps[key] = uv_map(
+                        normal,
+                        getattr(face, "uv_transform" + side, None) if placed else None,
+                        getattr(face, "uv_projection" + side, None) if placed else None,
+                    )
+                if chunk not in chunk_inverse:
+                    chunk_inverse[chunk] = world_to_local(world_mat)
+                return local_maps[key] @ chunk_inverse[chunk]
+
             if opaque_count > 0:
+                # Find the nearest triangle of every pixel first, then colour the pixels
+                tri_buf = np.full((height, width), -1, dtype=np.int64)
                 _rasterize_opaque(
                     sx0[is_opaque],
                     sy0[is_opaque],
@@ -2591,10 +2689,13 @@ def file_view(
                     sx2[is_opaque],
                     sy2[is_opaque],
                     sz2[is_opaque],
-                    shaded_rgb[is_opaque].astype(np.uint8),
+                    np.nonzero(is_opaque)[0],
                     zbuf,
-                    color_buf,
+                    tri_buf,
                 )
+                hit_y, hit_x = np.nonzero(tri_buf >= 0)
+                hit_rgb, _ = _pixel_colours(tri_buf[hit_y, hit_x], hit_x, hit_y)
+                color_buf[hit_y, hit_x] = hit_rgb.astype(np.uint8)
 
             if transparent_count > 0:
                 is_trans = ~is_opaque
@@ -2608,8 +2709,8 @@ def file_view(
                     sx2[is_trans],
                     sy2[is_trans],
                     sz2[is_trans],
-                    shaded_rgb[is_trans],
-                    base_alpha[is_trans],
+                    np.nonzero(is_trans)[0],
+                    _pixel_colours,
                     zbuf,
                     color_buf,
                     is_perspective=is_perspective,
@@ -2798,6 +2899,9 @@ def file_view(
             "hide_tags": hide_tag_names,
             "include_hidden": include_hidden,
         },
+        "textures": None
+        if model_textures is None
+        else {"shown": model_textures.shown(), "not_shown": model_textures.not_shown},
         "cut": cut_info,
         "render_ms": render_ms,
     }
