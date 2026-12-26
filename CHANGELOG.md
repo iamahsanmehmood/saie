@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — Thin Steel in `file_check`, and Level Pictures
+- **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
+- **`set_camera` gives a level view.** Without `up` it kept the tilt of the last view, so pictures came out crooked. Now a new `eye` or `target` stands level, and a view straight down has north at the top. A parallel view or a field of view that is not given stays as it was.
+
 ### Fixed — Openings, Undo and Errors in the Live Mode
 - **Doors and windows are where they were asked for.** An offset counts from the wall's start point, whichever way the wall was drawn and also after a door is cut. A single door down to the floor is cut (it was reported as cut, but was not), and openings cut together have their exact height, not 50 mm more.
 - **An opening can be changed or deleted afterwards.** The wall lost its record of its openings, so `modify_opening` and `delete_opening` failed, and `cut_openings` crashed from the second opening on. The wall also keeps its name, tag, material and `ai_id`.

@@ -108,6 +108,22 @@ check 'pan reply', reply['delta'], [254, 0, -25.4]
 view.set_camera('fov' => 40)
 check 'a value left out stays', camera.call.eye.to_a, [110, -10, 0]
 
+# --- A camera placed without 'up' stands level, whatever the last view was ---
+view.set_camera('up' => [0.5, 0, 0.8])
+check 'up as given', camera.call.up.to_a, [0.5, 0, 0.8]
+view.set_camera('fov' => 45)
+check 'up stays when the camera stays', camera.call.up.to_a, [0.5, 0, 0.8]
+view.set_camera('eye' => [2794, -254, 0])
+check 'a new eye is level', [camera.call.up.to_a, [camera.call.fov]], [[0, 0, 1], [45]]
+view.set_camera('eye' => [0, 0, 9000], 'target' => [0, 0, 0])
+check 'straight down has north up', camera.call.up.to_a, [0, 1, 0]
+view.set_camera('target' => [0, 100, 0])
+check 'almost straight down is level', camera.call.up.to_a, [0, 0, 1]
+view.set_camera('perspective' => false)
+view.set_camera('eye' => [2794, -254, 0], 'target' => [254, 0, 482.6])
+check 'a parallel view stays parallel', camera.call.perspective?, false
+view.set_camera('perspective' => true)
+
 reply = view.orbit({})
 check 'orbit reply', [reply['eye'], reply['target']], [[2794, -254, 0], [254, 0, 482.6]]
 

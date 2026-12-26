@@ -195,7 +195,7 @@ Zoom to fit the current selection. Calls `view.zoom_selection`.
 Pan camera eye and target by `(dx, dy, dz)` in mm. Calls `view.pan`.
 
 ### `set_camera(eye=None, target=None, up=None, perspective=None, fov=None)`
-Set camera vectors/projection directly (`eye` and `target` in mm); omitted fields keep current values. Calls `view.set_camera`.
+Set camera vectors/projection directly (`eye` and `target` in mm); omitted fields keep current values, but a new `eye` or `target` without `up` gives a level view (north at the top when it looks straight down). Calls `view.set_camera`.
 
 ### `get_camera()`
 Read current camera `eye`, `target`, `up`, `perspective`, and `fov` (points in mm). Calls `view.get_camera`.
@@ -379,7 +379,7 @@ Export a `.skp` file through OpenSKP's public exporters without SketchUp. Suppor
 Return OpenSKP's provenance report (`openskp.provenance_report(path).to_dict()`): file format, SketchUp save version, file GUID, stored provenance items with source record paths (timestamps, save clients, embedded file paths, geolocation, plugin dictionaries), and path-derived summary.
 
 ### `file_check(path, tolerance_mm=5.0, ignore_tags=None, max_results=50)`
-Find two faults that are easy to miss in a picture. `clashes` lists objects that occupy the same space, deepest first, with `depth_mm`, `volume_l`, `bounds_mm` and both tags. It compares cross-sections of the real solids, not boxes, so a chair under a table is fine. `floating` lists objects that touch nothing which leads to the rest of the model, with `gap_below_mm` and what is below (`null`: nothing). Objects at the lowest level of the main group are left out, because the ground is often not modelled. `clashes_by_tags` gives the counts per pair of tags.
+Find two faults that are easy to miss in a picture. `clashes` lists objects that occupy the same space, deepest first, with `depth_mm`, `volume_l`, `bounds_mm` and both tags. It compares cross-sections of the real solids, not boxes, so a chair under a table is fine. Where the overlap is thinner than the tolerance, as with sheet steel, `depth_mm` is how far the part has to move to be clear, so a 1.4 mm truss that comes out through a roof is found; a thin part wholly inside another one (a frame drawn in a solid wall) and screws up to 15 mm wide are not reported. `floating` lists objects that touch nothing which leads to the rest of the model, with `gap_below_mm` and what is below (`null`: nothing). Objects at the lowest level of the main group are left out, because the ground is often not modelled. `clashes_by_tags` gives the counts per pair of tags.
 
 `hovering` lists walls and chimneys that stand on nothing, with `gap_mm` and what is `above` that gap. A whole storey can hover while a stair or a pipe still joins it to the rest, so `floating` does not see it. Only tall, heavy objects (from 1 m and 0.3 m³) are looked at, because windows and cupboards hang in or on a wall on purpose; `carried_percent` is the share of the underside that does rest on something (up to 20 % is reported).
 

@@ -259,3 +259,91 @@ def test_what_hangs_on_purpose_does_not_hover(tmp_path: pathlib.Path):
     path = _model(tmp_path, ignored, upper={"tag": "Later"})
     assert file_check(path)["hovering_count"] == 1
     assert file_check(path, ignore_tags=["later"])["hovering_count"] == 0
+
+
+SHEET_ROOF = {
+    "type": "extrude",
+    "points": [[0, 0, 2000], [4000, 0, 3500], [4000, 0, 3530], [0, 0, 2030]],
+    "vector": [0, 3000, 0],
+}
+
+
+def _web(top: float) -> dict[str, Any]:
+    """A 1.4 mm steel sheet on edge, from the floor up to a height."""
+    return _box(1990, 1000, 0, 1991.4, 1200, top)
+
+
+def test_thin_steel_through_a_roof(tmp_path: pathlib.Path):
+    """The overlap is only 1.4 mm wide, but the steel comes out on the other side."""
+    path = _model(tmp_path, {"floor": [FLOOR], "roof": [SHEET_ROOF], "truss": [_web(3000)]})
+    (clash,) = file_check(path)["clashes"]
+    assert {clash["a"], clash["b"]} == {"roof", "truss"}
+    # The shortest way out is over the side of the roof, 1200 mm away
+    assert clash["depth_mm"] == pytest.approx(1200, abs=1)
+    assert clash["bounds_mm"][0][0] == pytest.approx(1990, abs=0.1)
+    assert clash["bounds_mm"][1][0] == pytest.approx(1991.4, abs=0.1)
+
+
+@pytest.mark.parametrize(("into", "count"), [(3, 0), (12, 1)])
+def test_thin_steel_that_ends_in_a_sloping_roof(tmp_path: pathlib.Path, into: float, count: int):
+    """The depth is measured square to the slope, not along it."""
+    under = 2000 + 1500 * 1990 / 4000 + into
+    path = _model(tmp_path, {"floor": [FLOOR], "roof": [SHEET_ROOF], "truss": [_web(under)]})
+    clashes = file_check(path)["clashes"]
+    assert len(clashes) == count
+    if count:
+        assert clashes[0]["depth_mm"] == pytest.approx(into * 0.936, abs=0.1)
+
+
+def test_thin_parts_that_only_touch(tmp_path: pathlib.Path):
+    """A sheet let into a face by its own thickness, and steel drawn inside a solid wall."""
+    path = _model(
+        tmp_path,
+        {
+            "floor": [FLOOR],
+            "wall": [WALL],
+            "sheet on the wall": [_box(1000, 98.6, 0, 2000, 100, 2000)],
+            "stud in the wall": [_box(3000, 5, 0, 3001.4, 95, 2700)],
+        },
+    )
+    assert file_check(path)["clashes"] == []
+
+
+def test_screws_go_through_on_purpose(tmp_path: pathlib.Path):
+    screw = [_box(1000, 50, 1000, 1004.2, 150, 1004.2)]
+    plate = [_box(900, 100, 900, 1100, 102, 1100)]
+    path = _model(tmp_path, {"floor": [FLOOR], "wall": [WALL], "plate": plate, "screw": screw})
+    assert file_check(path)["clashes"] == []
+
+
+def test_thin_steel_through_thin_steel(tmp_path: pathlib.Path):
+    stud = [_box(1000, 0, 0, 1001.4, 90, 2700)]
+    rail = [_box(0, 40, 1000, 3000, 41.4, 1090)]
+    path = _model(tmp_path, {"floor": [FLOOR], "stud": stud, "rail": rail})
+    (clash,) = file_check(path)["clashes"]
+    assert clash["depth_mm"] == pytest.approx(41, abs=1)
+
+
+def test_a_post_through_a_thin_sloping_roof(tmp_path: pathlib.Path):
+    """It crosses the roof between the heights that are looked at first."""
+    post = [_box(1950, 1000, 0, 2050, 1100, 3400)]
+    path = _model(tmp_path, {"floor": [FLOOR], "roof": [SHEET_ROOF], "post": post})
+    (clash,) = file_check(path)["clashes"]
+    assert clash["depth_mm"] > 25
+    assert clash["volume_l"] == pytest.approx(100 * 100 * 30 / 1e6, rel=0.5)
+
+
+def test_two_equal_angles_in_the_same_place(tmp_path: pathlib.Path):
+    """Lapped steel drawn without the lap: one step sideways of its own thickness clears it."""
+    leg = [[0, 0], [90, 0], [90, 1.4], [1.4, 1.4], [1.4, 41], [0, 41]]
+    track = {"type": "extrude", "points": [[0, y, z] for y, z in leg]}
+    path = _model(
+        tmp_path,
+        {
+            "floor": [_box(0, 0, -200, 6000, 4000, 0)],
+            "track 1": [track | {"vector": [3000, 0, 0]}],
+            "track 2": [track | {"vector": [3000, 0, 0]}],
+        },
+        **{"track 2": {"translation": [2900, 0, 0]}},
+    )
+    assert file_check(path)["clashes"] == []
