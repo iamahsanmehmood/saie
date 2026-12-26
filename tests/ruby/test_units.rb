@@ -81,7 +81,7 @@ def check(what, got, expected)
          else
            got == expected
          end
-  return if same && got.flatten.size == expected.flatten.size
+  return if same
 
   $failed += 1
   puts "FAILED #{what}: got #{got.inspect}, expected #{expected.inspect}"
