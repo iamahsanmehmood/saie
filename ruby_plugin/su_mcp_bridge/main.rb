@@ -5,6 +5,8 @@ require_relative 'envelope'
 require_relative 'transport'
 require_relative 'stream_server'
 require_relative 'ai_id'
+require_relative 'spec'
+require_relative 'undo'
 require_relative 'ops/wall'
 require_relative 'ops/opening'
 require_relative 'ops/capture'
@@ -248,7 +250,11 @@ module SUMCPBridge
       end
 
       begin
-        result = handler.call(params)
+        result = if one_undo_step?(method)
+                   Undo.step("SAIE #{method.sub('ops.', '')}") { handler.call(params) }
+                 else
+                   handler.call(params)
+                 end
         envelope = Envelope.from_handler_result(id, result)
         transport.send_message(JSON.generate(envelope))
       rescue => e
@@ -256,6 +262,12 @@ module SUMCPBridge
         Logger.debug(e.backtrace.first(5).join("\n"))
         transport.send_message(JSON.generate(Envelope.from_exception(id, e)))
       end
+    end
+
+    # Everything that changes the model is one undo step. A batch sets its own steps, and
+    # raw Ruby may start operations by itself.
+    def one_undo_step?(method)
+      method.start_with?("ops.") && !%w[ops.batch ops.undo ops.execute_ruby].include?(method)
     end
 
     # --------------------------------------------------------------------
@@ -289,7 +301,7 @@ module SUMCPBridge
       t0 = Time.now.to_f
 
       if mode == "atomic"
-        Sketchup.active_model.start_operation("AI Batch (#{ops.size})", true, false, true)
+        Undo.start("AI Batch (#{ops.size})")
         begin
           ops.each_with_index do |op, idx|
             h = @handlers[op["method"]]
@@ -307,9 +319,9 @@ module SUMCPBridge
               raise
             end
           end
-          Sketchup.active_model.commit_operation
+          Undo.commit
         rescue => e
-          Sketchup.active_model.abort_operation
+          Undo.abort
           Logger.error("batch aborted: #{e.message}")
           raise e
         end
@@ -322,7 +334,7 @@ module SUMCPBridge
             next
           end
           begin
-            res = h.call(op["params"] || {})
+            res = Undo.step("AI Batch: #{op['method']}") { h.call(op["params"] || {}) }
             results << (res.is_a?(Hash) ? res : { "result" => res })
           rescue => e
             Logger.warn("batch/best_effort [#{idx}] #{op['method']}: #{e.message}")

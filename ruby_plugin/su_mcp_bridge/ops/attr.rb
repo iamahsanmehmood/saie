@@ -1,4 +1,5 @@
 require_relative '../logger'
+require_relative '../undo'
 
 module SUMCPBridge
   module Ops
@@ -161,7 +162,7 @@ module SUMCPBridge
         model   = Sketchup.active_model
         results = []
 
-        model.start_operation("SAIE attr.set_bulk (#{operations.size})", true)
+        SUMCPBridge::Undo.start("SAIE attr.set_bulk (#{operations.size})")
         begin
           operations.each_with_index do |op, idx|
             ai_id     = op["ai_id"] || op["id"]
@@ -179,9 +180,9 @@ module SUMCPBridge
             ent.set_attribute(dict_name, key, value)
             results << { "ai_id" => ai_id, "dict_name" => dict_name, "key" => key, "status" => "set" }
           end
-          model.commit_operation
+          SUMCPBridge::Undo.commit
         rescue => e
-          model.abort_operation
+          SUMCPBridge::Undo.abort
           SUMCPBridge::Logger.error("ops.attr.set_bulk failed: #{e.message}")
           return { "error" => e.message }
         end

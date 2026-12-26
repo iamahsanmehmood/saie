@@ -25,6 +25,7 @@ from su_mcp_bridge.cli import sb as cli_sb
 from su_mcp_bridge.mcp_server import server as mcp_server_mod
 from su_mcp_bridge.transport.ws_client import (
     DEFAULT_BRIDGE_PORT,
+    BridgeConnectionError,
     SketchUpWSClient,
     resolve_bridge_port,
 )
@@ -441,3 +442,16 @@ def test_cut_openings_validation_rejects_bad_input_without_calling_bridge(
     res = json.loads(mcp_server_mod.cut_openings(wall_id=wall_id, openings=openings))
     assert "error" in res
     assert called["n"] == 0
+
+
+def test_call_says_what_to_do_when_sketchup_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SketchUp closed: an answer that names the way out, not a bare exception."""
+
+    def _closed() -> None:
+        raise BridgeConnectionError("connection refused")
+
+    monkeypatch.setattr(mcp_server_mod, "_get_client", _closed)
+    res = mcp_server_mod._call("system.ping")
+    assert "Cannot connect to SketchUp" in res["error"]
+    assert "file_build" in res["error"]
+    assert res["detail"] == "connection refused"

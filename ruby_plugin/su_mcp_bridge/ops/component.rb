@@ -1,4 +1,6 @@
 require_relative '../logger'
+require_relative '../spec'
+require_relative '../undo'
 
 module SUMCPBridge
   module Ops
@@ -60,16 +62,16 @@ module SUMCPBridge
         tr = tr * Geom::Transformation.rotation(origin, COMP_Z_AXIS, rot_deg.degrees)
         tr = tr * Geom::Transformation.scaling(scale[0], scale[1], scale[2])
 
-        model.start_operation("Place component #{ai_id}", true)
+        SUMCPBridge::Undo.start("Place component #{ai_id}")
         instance = model.active_entities.add_instance(defn, tr)
         SUMCPBridge::AI_ID.set(instance, ai_id, tags: tags)
         instance.set_attribute("su_mcp_bridge", "type", "component")
-        instance.set_attribute("su_mcp_bridge", "component_spec", params)
-        model.commit_operation
+        SUMCPBridge::Spec.write(instance, "component_spec", params)
+        SUMCPBridge::Undo.commit
 
         { "ai_id" => ai_id, "guid" => instance.guid, "definition" => defn.name, "status" => "placed" }
       rescue => e
-        model.abort_operation rescue nil
+        SUMCPBridge::Undo.abort rescue nil
         SUMCPBridge::Logger.error("ops.component.place failed: #{e.message}")
         { "error" => "component.place failed: #{e.message}" }
       end
@@ -79,9 +81,9 @@ module SUMCPBridge
         ent = SUMCPBridge::AI_ID.find(ai_id)
         return { "error" => "Component not found: #{ai_id}" } unless ent
         model = Sketchup.active_model
-        model.start_operation("Delete component #{ai_id}", true)
+        SUMCPBridge::Undo.start("Delete component #{ai_id}")
         ent.erase!
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.evict(ai_id)
         { "ai_id" => ai_id, "status" => "deleted" }
       end
@@ -166,12 +168,12 @@ module SUMCPBridge
         # Walk all walls; check their openings_spec for the matching id.
         Sketchup.active_model.active_entities.each do |ent|
           next unless ent.is_a?(Sketchup::Group) && ent.valid?
-          ops = ent.get_attribute("su_mcp_bridge", "openings_spec") || []
+          ops = SUMCPBridge::Spec.openings(ent)
           match = ops.find { |o| o["ai_id"] == opening_ai_id }
           next unless match
 
           # Read wall's centerline (in inches) from its wall_spec.
-          wall_spec = ent.get_attribute("su_mcp_bridge", "wall_spec")
+          wall_spec = SUMCPBridge::Spec.read(ent, "wall_spec")
           next unless wall_spec
 
           if wall_spec["centerline"]

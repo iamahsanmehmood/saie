@@ -1,3 +1,4 @@
+require_relative '../undo'
 module SUMCPBridge
   module Ops
     module Slab
@@ -31,7 +32,7 @@ module SUMCPBridge
 
         pts = polygon.map { |pt| Geom::Point3d.new(pt[0].to_f / 25.4, pt[1].to_f / 25.4, base_z) }
 
-        model.start_operation("Create slab #{ai_id}", true)
+        SUMCPBridge::Undo.start("Create slab #{ai_id}")
         group = ents.add_group
         begin
           face = group.entities.add_face(pts)
@@ -45,11 +46,11 @@ module SUMCPBridge
             face.pushpull(thickness)    # extrude upward
           end
         rescue => e
-          model.abort_operation
+          SUMCPBridge::Undo.abort
           return { "error" => "slab.create failed: #{e.message}" }
         end
 
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.set(group, ai_id, tags: tags)
 
         { "ai_id" => ai_id, "guid" => group.guid, "status" => upserted ? "upserted" : "created" }

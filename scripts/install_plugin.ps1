@@ -87,7 +87,7 @@ Write-Host ""
 $dstDir = Join-Path $pluginsDir 'su_mcp_bridge'
 $dstLdr = Join-Path $pluginsDir 'su_mcp_bridge.rb'
 
-if (Test-Path $dstDir -or Test-Path $dstLdr) {
+if ((Test-Path $dstDir) -or (Test-Path $dstLdr)) {
     if (-not $Force) {
         Write-Host "SAIE plugin already installed." -ForegroundColor Yellow
         $resp = Read-Host "Overwrite? (y/N)"
