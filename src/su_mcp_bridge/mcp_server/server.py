@@ -114,21 +114,36 @@ def _get_client() -> SketchUpWSClient:
     return _client
 
 
+_DIALOG_HINT = (
+    "It may be waiting for an answer in a window of its own, such as 'Purge Unused?' when "
+    "saving. Ask the user to look at SketchUp and answer it, then read the model again "
+    "before you repeat the command: it may have run."
+)
+
+
 def _call(method: str, params: dict | None = None, timeout: float | None = None) -> Any:
     """Send a JSON-RPC request to the SketchUp bridge and return the result."""
     from su_mcp_bridge.transport.ws_client import SketchUpWSClient
 
-    client = _get_client()
     # Auto-scale timeout for batch calls based on the number of sub-ops.
     if timeout is None and method == "ops.batch":
         n_ops = len((params or {}).get("ops", []))
         timeout = SketchUpWSClient.batch_timeout(n_ops)
     try:
+        client = _get_client()
+    except BridgeConnectionError as e:
+        return {
+            "error": "Cannot connect to SketchUp: it is not open, or its SU MCP Bridge plugin is not running. "
+            "Ask the user to open SketchUp 2025. Without SketchUp, use the file_* tools "
+            "(file_build, file_view, file_check, ...), which work on .skp files.",
+            "detail": str(e),
+        }
+    try:
         return client.send_request(method, params or {}, timeout=timeout)
     except BridgeConnectionError as e:
-        return {"error": f"Cannot connect to SketchUp: {e}"}
+        return {"error": f"Lost the connection to SketchUp. {_DIALOG_HINT}", "detail": str(e)}
     except BridgeTimeout as e:
-        return {"error": f"SketchUp did not respond in time: {e}"}
+        return {"error": f"SketchUp did not answer in time. {_DIALOG_HINT}", "detail": str(e)}
     except BridgeError as e:
         return {"error": str(e), "code": e.code}
 

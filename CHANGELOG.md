@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — Openings, Undo and Errors in the Live Mode
+- **Doors and windows are where they were asked for.** An offset counts from the wall's start point, whichever way the wall was drawn and also after a door is cut. A single door down to the floor is cut (it was reported as cut, but was not), and openings cut together have their exact height, not 50 mm more.
+- **An opening can be changed or deleted afterwards.** The wall lost its record of its openings, so `modify_opening` and `delete_opening` failed, and `cut_openings` crashed from the second opening on. The wall also keeps its name, tag, material and `ai_id`.
+- **One command is one undo step**, and a command that fails halfway leaves the model as it was.
+- **With SketchUp closed, a live tool says so** and names the `file_*` tools that work without it. If SketchUp does not answer, the reply says that a window such as "Purge Unused?" may be waiting there.
+- **`install_plugin.ps1` installs over an existing plugin** instead of stopping with an error.
+
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
 

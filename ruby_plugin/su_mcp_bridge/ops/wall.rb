@@ -42,7 +42,7 @@ module SUMCPBridge
         # future "rebuild this wall" op) can reconstruct the wall verbatim.
         # The attribute survives boolean subtract because SketchUp copies the
         # attribute dictionary onto the surviving group.
-        group.set_attribute("su_mcp_bridge", "wall_spec", params)
+        SUMCPBridge::Spec.write(group, "wall_spec", params)
         group.set_attribute("su_mcp_bridge", "type", "wall")
 
         SUMCPBridge::Logger.debug("ops.wall.create #{ai_id} -> guid=#{group.guid} (#{upserted ? 'upserted' : 'created'})")
@@ -75,9 +75,9 @@ module SUMCPBridge
         existing = SUMCPBridge::AI_ID.find(ai_id)
 
         if existing && existing.valid?
-          model.start_operation("Modify wall #{ai_id}", true)
+          SUMCPBridge::Undo.start("Modify wall #{ai_id}")
           existing.erase!
-          model.commit_operation
+          SUMCPBridge::Undo.commit
           SUMCPBridge::AI_ID.evict(ai_id)
         else
           SUMCPBridge::Logger.warn("ops.wall.modify: existing wall #{ai_id} not found; creating fresh")
@@ -95,9 +95,9 @@ module SUMCPBridge
         return { "error" => "Wall not found: #{ai_id}" } unless ent
 
         model = Sketchup.active_model
-        model.start_operation("Delete wall #{ai_id}", true)
+        SUMCPBridge::Undo.start("Delete wall #{ai_id}")
         ent.erase!
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.evict(ai_id)
 
         { "ai_id" => ai_id, "status" => "deleted" }

@@ -1,4 +1,5 @@
-# tests/ruby/test_units.rb — camera and dimensions take and return millimetres.
+# tests/ruby/test_units.rb — millimetres everywhere, openings kept on their wall, one undo
+# step per command.
 #
 # Runs without SketchUp: the few classes the plugin needs are stood in for below.
 #   ruby tests/ruby/test_units.rb
@@ -111,5 +112,75 @@ check 'dimension', [made.start.to_a, made.end.to_a, made.offset.to_a], [[0, 0, 0
 dimension.create('start_pt' => [0, 0, 0], 'end_pt' => [2540, 0, 0])
 check 'dimension without offset', model.active_entities.added.offset.to_a, [0, 0, 250 / 25.4]
 
-puts $failed.zero? ? 'All units are millimetres.' : "#{$failed} failed"
+# --- The values kept on a wall, one undo step per command, where a wall starts -------
+load File.join(ops, '..', 'spec.rb')
+load File.join(ops, '..', 'undo.rb')
+load File.join(ops, 'wall.rb')
+load File.join(ops, 'opening.rb')
+
+# Like SketchUp: an attribute holds no Hash, it comes back as nil.
+class Wall
+  Box = Struct.new(:min, :max)
+  Corner = Struct.new(:x, :y, :z)
+  attr_accessor :bounds
+
+  def set_attribute(_dict, key, value)
+    (@kept ||= {})[key] = value.is_a?(Array) ? value.map { |v| plain(v) } : plain(value)
+  end
+
+  def get_attribute(_dict, key)
+    (@kept ||= {})[key]
+  end
+
+  private
+
+  def plain(value)
+    value.is_a?(Hash) ? nil : value
+  end
+end
+
+spec = SUMCPBridge::Spec
+wall = Wall.new
+check 'no openings', spec.openings(wall), []
+spec.write(wall, 'openings_spec', [{ 'ai_id' => 'DOOR' }, { 'ai_id' => 'WIN' }])
+check 'openings are kept', spec.openings(wall), [{ 'ai_id' => 'DOOR' }, { 'ai_id' => 'WIN' }]
+wall.set_attribute('su_mcp_bridge', 'openings_spec', [{ 'ai_id' => 'OLD' }])
+check 'openings of an older plugin', spec.openings(wall), []
+
+# Drawn from right to left: offsets count from x = 8000 mm, also after a door is cut.
+spec.write(wall, 'wall_spec', 'centerline' => [[8000, 0], [0, 0]], 'thickness_mm' => 200, 'height_mm' => 2800)
+wall.bounds = Wall::Box.new(Wall::Corner.new(0, -100 / 25.4, 0), Wall::Corner.new(8000 / 25.4, 100 / 25.4, 2800 / 25.4))
+frame = SUMCPBridge::Ops::Opening._frame_from_spec(wall)
+check 'wall starts where it was drawn from', frame[:origin].to_a.map { |v| (v * 25.4).round(3) }, [8000, 100, 0]
+check 'wall direction', frame[:x_axis].to_a, [-1, 0, 0]
+heights = ->(sill, height) { SUMCPBridge::Ops::Opening._cutter_heights(wall, sill: sill, height: height) }
+check 'a window is cut at its exact height', heights.call(30, 40), [30, 70]
+check 'a door is cut through the bottom', heights.call(0, 80), [-1, 80]
+check 'an opening is cut through the top', heights.call(30, 2800 / 25.4 - 30).last > 2800 / 25.4, true
+wall.bounds = Wall::Box.new(Wall::Corner.new(10, 0, 0), Wall::Corner.new(330, 8, 110))
+check 'wall moved by hand', SUMCPBridge::Ops::Opening._frame_from_spec(wall), nil
+
+# SketchUp cannot nest operations, so only the outermost start and finish may reach it.
+$calls = []
+class << Sketchup.active_model
+  def start_operation(*_args) = $calls << :start
+  def commit_operation = $calls << :commit
+  def abort_operation = $calls << :abort
+end
+undo = SUMCPBridge::Undo
+steps = lambda do |&block|
+  $calls = []
+  begin
+    undo.step('outer', &block)
+  rescue RuntimeError
+    nil
+  end
+  $calls
+end
+check 'one undo step', steps.call { undo.start('a'); undo.commit; undo.start('b'); undo.commit; {} }, %i[start commit]
+check 'an error undoes all', steps.call { undo.start('a'); undo.commit; { 'error' => 'no' } }, %i[start abort]
+check 'an exception undoes all', steps.call { undo.start('a'); raise 'x' }, %i[start abort]
+check 'the next command is clean', steps.call { {} }, %i[start commit]
+
+puts $failed.zero? ? 'All plugin checks passed.' : "#{$failed} failed"
 exit($failed.zero? ? 0 : 1)

@@ -101,7 +101,7 @@ module SUMCPBridge
           )
           full_transform = local_to_world * center_shift
 
-          model.start_operation("Batch cut #{openings.length} openings on #{wall_ai_id}", true)
+          SUMCPBridge::Undo.start("Batch cut #{openings.length} openings on #{wall_ai_id}")
 
           # Build ONE combined cutter group with ALL openings
           cutter = model.active_entities.add_group
@@ -112,9 +112,7 @@ module SUMCPBridge
             x1 = cut[:offset] + cut[:width]
             y0 = -oversize / 2.0
             y1 =  oversize / 2.0
-            # Extend cutter 1 inch below and above to avoid coplanar face bugs
-            z0 = cut[:sill] - 1.0
-            z1 = cut[:sill] + cut[:height] + 1.0
+            z0, z1 = _cutter_heights(wall_group, cut)
 
             # Each opening is a separate sub-group inside the cutter
             sub = ce.add_group
@@ -134,15 +132,17 @@ module SUMCPBridge
 
           # SINGLE boolean subtract
           begin
+            kept = _keep_identity(wall_group)
             new_wall = cutter.subtract(wall_group)
             if new_wall.nil?
-              model.abort_operation
+              SUMCPBridge::Undo.abort
               return { "error" => "Boolean subtract returned nil for #{wall_ai_id}" }
             end
           rescue => e
-            model.abort_operation
+            SUMCPBridge::Undo.abort
             return { "error" => "Subtract failed on #{wall_ai_id}: #{e.message}" }
           end
+          _give_identity(new_wall, kept)
 
           # Place frames for each opening AFTER the subtract succeeded
           results = []
@@ -170,7 +170,7 @@ module SUMCPBridge
           SUMCPBridge::AI_ID.set(new_wall, wall_ai_id, tags: tags)
           SUMCPBridge::AI_ID.replace_pointer(wall_ai_id, new_wall)
 
-          model.commit_operation
+          SUMCPBridge::Undo.commit
 
           {
             "wall_id"  => wall_ai_id,
@@ -211,8 +211,8 @@ module SUMCPBridge
         return { "error" => "Wall not found: #{wall_ai_id}" } unless wall_group
 
         # Read the existing wall spec + openings list from attributes.
-        wall_spec = wall_group.get_attribute("su_mcp_bridge", "wall_spec")
-        openings_spec = wall_group.get_attribute("su_mcp_bridge", "openings_spec") || []
+        wall_spec = SUMCPBridge::Spec.read(wall_group, "wall_spec")
+        openings_spec = SUMCPBridge::Spec.openings(wall_group)
 
         # Update or remove the opening.
         new_openings = openings_spec.reject { |o| o["ai_id"] == ai_id }
@@ -225,15 +225,25 @@ module SUMCPBridge
           new_openings << updated
         end
 
+        # Check before anything is erased: without the saved values the wall is lost.
+        return { "error" => "missing wall_spec on wall #{wall_ai_id}; it was made by an older plugin or by hand. Create the wall again with create_wall, then cut its openings." } unless wall_spec
+        unless openings_spec.any? { |o| o["ai_id"] == ai_id }
+          return { "error" => "Opening #{ai_id} not found on wall #{wall_ai_id}" }
+        end
+
+        kept = _keep_identity(wall_group)
+
         # Wipe and rebuild
-        model.start_operation("Modify opening #{ai_id}", true)
+        SUMCPBridge::Undo.start("Modify opening #{ai_id}")
         wall_group.erase!
         SUMCPBridge::AI_ID.evict(wall_ai_id)
-        model.commit_operation
+        SUMCPBridge::Undo.commit
 
         # Re-create wall from saved spec. wall_spec is a hash of params identical to ops.wall.create.
-        return { "error" => "missing wall_spec on wall #{wall_ai_id}" } unless wall_spec
         SUMCPBridge::Ops::Wall.create(wall_spec)
+        rebuilt = SUMCPBridge::AI_ID.find(wall_ai_id)
+        # The openings are recorded again below, as each one is cut.
+        _give_identity(rebuilt, kept, except: ["openings_spec"]) if rebuilt
 
         # Re-cut all openings on the rebuilt wall.
         new_openings.each { |op| cut(op) }
@@ -251,6 +261,37 @@ module SUMCPBridge
       # ===========================================================================
       # Helpers
       # ===========================================================================
+
+      # Bottom and top of the cutter, from the bottom of the wall. Where the opening reaches
+      # the bottom or the top of the wall (a door), the cutter goes 1 inch past it: with its
+      # face in the same plane as the wall's, SketchUp cuts nothing. Elsewhere it is exact.
+      def self._cutter_heights(wall_group, cut)
+        wall_height = wall_group.bounds.max.z - wall_group.bounds.min.z
+        bottom = cut[:sill]
+        top = cut[:sill] + cut[:height]
+        [bottom < 0.01 ? [bottom, 0].min - 1.0 : bottom,
+         top > wall_height - 0.01 ? [top, wall_height].max + 1.0 : top]
+      end
+
+      # A boolean subtract returns a new group: SketchUp gives it neither the wall's
+      # attributes nor its name, tag or material. Read them before the cut, ...
+      def self._keep_identity(wall)
+        dict = wall.attribute_dictionary("su_mcp_bridge")
+        {
+          attributes: dict ? dict.to_h { |key, value| [key, value] } : {},
+          name: wall.name, layer: wall.layer, material: wall.material
+        }
+      end
+
+      # ... and give them to the wall that comes out of it.
+      def self._give_identity(wall, kept, except: [])
+        kept[:attributes].each do |key, value|
+          wall.set_attribute("su_mcp_bridge", key, value) unless except.include?(key)
+        end
+        wall.name = kept[:name]
+        wall.layer = kept[:layer] if kept[:layer]
+        wall.material = kept[:material] if kept[:material]
+      end
 
       def self._read_cut_params(params)
         if params["offset_mm"]
@@ -276,6 +317,39 @@ module SUMCPBridge
       #          length: Float (inches), thickness: Float (inches) }.
       # Robust to walls oriented along ANY direction (incl. diagonals).
       def self._wall_local_frame(wall_group)
+        _frame_from_spec(wall_group) || _frame_from_footprint(wall_group)
+      end
+
+      # The frame from the start and end the wall was made with. A door cuts the bottom
+      # face in two, so once a wall has one, its footprint no longer tells its length or
+      # where it starts. nil if the wall has no spec, or was moved or resized by hand.
+      def self._frame_from_spec(wall_group)
+        spec = SUMCPBridge::Spec.read(wall_group, "wall_spec")
+        return nil unless spec.is_a?(Hash)
+
+        c = SUMCPBridge::Ops::Wall._read_centerline(spec)
+        return nil if c[:len] < 0.001 || c[:thick] <= 0
+
+        ux = c[:dx] / c[:len]
+        uy = c[:dy] / c[:len]
+        half = c[:thick] / 2.0
+        xs = [c[:x1], c[:x2]].flat_map { |x| [x - uy * half, x + uy * half] }
+        ys = [c[:y1], c[:y2]].flat_map { |y| [y - ux * half, y + ux * half] }
+        box = wall_group.bounds
+        found = [box.min.x, box.min.y, box.max.x, box.max.y]
+        return nil if [xs.min, ys.min, xs.max, ys.max].zip(found).any? { |a, b| (a - b).abs > 0.1 }
+
+        {
+          origin: Geom::Point3d.new(c[:x1] + uy * half, c[:y1] - ux * half, box.min.z),
+          x_axis: Geom::Vector3d.new(ux, uy, 0),
+          y_axis: Geom::Vector3d.new(-uy, ux, 0),
+          length: c[:len],
+          thickness: c[:thick]
+        }
+      end
+
+      # For walls without a usable spec: the long edge of the bottom face.
+      def self._frame_from_footprint(wall_group)
         # Find the bottom face (z near 0, normal pointing down or up parallel to z).
         bottom_face = wall_group.entities.grep(Sketchup::Face).min_by do |f|
           f.bounds.min.z.abs + f.bounds.max.z.abs
@@ -345,8 +419,7 @@ module SUMCPBridge
         x1 = cut[:offset] + cut[:width]
         y0 = -oversize / 2.0
         y1 =  oversize / 2.0
-        z0 = cut[:sill]
-        z1 = cut[:sill] + cut[:height]
+        z0, z1 = _cutter_heights(wall_group, cut)
 
         # World transform: rotate local frame so x_axis -> world frame x_axis at origin.
         z_axis = Geom::Vector3d.new(0, 0, 1)
@@ -358,7 +431,7 @@ module SUMCPBridge
           Geom::Vector3d.new(0, frame[:thickness] / 2.0, 0)
         )
 
-        model.start_operation("Cut opening", true)
+        SUMCPBridge::Undo.start("Cut opening")
 
         cutter = model.active_entities.add_group
         ce = cutter.entities
@@ -377,11 +450,13 @@ module SUMCPBridge
         cutter.transform!(local_to_world * center_shift)
 
         begin
+          kept = _keep_identity(wall_group)
           new_wall = cutter.subtract(wall_group)
           if new_wall.nil?
-            model.abort_operation
+            SUMCPBridge::Undo.abort
             return { "error" => "Boolean subtract returned nil; cutter may be outside wall." }
           end
+          _give_identity(new_wall, kept)
 
           # ---------------------------------------------------------------
           # Solution B: Generate frame geometry IN the wall's local space
@@ -390,18 +465,18 @@ module SUMCPBridge
           if generate_frame && !generate_frame.empty?
             frame_group = _build_frame_in_opening(
               model, local_to_world * center_shift,
-              x0, x1, z0, z1,
+              x0, x1, cut[:sill], cut[:sill] + cut[:height],
               frame[:thickness],
               generate_frame
             )
           end
 
-          model.commit_operation
+          SUMCPBridge::Undo.commit
           result = { new_wall: new_wall }
           result[:frame_group] = frame_group if frame_group
           result
         rescue => e
-          model.abort_operation
+          SUMCPBridge::Undo.abort
           SUMCPBridge::Logger.error("opening.cut subtract failed: #{e.message}")
           { "error" => "Subtract failed: #{e.message}" }
         end
@@ -502,17 +577,17 @@ module SUMCPBridge
 
       # Append/refresh this opening's spec on the wall's attribute dict.
       def self._record_opening_on_wall(wall_group, ai_id, wall_ai_id, params)
-        existing = wall_group.get_attribute("su_mcp_bridge", "openings_spec") || []
+        existing = SUMCPBridge::Spec.openings(wall_group)
         existing.reject! { |o| o["ai_id"] == ai_id }
         existing << params.merge("ai_id" => ai_id, "wall_id" => wall_ai_id)
-        wall_group.set_attribute("su_mcp_bridge", "openings_spec", existing)
+        SUMCPBridge::Spec.write(wall_group, "openings_spec", existing)
       end
 
       # Search all walls for the one carrying this opening in its attribute list.
       def self._find_wall_for_opening(model, ai_id)
         model.active_entities.each do |ent|
           next unless ent.is_a?(Sketchup::Group) && ent.valid?
-          ops = ent.get_attribute("su_mcp_bridge", "openings_spec") || []
+          ops = SUMCPBridge::Spec.openings(ent)
           return ent.get_attribute("su_mcp_bridge", "ai_id") if ops.any? { |o| o["ai_id"] == ai_id }
         end
         nil

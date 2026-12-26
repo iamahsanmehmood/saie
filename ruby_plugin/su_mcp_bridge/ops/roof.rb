@@ -44,7 +44,7 @@ module SUMCPBridge
         # already-overhung footprint if it wants accuracy.)
         footprint = footprint_mm.map { |p| Geom::Point3d.new(p[0] * MM_TO_IN, p[1] * MM_TO_IN, base_z) }
 
-        model.start_operation("Create roof #{ai_id}", true)
+        SUMCPBridge::Undo.start("Create roof #{ai_id}")
         group = ents.add_group
         ge = group.entities
 
@@ -58,18 +58,18 @@ module SUMCPBridge
         when "hip"
           _build_hip(ge, footprint, pitch_d, ridge_h)
         else
-          model.abort_operation
+          SUMCPBridge::Undo.abort
           return { "error" => "Unknown roof kind: #{kind}" }
         end
 
         SUMCPBridge::AI_ID.set(group, ai_id, tags: tags)
         group.set_attribute("su_mcp_bridge", "type", "roof")
-        group.set_attribute("su_mcp_bridge", "roof_spec", params)
+        SUMCPBridge::Spec.write(group, "roof_spec", params)
 
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         { "ai_id" => ai_id, "guid" => group.guid, "kind" => kind, "status" => upserted ? "upserted" : "created" }
       rescue => e
-        model.abort_operation rescue nil
+        SUMCPBridge::Undo.abort rescue nil
         SUMCPBridge::Logger.error("ops.roof.create failed: #{e.message}")
         { "error" => "roof.create failed: #{e.message}" }
       end
@@ -79,9 +79,9 @@ module SUMCPBridge
         ent = SUMCPBridge::AI_ID.find(ai_id)
         return { "error" => "Roof not found: #{ai_id}" } unless ent
         model = Sketchup.active_model
-        model.start_operation("Delete roof #{ai_id}", true)
+        SUMCPBridge::Undo.start("Delete roof #{ai_id}")
         ent.erase!
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.evict(ai_id)
         { "ai_id" => ai_id, "status" => "deleted" }
       end

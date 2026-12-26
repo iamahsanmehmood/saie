@@ -35,9 +35,9 @@ module SUMCPBridge
           }
 
           # Echo back the original spec (wall_spec / openings_spec / etc.) for debugging.
-          spec = ent.get_attribute("su_mcp_bridge", "wall_spec") if type == "wall"
-          spec = ent.get_attribute("su_mcp_bridge", "roof_spec") if type == "roof"
-          spec = ent.get_attribute("su_mcp_bridge", "component_spec") if type == "component"
+          spec = SUMCPBridge::Spec.read(ent, "wall_spec") if type == "wall"
+          spec = SUMCPBridge::Spec.read(ent, "roof_spec") if type == "roof"
+          spec = SUMCPBridge::Spec.read(ent, "component_spec") if type == "component"
           entry["spec"] = spec if spec
 
           entities << entry
@@ -143,18 +143,18 @@ module SUMCPBridge
 
           # Attach SAIE specs
           if type == "wall"
-            spec = ent.get_attribute("su_mcp_bridge", "wall_spec")
+            spec = SUMCPBridge::Spec.read(ent, "wall_spec")
             entry["spec"] = spec if spec
           end
           if type == "roof"
-            spec = ent.get_attribute("su_mcp_bridge", "roof_spec")
+            spec = SUMCPBridge::Spec.read(ent, "roof_spec")
             entry["spec"] = spec if spec
           end
           if type == "component"
-            spec = ent.get_attribute("su_mcp_bridge", "component_spec")
+            spec = SUMCPBridge::Spec.read(ent, "component_spec")
             entry["spec"] = spec if spec
           end
-          openings = ent.get_attribute("su_mcp_bridge", "openings_spec")
+          openings = SUMCPBridge::Spec.openings(ent)
           entry["openings"] = openings if openings && !openings.empty?
 
           tags = SUMCPBridge::AI_ID.get_tags(ent)
@@ -252,10 +252,10 @@ module SUMCPBridge
           "bounds" => {
             "min" => bb.min.to_a, "max" => bb.max.to_a
           },
-          "wall_spec"     => ent.get_attribute("su_mcp_bridge", "wall_spec"),
-          "openings_spec" => ent.get_attribute("su_mcp_bridge", "openings_spec"),
-          "roof_spec"     => ent.get_attribute("su_mcp_bridge", "roof_spec"),
-          "component_spec" => ent.get_attribute("su_mcp_bridge", "component_spec")
+          "wall_spec"     => SUMCPBridge::Spec.read(ent, "wall_spec"),
+          "openings_spec" => SUMCPBridge::Spec.openings(ent),
+          "roof_spec"     => SUMCPBridge::Spec.read(ent, "roof_spec"),
+          "component_spec" => SUMCPBridge::Spec.read(ent, "component_spec")
         }
       end
 
@@ -273,7 +273,7 @@ module SUMCPBridge
           present[ai_id] = ent.respond_to?(:guid) ? ent.guid : nil if ai_id
           
           # Openings exist as metadata on the wall, not as standalone entities
-          ops = ent.get_attribute("su_mcp_bridge", "openings_spec") || []
+          ops = SUMCPBridge::Spec.openings(ent)
           ops.each do |op|
             op_id = op["ai_id"]
             present[op_id] = "opening_on_#{ai_id}" if op_id
@@ -303,9 +303,9 @@ module SUMCPBridge
         return { "error" => "Entity not found: #{ai_id}" } unless ent
 
         model = Sketchup.active_model
-        model.start_operation("Delete #{ai_id}", true)
+        SUMCPBridge::Undo.start("Delete #{ai_id}")
         ent.erase!
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.evict(ai_id)
         { "ai_id" => ai_id, "status" => "deleted" }
       end

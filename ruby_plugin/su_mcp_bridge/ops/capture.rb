@@ -162,9 +162,9 @@ module SUMCPBridge
           # Ignore
         end
         model = Sketchup.active_model
-        model.start_operation("Clear Model", true)
+        SUMCPBridge::Undo.start("Clear Model")
         model.entities.clear!
-        model.commit_operation
+        SUMCPBridge::Undo.commit
         SUMCPBridge::AI_ID.reset
         SUMCPBridge::Logger.info("model cleared")
         { "status" => "cleared" }
