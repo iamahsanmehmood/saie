@@ -74,7 +74,13 @@ load File.join(ops, 'dimension.rb')
 
 $failed = 0
 def check(what, got, expected)
-  same = got.flatten.zip(expected.flatten).all? { |a, b| (a - b).abs < 1e-6 }
+  numbers = [got, expected].all? { |v| v.is_a?(Array) && v.flatten.all?(Numeric) }
+  same = if numbers
+           got.flatten.size == expected.flatten.size &&
+             got.flatten.zip(expected.flatten).all? { |a, b| (a - b).abs < 1e-6 }
+         else
+           got == expected
+         end
   return if same && got.flatten.size == expected.flatten.size
 
   $failed += 1
