@@ -97,16 +97,33 @@ module SUMCPBridge
           { 'status' => 'ok', 'delta' => [dx, dy, dz] }
         end
 
+        # Which way is up when a camera is placed without 'up': the world's Z, so the picture
+        # stands level. Straight up or down there is no such thing, so there it is Y (north).
+        def level_up(eye, target)
+          x, y, z = eye.vector_to(target).to_a
+          Math.hypot(x, y) > 1e-3 * z.abs ? Geom::Vector3d.new(0, 0, 1) : Geom::Vector3d.new(0, 1, 0)
+        end
+
         # Set camera directly — eye/target (mm), up, perspective/fov flags.
+        # A value left out stays as it is, but a new eye or target without 'up' gives a level view.
         def set_camera(params)
           view = Sketchup.active_model.active_view
           cam = view.camera
           eye    = params['eye']    ? point_from_mm(params['eye'])    : cam.eye
           target = params['target'] ? point_from_mm(params['target']) : cam.target
-          up     = params['up']     ? Geom::Vector3d.new(*params['up'])    : cam.up
+          up = if params['up']
+                 Geom::Vector3d.new(*params['up'])
+               elsif params['eye'] || params['target']
+                 level_up(eye, target)
+               else
+                 cam.up
+               end
           new_cam = Sketchup::Camera.new(eye, target, up)
-          new_cam.perspective = params['perspective'] if params.key?('perspective')
-          new_cam.fov = params['fov'].to_f if params['fov']
+          new_cam.perspective = params.key?('perspective') ? params['perspective'] : cam.perspective?
+          if new_cam.perspective?
+            fov = params['fov'] || (cam.fov if cam.perspective?)
+            new_cam.fov = fov.to_f if fov
+          end
           view.camera = new_cam
           { 'status' => 'ok', 'eye' => mm_from_point(eye), 'target' => mm_from_point(target),
             'up' => up.to_a }

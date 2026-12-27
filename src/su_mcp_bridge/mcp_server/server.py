@@ -1172,12 +1172,13 @@ def set_camera(
     perspective: bool | None = None,
     fov: float | None = None,
 ) -> str:
-    """Set the camera directly. All args optional — omitted fields keep current values.
+    """Set the camera directly. All args optional — omitted fields keep current values,
+    but a new eye or target without up gives a level view.
 
     Args:
         eye:    [x,y,z] camera position in mm
         target: [x,y,z] look-at point in mm
-        up:     [x,y,z] up vector (default world Z)
+        up:     [x,y,z] up vector (default world Z; Y when looking straight up or down)
         perspective: True for perspective, False for parallel projection
         fov:    field-of-view in degrees (perspective only)
     """
@@ -2161,7 +2162,8 @@ def file_check(
     """Find overlapping and floating objects in a .skp file (no SketchUp). Use after file_build.
 
     - ``clashes``: two objects in the same space (a cupboard that stands in a wall), measured
-      with cross-sections of the real solids, deepest first, with place, depth and tags.
+      with cross-sections of the real solids, deepest first, with place, depth and tags. Thin
+      steel that goes through another part counts, a frame drawn inside a solid wall does not.
     - ``floating``: objects that touch nothing which leads to the rest of the model (a car
       above the road), with the gap below them.
     - ``hovering``: walls and chimneys that stand on nothing, with the gap to what should carry

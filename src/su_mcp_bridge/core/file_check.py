@@ -4,6 +4,9 @@ Two faults that are easy to miss in a picture and hard to see in numbers:
 
 * **Clashes:** two objects occupy the same space (a cupboard that stands in a wall). Found with
   cross-sections of the real solids, not with their boxes, so a chair under a table is fine.
+  An overlap thinner than the tolerance counts too when a part goes through another one: a
+  1.4 mm steel truss in a roof would have to move far to be clear of it. A thin part that lies
+  wholly inside another one is not reported: a frame is often drawn inside a solid wall.
 * **Floating objects:** objects that touch nothing which leads to the rest of the model (a car
   that hovers above the road). Objects at the lowest level of the main group are not reported,
   because the ground is often not modelled.
@@ -51,15 +54,20 @@ _HOVER_HEIGHT_MM, _HOVER_VOLUME_M3, _HOVER_REACH_MM = 1000.0, 0.3, 1000.0
 _HOVER_LEAST_MM = 30.0
 # A ceiling board or a parapet that touches a small share of a wall does not carry it
 _HOVER_CARRIED = 0.2
+# Thinner overlaps than this come from rounding
+_THIN_LEAST_MM = 0.2
+# Screws, nails and wires go through other parts on purpose: slim in two directions
+_FASTENER_MM = 15.0
 
 
 class _Body:
     """The triangles of one placed definition, in model millimetres."""
 
-    __slots__ = ("tris", "lo", "hi", "closed")
+    __slots__ = ("tris", "low", "high", "lo", "hi", "closed")
 
     def __init__(self, tris: np.ndarray, closed: bool) -> None:
         self.tris = tris
+        self.low, self.high = tris[:, :, 2].min(1), tris[:, :, 2].max(1)
         points = tris.reshape(-1, 3)
         self.lo, self.hi = points.min(0), points.max(0)
         self.closed = closed
@@ -137,9 +145,8 @@ def _collect_objects(model: Any) -> list[_Object]:
 
 def _outline(body: _Body, z: float) -> np.ndarray:
     """The lines in which a body crosses a horizontal plane, as an (n, 2, 2) array."""
-    height = body.tris[:, :, 2] - z
-    cut = (height.min(1) < 0) & (height.max(1) > 0)
-    tris, height = body.tris[cut], height[cut]
+    tris = body.tris[(body.low < z) & (body.high > z)]
+    height = tris[:, :, 2] - z
     ends = np.full((len(tris), 2, 2), np.nan)
     filled = np.zeros(len(tris), dtype=int)
     for i in range(3):
@@ -182,6 +189,168 @@ def _section(body: _Body, z: float, lo: np.ndarray, hi: np.ndarray) -> Any:
     return shapely.union_all(inside) if inside else None
 
 
+def _cut_to_box(tris: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """The corners of what is left of triangles inside a box."""
+    corners = [np.empty((0, 3))]
+    for shape in tris[((tris.min(1) <= hi) & (tris.max(1) >= lo)).all(1)]:
+        for axis in range(3):
+            for side, wall in ((1.0, lo[axis]), (-1.0, -hi[axis])):
+                inward = side * shape[:, axis] - wall
+                kept = []
+                for i, here in enumerate(inward):
+                    before = inward[i - 1]
+                    if (here < 0) != (before < 0):
+                        share = before / (before - here)
+                        kept.append(shape[i - 1] + share * (shape[i] - shape[i - 1]))
+                    if here >= 0:
+                        kept.append(shape[i])
+                shape = np.array(kept).reshape(-1, 3)
+                if not len(shape):
+                    break
+            if not len(shape):
+                break
+        corners.append(shape)
+    return np.concatenate(corners)
+
+
+def _way_out(body: _Body, point: np.ndarray, ways: np.ndarray, reach: float) -> np.ndarray:
+    """How far a body goes on from a point inside it along each direction, inf when far.
+
+    Up to a face square to the direction, the distance along the line. A face at an angle goes on
+    beside the line, so there it is the farthest corner within *reach* that counts.
+    """
+    a, u, v = body.tris[:, 0], body.tris[:, 1] - body.tris[:, 0], body.tris[:, 2] - body.tris[:, 0]
+    normal, out = np.cross(u, v), point - a
+    side, size = np.cross(out, u), np.linalg.norm(normal, axis=1)
+    result = np.full(len(ways), np.inf)
+    corners: np.ndarray | None = None
+    for n, way in enumerate(ways):
+        facing = -(normal @ way)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (out * normal).sum(1) / facing
+            # The crossing in shares of both edges, with a little more, so none slips between two
+            first = (out * np.cross(way, v)).sum(1) / facing
+            second = (side @ way) / facing
+            hit = (t > 0) & (first >= -1e-9) & (second >= -1e-9) & (first + second <= 1 + 1e-9)
+        if not hit.any():
+            continue
+        nearest = t[hit].min()
+        if (np.abs(facing[hit]) > 0.999 * size[hit])[t[hit] <= nearest + 1e-3].any():
+            result[n] = nearest
+            continue
+        if corners is None:
+            corners = _cut_to_box(body.tris, point - reach, point + reach) - point
+        along = corners @ way
+        if len(along):
+            # Cut off by a side of the box that faces this way: the body goes on behind it
+            cut = corners[along >= along.max() - 1e-6] * np.sign(way) >= reach - 1e-6
+            if not (cut & (np.abs(way) > 1e-3)).any():
+                result[n] = along.max()
+    return result
+
+
+def _distance_to_clear(p: _Body, q: _Body, point: np.ndarray, tol: float) -> float:
+    """How far one body has to move to be clear of the other around a point where both are."""
+    ways = [np.array([[0.0, 0.0, 1.0]])]
+    reach = 3 * tol
+    for tris in (p.tris, q.tris):
+        near = tris[((tris.min(1) <= point + reach) & (tris.max(1) >= point - reach)).all(1)]
+        normal = np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0])
+        length = np.linalg.norm(normal, axis=1)
+        order = np.argsort(-length)[:200]
+        order = order[length[order] > 1e-6]
+        ways.append(normal[order] / length[order, None])
+    directions = np.concatenate(ways).round(4)
+    first = directions[np.arange(len(directions)), np.abs(directions).argmax(1)]
+    directions = np.unique(directions * np.sign(first)[:, None], axis=0)  # there or back is one
+    there_p, there_q = (_way_out(x, point, directions, reach) for x in (p, q))
+    back_p, back_q = (_way_out(x, point, -directions, reach) for x in (p, q))
+    return float(np.minimum(there_p + back_q, there_q + back_p).min())
+
+
+def _is_fastener(body: _Body) -> bool:
+    points = body.tris.reshape(-1, 3)
+    points = points - points.mean(0)
+    axes = np.linalg.eigh(points.T @ points)[1]
+    return bool(np.sort(np.ptp(points @ axes, axis=0))[1] <= _FASTENER_MM)
+
+
+def _goes_through(
+    p: _Body, q: _Body, sections: list[tuple[float, Any, Any, Any]], tol: float
+) -> float:
+    """How deep a part sits in another one where the overlap itself is thinner than *tol*.
+
+    0 when it is not deeper than *tol*, or when one of the two lies wholly inside the other.
+    """
+    import shapely
+
+    p_out = p.lo[2] < q.lo[2] - tol or p.hi[2] > q.hi[2] + tol
+    q_out = q.lo[2] < p.lo[2] - tol or q.hi[2] > p.hi[2] + tol
+    for _z, _common, of_p, of_q in sections:
+        p_out = p_out or not of_q.buffer(tol).covers(of_p)
+        q_out = q_out or not of_p.buffer(tol).covers(of_q)
+    if not (p_out and q_out) or _is_fastener(p) or _is_fastener(q):
+        return 0.0
+    deepest = 0.0
+    for z, common, _of_p, _of_q in sections:
+        parts = shapely.get_parts(common)
+        for part in parts[np.argsort(-shapely.area(parts))][:6]:
+            circle = shapely.maximum_inscribed_circle(part)
+            if 2 * circle.length < _THIN_LEAST_MM:
+                continue
+            # Not only the widest place: in an angle that is its corner, where no way leads out
+            pieces = shapely.get_parts(shapely.delaunay_triangles(part))
+            middles = shapely.centroid(pieces[np.argsort(-shapely.area(pieces))][:3])
+            places = [circle.coords[0]] + [m.coords[0] for m in middles if part.contains(m)]
+            depth = min(_distance_to_clear(p, q, np.array([*xy, z]), tol) for xy in places)
+            if np.isfinite(depth):
+                deepest = max(deepest, depth)
+    return deepest if deepest > tol + 0.01 else 0.0
+
+
+def _surface_heights(body: _Body, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """The lowest and highest place of a body's surface in a box, never too narrow. Or empty."""
+    tris = body.tris[(body.low <= hi[2]) & (body.high >= lo[2])]
+    tris = tris[((tris.min(1) <= hi) & (tris.max(1) >= lo)).all(1)]
+    if not len(tris):
+        return np.empty(0)
+    normal = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    low, high = tris[:, :, 2].min(1), tris[:, :, 2].max(1)
+    level = np.abs(normal[:, 2]) > 1e-6 * np.linalg.norm(normal, axis=1)
+    n, corner = normal[level], tris[level, 0]
+    x, y = np.array([(x, y) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])]).T
+    sides = (x - corner[:, :1]) * n[:, :1] + (y - corner[:, 1:2]) * n[:, 1:2]
+    plane = corner[:, 2:] - sides / n[:, 2:]
+    low[level] = np.maximum(low[level], plane.min(1))
+    high[level] = np.minimum(high[level], plane.max(1))
+    here = (low <= hi[2]) & (high >= lo[2]) & (low <= high + 1e-6)
+    return np.concatenate([low[here], high[here]])
+
+
+def _common_sections(
+    p: _Body, q: _Body, lo: np.ndarray, hi: np.ndarray
+) -> list[tuple[float, Any, Any, Any]]:
+    """What two bodies share in a box at three heights: height, shared part, section of each."""
+    import shapely
+
+    found = []
+    for share in (0.5, 0.15, 0.85):
+        z = float(lo[2] + share * (hi[2] - lo[2]))
+        z += min(0.0137, 0.1 * (hi[2] - lo[2]))  # beside faces at a round height
+        small, large = sorted((p, q), key=lambda x: len(x.tris))
+        first = _section(small, z, lo, hi)
+        second = _section(large, z, lo, hi) if first is not None else None
+        if first is None or second is None:
+            continue
+        common = shapely.clip_by_rect(first.intersection(second), *lo[:2], *hi[:2])
+        if common.geom_type == "GeometryCollection":  # shared edges beside the overlap
+            parts = shapely.get_parts(common)
+            common = shapely.union_all(parts[shapely.area(parts) > 0])
+        if common.area > 0:
+            found.append((z, common, *((first, second) if small is p else (second, first))))
+    return found
+
+
 def _clash(a: _Object, b: _Object, tol: float) -> dict[str, Any] | None:
     """The deepest overlap of two objects, or None when it is not deeper than *tol*."""
     import shapely
@@ -190,30 +359,33 @@ def _clash(a: _Object, b: _Object, tol: float) -> dict[str, Any] | None:
     for p in a.bodies:
         for q in b.bodies:
             lo, hi = np.maximum(p.lo, q.lo), np.minimum(p.hi, q.hi)
-            if not (p.closed and q.closed) or (hi - lo).min() <= tol:
+            if not (p.closed and q.closed) or (hi - lo).min() <= min(tol, _THIN_LEAST_MM):
                 continue
+            if min((p.hi - q.lo).min(), (q.hi - p.lo).min()) <= tol:
+                continue  # a small step to the side and they are apart
+            thin = _common_sections(p, q, lo, hi)
+            if not thin:
+                # A post can cross a sloping roof between those heights: look where both are
+                for body in (p, q):
+                    at = _surface_heights(body, lo, hi)
+                    if len(at):
+                        lo[2], hi[2] = max(lo[2], at.min()), min(hi[2], at.max())
+                    if hi[2] - lo[2] <= _THIN_LEAST_MM:
+                        break
+                else:
+                    thin = _common_sections(p, q, lo, hi)
             height = hi[2] - lo[2]
-            areas, shapes = [], []
-            for share in (0.5, 0.15, 0.85):
-                z = lo[2] + share * height + 0.0137  # beside faces at a round height
-                small, large = sorted((p, q), key=lambda x: len(x.tris))
-                first = _section(small, z, lo, hi)
-                second = _section(large, z, lo, hi) if first is not None else None
-                if first is None or second is None:
-                    continue
-                common = first.intersection(second)
-                common = shapely.clip_by_rect(common, *lo[:2], *hi[:2])
-                if common.geom_type == "GeometryCollection":  # shared edges beside the overlap
-                    parts = shapely.get_parts(common)
-                    common = shapely.union_all(parts[shapely.area(parts) > 0])
-                if common.area > 0 and not common.buffer(-tol / 2).is_empty:
-                    areas.append(common.area)
-                    shapes.append(common)
-            if not shapes:
-                continue
-            widest = max(shapes, key=lambda s: s.area)
-            width = 2 * shapely.maximum_inscribed_circle(widest).length
-            depth = float(min(width, height))
+            shapes = [s[1] for s in thin if not s[1].buffer(-tol / 2).is_empty]
+            areas = [s.area for s in shapes]
+            depth = 0.0
+            if shapes:
+                widest = max(shapes, key=lambda s: s.area)
+                width = 2 * shapely.maximum_inscribed_circle(widest).length
+                depth = float(min(width, height))
+            if depth <= tol and thin:
+                depth = _goes_through(p, q, thin, tol)
+                shapes = [item[1] for item in thin]
+                areas = [common.area for common in shapes]
             if depth > tol and (best is None or depth > best["depth_mm"]):
                 x0, y0, x1, y1 = shapely.union_all(shapes).bounds
                 best = {
@@ -390,7 +562,8 @@ def file_check(
     path:
         Path to a ``.skp`` file on disk.
     tolerance_mm:
-        Overlaps up to this depth and gaps up to this width are accepted (default 5 mm).
+        Overlaps up to this depth and gaps up to this width are accepted (default 5 mm). The
+        depth of a thin part that goes through another one is how far it has to move to be clear.
     ignore_tags:
         Tags whose objects are not reported. They still support other objects.
     max_results:
