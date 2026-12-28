@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 ## [1.0.0] - Unreleased
 
 ### Changed — "Check After Building" Means the Strongest Checks
-- `AGENTS.md`, the skill `sketchup-modelling` and the server's instructions name `file_check` (without left-out tags), `file_walk` for every building with a stair, `drawing_compare`, and pictures that were looked at. Before, an agent that read only `AGENTS.md` did not learn about them.
+- `AGENTS.md` and the server's instructions name `file_check` (without left-out tags), `file_walk` for every building with a stair, `drawing_compare`, and pictures that were looked at. Before, an agent that read only `AGENTS.md` did not learn about them.
 
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
