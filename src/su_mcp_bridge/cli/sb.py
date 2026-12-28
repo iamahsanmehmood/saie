@@ -1429,17 +1429,23 @@ def cmd_render(args):
 
 def cmd_sketchup(args):
     """SketchUp lifecycle management."""
-    from su_mcp_bridge.core.lifecycle import close_sketchup, restart_sketchup, start_sketchup
+    from su_mcp_bridge.core.lifecycle import (
+        SketchUpNotFound,
+        close_sketchup,
+        restart_sketchup,
+        start_sketchup,
+    )
 
     action = args.action
     if action == "start":
         filepath = args.file or ""
         print("Starting SketchUp...")
-        proc = start_sketchup(filepath, wait_for_bridge=True, timeout=30)
-        if proc:
-            print(f"SketchUp started (PID {proc.pid})")
-        else:
-            print("Failed to start SketchUp (executable not found)")
+        try:
+            proc = start_sketchup(filepath, wait_for_bridge=True, timeout=30)
+        except SketchUpNotFound as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+        print(f"SketchUp started (PID {proc.pid})")
     elif action == "stop":
         print("Stopping SketchUp...")
         result = close_sketchup()
@@ -1447,7 +1453,11 @@ def cmd_sketchup(args):
     elif action == "restart":
         filepath = args.file or ""
         print("Restarting SketchUp...")
-        result = restart_sketchup(filepath, timeout=30)
+        try:
+            result = restart_sketchup(filepath, timeout=30)
+        except SketchUpNotFound as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
         print(f"Close: {result.get('close_result', {}).get('status', '?')}")
         print(f"Restarted: {result.get('restarted', False)}")
 

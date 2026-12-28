@@ -298,7 +298,7 @@ Start the MCP server on stdio (equivalent to `saie-mcp` with default stdio trans
 |---|---|---|
 | `SKETCHUP_HOST` | `localhost` | Bridge host |
 | `SKETCHUP_PORT` | *(reads `~/.su_mcp_port`, else `9876`)* | Bridge port override |
-| `SKETCHUP_EXE` | Auto-detect (Windows) | SketchUp executable path for `saie sketchup start` |
+| `SKETCHUP_EXE` | Auto-detect (Windows) | Full path of `SketchUp.exe` for `saie sketchup start`. Goes before the automatic search |
 | `ANTHROPIC_API_KEY` | — | API key for `saie agent` (Anthropic provider) |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama OpenAI-compatible base URL |
 | `SU_MCP_BRIDGE_LOG` | `INFO` | Python log level (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |

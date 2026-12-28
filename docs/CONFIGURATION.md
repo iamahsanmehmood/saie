@@ -52,7 +52,7 @@ Several Python modules also read dedicated environment variables directly:
 |---|---|---|
 | `SKETCHUP_HOST` | `mcp_server/server.py`, `cli/sb.py`, `core/lifecycle.py` | `localhost` |
 | `SKETCHUP_PORT` | `mcp_server/server.py` (9876), `cli/sb.py` (reads `~/.su_mcp_port` if unset), `core/lifecycle.py` (9876) | `9876` |
-| `SKETCHUP_EXE` | `core/lifecycle.py` (Windows SketchUp auto-detect fallback) | Auto-detected |
+| `SKETCHUP_EXE` | `core/lifecycle.py` (full path of `SketchUp.exe`, used before the automatic search) | Auto-detected |
 | `ANTHROPIC_API_KEY` | `api_agent/agent.py` | — |
 | `OLLAMA_HOST` | `api_agent/ollama_agent.py`, `cli/sb.py` | `http://localhost:11434` |
 | `SU_MCP_BRIDGE_LOG` | `core/logger.py` (falls back to `SKETCHUP_AI_LOG`) | `INFO` |
