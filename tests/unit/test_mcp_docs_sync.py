@@ -79,7 +79,9 @@ def test_readme_tool_names_match_registered():
     listed_set = set(listed)
     missing_from_readme = sorted(registered - listed_set)
     extra_in_readme = sorted(listed_set - registered)
-    assert not missing_from_readme, f"Registered tools missing from README.md: {missing_from_readme}"
+    assert not missing_from_readme, (
+        f"Registered tools missing from README.md: {missing_from_readme}"
+    )
     assert not extra_in_readme, f"Tools listed in README.md but not registered: {extra_in_readme}"
 
 
@@ -111,5 +113,50 @@ def test_docs_mcp_tools_matches_registered():
     documented = re.findall(r"^### `([a-z0-9_]+)\(", text, flags=re.MULTILINE)
     assert len(documented) == len(set(documented)), "Duplicate tool headings in docs/MCP_TOOLS.md"
     doc_set = set(documented)
-    assert sorted(registered - doc_set) == [], f"Missing from docs/MCP_TOOLS.md: {sorted(registered - doc_set)}"
-    assert sorted(doc_set - registered) == [], f"Extra in docs/MCP_TOOLS.md: {sorted(doc_set - registered)}"
+    assert sorted(registered - doc_set) == [], (
+        f"Missing from docs/MCP_TOOLS.md: {sorted(registered - doc_set)}"
+    )
+    assert sorted(doc_set - registered) == [], (
+        f"Extra in docs/MCP_TOOLS.md: {sorted(doc_set - registered)}"
+    )
+
+
+def test_tool_counts_in_the_other_documents():
+    """Also where a sentence only mentions the number."""
+    names = _registered_tool_names()
+    for path in ("CONTRIBUTING.md", "docs/ARCHITECTURE.md", "docs/CAPABILITIES.md"):
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        found = re.findall(r"\b(\d+) (?:registered |MCP )?tools\b", text)
+        assert found, f"{path} gives no number of tools"
+        assert {int(n) for n in found} == {len(names)}, path
+
+    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_")
+    text = (REPO_ROOT / "smithery.yaml").read_text(encoding="utf-8")
+    offline = re.search(r"including (\d+) offline", text)
+    assert offline is not None
+    assert int(offline.group(1)) == sum(n.startswith(on_files) for n in names)
+
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    entry = re.search(r"An AI now sees (\d+) tools instead of (\d+).*", changelog)
+    assert entry is not None
+    listed = len(asyncio.run(mcp.list_tools()))
+    assert [int(n) for n in entry.groups()] == [listed, len(names)]
+    assert f"lists all {len(names)}." in entry.group(0)
+
+
+def test_agents_md_names_every_tool_for_files():
+    """An agent that reads only AGENTS.md has to learn about all of them."""
+    text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_")
+    missing = [n for n in _registered_tool_names() if n.startswith(on_files) and n not in text]
+    assert missing == []
+
+
+def test_check_after_building_means_the_strongest_checks():
+    agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    rule = agents[agents.index("5. **Check after building") : agents.index("6. **Respect")]
+    for part in ("`file_check`", "without `ignore_tags`", "`file_walk`", "`drawing_compare`"):
+        assert part in rule
+    assert "Pictures that you have looked at" in rule
+    for part in ("file_check", "without ignore_tags", "file_walk"):
+        assert part in (mcp.instructions or "")
