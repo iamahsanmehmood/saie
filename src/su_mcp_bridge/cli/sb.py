@@ -198,14 +198,15 @@ def cmd_agent(args):
         model = args.model or "qwen2.5:7b"
         print(f"Using Ollama ({model}) — no API key needed")
         agent = OllamaAgent(model=model, verbose=True)
+        failures = ()
     else:
-        from su_mcp_bridge.api_agent.agent import BuilderAgent
+        from su_mcp_bridge.api_agent.agent import AgentError, BuilderAgent
 
+        failures = (AgentError,)
         try:
-            agent = BuilderAgent(
-                model=args.model or "claude-sonnet-4-20250514",
-                verbose=True,
-            )
+            agent = BuilderAgent(model=args.model, verbose=True)
+            model = agent.model
+            print(f"Using Anthropic ({model})")
         except OSError as e:
             print(f"ERROR: {e}")
             print("Tip: Use --provider ollama to use a local model instead.")
@@ -214,11 +215,18 @@ def cmd_agent(args):
     if args.prompt:
         # Single-shot mode
         prompt = " ".join(args.prompt)
-        agent.chat(prompt)
-        agent.disconnect()
+        try:
+            agent.chat(prompt)
+        except failures as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        finally:
+            agent.disconnect()
     else:
         # Interactive REPL
-        label = f"Ollama/{args.model or 'qwen2.5:7b'}" if provider == "ollama" else "Claude"
+        label = (
+            f"Ollama/{args.model or 'qwen2.5:7b'}" if provider == "ollama" else f"Claude/{model}"
+        )
         print(f"SketchUp AI Agent [{label}] (type 'quit' to exit)")
         print("-" * 40)
         try:
@@ -236,6 +244,9 @@ def cmd_agent(args):
                     print("[agent] Conversation reset.")
                     continue
                 agent.chat(user_input)
+        except failures as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
         except KeyboardInterrupt:
             print("\n[agent] Interrupted.")
         finally:
