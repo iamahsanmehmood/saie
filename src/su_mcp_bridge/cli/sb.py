@@ -482,9 +482,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_exp.add_argument("--output-dir", "-d", default="", help="Destination output directory")
     p_f_exp.add_argument(
         "--units",
-        choices=["m", "mm"],
+        choices=["m", "mm", "in"],
         default="",
-        help="Coordinate units for GLB/STL export (default: m for GLB, mm for STL)",
+        help="Units of GLB (default m), STL and DXF (mm), PLY (m); 'in' not for GLB",
     )
     p_f_exp.add_argument(
         "--textures",
@@ -1738,6 +1738,8 @@ def cmd_file(args):
             f"Exported {result['format'].upper()}: {result['output_path']} "
             f"({result['size_bytes']} bytes)"
         )
+        if result.get("up_axis"):
+            print(f"  units: {result['units']}, {result['up_axis']} up")
         for sc in result.get("sidecar_files", []):
             print(f"  sidecar: {sc}")
         return

@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — STL, PLY and DXF Exports Stand Upright
+- **STL, PLY and DXF now have Z up**, as CAD programs and 3D printing expect. They were written with the height in Y, so a building lay on its side. GLB and OBJ keep Y up; IFC, DAE and KMZ already had Z up.
+- **DXF is in millimetres by default** and can be written in metres or inches (`units`), with the matching `$INSUNITS` and `$MEASUREMENT` in the header. It was always in inches, with a header that said metric. STL and PLY take `in` too, and PLY now takes `units`.
+- **`file_export` names the `units` and the `up_axis`** of every format except JSON, and refuses units that a format cannot have instead of ignoring them.
+- **Binary PLY files have the right faces.** With several materials, faces pointed at vertices of other parts.
+
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
 - **`set_camera` gives a level view.** Without `up` it kept the tilt of the last view, so pictures came out crooked. Now a new `eye` or `target` stands level, and a view straight down has north at the top. A parallel view or a field of view that is not given stays as it was.

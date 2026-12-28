@@ -1927,11 +1927,10 @@ def file_export(
 ) -> str:
     """Export a .skp file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF without SketchUp.
 
-    Uses OpenSKP's public exporters. Never overwrites the input .skp file and
-    refuses unknown formats with the list of supported formats. Writes under the
-    active project's exports/ folder by default (or next to the .skp file under
-    exports/ when no project is active) unless out_path, output_path, or
-    output_dir is specified.
+    GLB and OBJ have Y up, the others Z up; the reply names ``units`` and ``up_axis``. Never
+    overwrites the input .skp file. Writes under the active project's exports/ folder by default
+    (or under exports/ next to the .skp file when no project is active) unless out_path,
+    output_path, or output_dir is specified.
 
     Args:
         path: Path to the source .skp file.
@@ -1939,7 +1938,7 @@ def file_export(
         out_path: Optional destination file path (relative paths resolve under exports/; must differ from path).
         output_path: Alias for out_path (kept for backward compatibility).
         output_dir: Optional destination directory (filename uses the .skp stem).
-        units: "m" or "mm" for GLB/STL (default: GLB in metres, the glTF unit; STL in mm).
+        units: GLB "m" (default) or "mm"; STL and DXF "mm" (default), PLY "m" (default), or "in".
         textures: Embed textures in GLB export (default False).
         instanced: Keep repeated components shared in GLB: a smaller file, but without part names (default False).
         binary_stl: Write binary STL (True, default) or ASCII STL (False).

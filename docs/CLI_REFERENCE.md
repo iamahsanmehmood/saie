@@ -161,14 +161,16 @@ Export a `.skp` file through OpenSKP's public exporters without overwriting the 
 ```bash
 saie file export model.skp --format glb [--units mm|m] [--textures] [--instanced]
 saie file export model.skp --format obj
-saie file export model.skp --format stl [--units mm|m] [--ascii-stl]
-saie file export model.skp --format ply [--binary-ply]
+saie file export model.skp --format stl [--units mm|m|in] [--ascii-stl]
+saie file export model.skp --format ply [--units m|mm|in] [--binary-ply]
 saie file export model.skp --format ifc
 saie file export model.skp --format dae
 saie file export model.skp --format kmz [--latitude 48.8584 --longitude 2.2945 --heading 0]
 saie file export model.skp --format json
-saie file export model.skp --format dxf
+saie file export model.skp --format dxf [--units mm|m|in]
 ```
+
+STL, PLY, DXF, IFC, DAE and KMZ have Z up, GLB and OBJ have Y up. The command prints the units and the axis.
 
 Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the output destination.
 

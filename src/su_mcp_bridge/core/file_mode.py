@@ -30,16 +30,14 @@ import numpy as np
 import openskp
 from openskp import model as openskp_model
 from openskp.export import dae as openskp_dae
-from openskp.export import dxf as openskp_dxf
 from openskp.export import glb as openskp_glb
 from openskp.export import ifc as openskp_ifc
 from openskp.export import instanced_glb as openskp_instanced_glb
 from openskp.export import json_export as openskp_json
 from openskp.export import kmz as openskp_kmz
 from openskp.export import obj as openskp_obj
-from openskp.export import ply as openskp_ply
-from openskp.export import stl as openskp_stl
 
+from su_mcp_bridge.core import upright_export
 from su_mcp_bridge.core.model_weight import Part, face_triangles, weigh, weight_warning
 from su_mcp_bridge.core.plan_parts import DEFAULT_TAGS, expand_plan_parts
 from su_mcp_bridge.core.plan_shapes import (
@@ -1837,6 +1835,26 @@ def file_quantities(
 # ---------------------------------------------------------------------------
 
 
+# The unit and the axis that points up, by format. An empty unit: the caller chooses.
+_EXPORT_FRAMES = {
+    "glb": ("", "Y"),
+    "obj": ("m", "Y"),
+    "stl": ("", "Z"),
+    "ply": ("", "Z"),
+    "dxf": ("", "Z"),
+    "ifc": ("mm", "Z"),
+    "dae": ("m", "Z"),
+    "kmz": ("m", "Z"),
+}
+# The units that can be chosen, the default first
+_EXPORT_UNITS = {
+    "glb": ("m", "mm"),
+    "stl": ("mm", "m", "in"),
+    "ply": ("m", "mm", "in"),
+    "dxf": ("mm", "m", "in"),
+}
+
+
 def _resolve_export_destination(
     src_path: pathlib.Path,
     fmt: str,
@@ -1885,8 +1903,9 @@ def file_export(
 
     Never overwrites the input ``.skp`` file. Refuses unknown formats with the
     exact list of supported formats available in OpenSKP. ``units`` applies to GLB
-    and STL. By default a GLB is in metres, as glTF defines it, and an STL, which
-    has no unit of its own, in millimetres.
+    (default: metres, as glTF defines it), STL and DXF (millimetres) and PLY (metres).
+    STL, PLY, DXF, IFC, DAE and KMZ have Z up, GLB and OBJ have Y up. The reply names
+    both as ``units`` and ``up_axis``.
     """
     fmt = (format or "").strip().lower().lstrip(".")
     if fmt not in SUPPORTED_EXPORT_FORMATS:
@@ -1898,7 +1917,15 @@ def file_export(
             "supported_formats": list(SUPPORTED_EXPORT_FORMATS),
         }
 
-    units = units or ("m" if fmt == "glb" else "mm")
+    fixed, up_axis = _EXPORT_FRAMES.get(fmt, ("", ""))
+    choice = _EXPORT_UNITS.get(fmt, (fixed,))
+    if units and units not in choice:
+        if fmt in _EXPORT_UNITS:
+            expected = "expected " + ", ".join(repr(u) for u in choice)
+        else:
+            expected = f"this format is always in {fixed}" if fixed else "this format has no units"
+        return {"error": f"Invalid units {units!r} for {fmt.upper()} export; {expected}."}
+    units = units or choice[0]
     out_a = (out_path or "").strip()
     out_b = (output_path or "").strip()
     if out_a and out_b and out_a != out_b:
@@ -1929,8 +1956,6 @@ def file_export(
 
     try:
         if fmt == "glb":
-            if units not in ("m", "mm"):
-                return {"error": f"Invalid units {units!r} for GLB export; expected 'm' or 'mm'."}
             if instanced:
                 openskp_instanced_glb.export(skp, str(dest), units=units, textures=textures)
             else:
@@ -1962,22 +1987,14 @@ def file_export(
                     tex_path = (dest.parent / rel).resolve()
                     if tex_path.exists():
                         sidecars.append(str(tex_path))
-            elif fmt == "dxf":
-                openskp_dxf.export(scene, dest)
             elif fmt == "obj":
                 openskp_obj.export(scene, dest, export_mtl=True)
                 mtl_path = dest.parent / f"{dest.stem}.mtl"
                 if mtl_path.exists():
                     sidecars.append(str(mtl_path.resolve()))
-            elif fmt == "stl":
-                if units not in ("m", "mm"):
-                    return {
-                        "error": f"Invalid units {units!r} for STL export; expected 'm' or 'mm'."
-                    }
-                scale = 1000.0 if units == "mm" else 1.0
-                openskp_stl.export(scene, dest, binary=binary_stl, scale=scale)
-            elif fmt == "ply":
-                openskp_ply.export(scene, dest, binary=binary_ply)
+            elif fmt in ("stl", "ply", "dxf"):
+                binary = binary_stl if fmt == "stl" else binary_ply
+                upright_export.export(scene, dest, fmt, units, binary=binary)
             elif fmt == "json":
                 openskp_json.export(model, dest, scene=scene)
     except Exception as exc:
@@ -1992,7 +2009,7 @@ def file_export(
         "source_path": str(resolved),
         "format": fmt,
         "output_path": str(dest.resolve()),
-        **({"units": units} if fmt in ("glb", "stl") else {}),
+        **({"units": units, "up_axis": up_axis} if up_axis else {}),
         "size_bytes": dest.stat().st_size if dest.exists() else 0,
         "sidecar_files": sidecars,
     }
