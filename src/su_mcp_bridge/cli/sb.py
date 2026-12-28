@@ -23,11 +23,11 @@ Usage:
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
     sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view ...
-                                       Offline .skp file mode (no SketchUp needed)
+                                       Offline .skp file mode (works without SketchUp)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
     sb check rules|stud-spacing|opening-clearances|framing-members|concrete|masonry ...
-                                       Offline construction rule checks (no SketchUp needed)
+                                       Offline construction rule checks (works without SketchUp)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -399,10 +399,10 @@ def build_parser() -> argparse.ArgumentParser:
     # undo
     sub.add_parser("undo", help="Trigger SketchUp undo")
 
-    # file (offline .skp file mode via OpenSKP — no SketchUp needed)
+    # file (offline .skp file mode via OpenSKP — works without SketchUp)
     p_file = sub.add_parser(
         "file",
-        help="Offline .skp inspection, takeoff, export, and provenance (no SketchUp needed)",
+        help="Offline .skp inspection, takeoff, export, and provenance (works without SketchUp)",
     )
     file_sub = p_file.add_subparsers(dest="file_command")
 
@@ -809,7 +809,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_view.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_lib = sub.add_parser(
-        "library", help="Offline .skp component library index and search (no SketchUp needed)"
+        "library", help="Offline .skp component library index and search (works without SketchUp)"
     )
     lib_sub = p_lib.add_subparsers(dest="library_command")
 
@@ -923,7 +923,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_chk = sub.add_parser(
         "check",
-        help="Offline construction rule checks against sourced public tables (no SketchUp needed)",
+        help="Offline construction rule checks against sourced public tables (works without SketchUp)",
     )
     chk_sub = p_chk.add_subparsers(dest="check_command")
 
@@ -1150,7 +1150,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_drw = sub.add_parser(
         "drawing",
-        help="Offline PDF and DXF drawing file reader (no SketchUp needed)",
+        help="Offline PDF and DXF drawing file reader (works without SketchUp)",
     )
     drw_sub = p_drw.add_subparsers(dest="drawing_command")
 
@@ -1570,7 +1570,7 @@ def _emit_file_result(result: dict, as_json: bool) -> None:
 
 
 def cmd_file(args):
-    """Offline .skp file mode commands via OpenSKP (no SketchUp needed)."""
+    """Offline .skp file mode commands via OpenSKP (works without SketchUp)."""
     from su_mcp_bridge.core.file_mode import (
         file_build,
         file_compare,
@@ -2059,7 +2059,7 @@ def cmd_file(args):
 
 
 def cmd_library(args):
-    """Offline .skp component library index and search (no SketchUp needed)."""
+    """Offline .skp component library index and search (works without SketchUp)."""
     from su_mcp_bridge.core.library import library_index, library_search
 
     subcmd = getattr(args, "library_command", None)
@@ -2449,7 +2449,7 @@ def _cmd_drawing_picture(args, as_json: bool) -> None:
 
 
 def cmd_drawing(args):
-    """Offline PDF and DXF drawing file reader (no SketchUp needed)."""
+    """Offline PDF and DXF drawing file reader (works without SketchUp)."""
     from su_mcp_bridge.core.drawing_read import drawing_read
 
     subcmd = getattr(args, "drawing_command", None)

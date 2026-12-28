@@ -111,7 +111,7 @@ Create a new empty SketchUp model.
 Open an existing `.skp` file in SketchUp.
 
 ### `saie clear`
-Delete all entities and reset the `ai_id` cache (`ops.clear_model`). *(See [docs/LIMITATIONS.md](LIMITATIONS.md) for caveats on heavy scenes.)*
+Delete all entities and reset the `ai_id` cache (`ops.clear_model`). *(Very large models: see [ROADMAP.md](ROADMAP.md).)*
 
 ### `saie sketchup <start|stop|restart> [--file <path>]`
 Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).
@@ -121,7 +121,7 @@ Undo the last operation in SketchUp via the declarative `ops.undo` JSON-RPC hand
 
 ---
 
-## Project Commands (no SketchUp needed)
+## Project Commands (works without SketchUp)
 
 Projects are stored under `~/Documents/SU_MCP_Projects/` by default.
 
@@ -139,7 +139,7 @@ Display the currently active project.
 
 ---
 
-## File Mode Commands (no SketchUp needed)
+## File Mode Commands (works without SketchUp)
 
 Offline `.skp` inspection, building, quantity takeoff, diffing, scrubbing, export, and provenance powered by OpenSKP (`openskp>=1.8.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
 
@@ -195,7 +195,7 @@ Render an offline PNG of `<path>` via NumPy and Pillow without SketchUp or GPU. 
 
 ---
 
-## Component Library Commands (no SketchUp needed)
+## Component Library Commands (works without SketchUp)
 
 Offline `.skp` library indexing and search powered by OpenSKP (`core/library.py`). Never indexes a default folder — always pass the library folder explicitly.
 
@@ -207,7 +207,7 @@ Search an indexed library by words (names, definitions, tags, materials) and bou
 
 ---
 
-## CC0 Public Asset Commands (no SketchUp needed)
+## CC0 Public Asset Commands (works without SketchUp)
 
 Search and fetch CC0 1.0 assets from **Poly Haven** and **ambientCG** via their official public REST JSON APIs (`core/asset_fetch.py`). Refuses 3D Warehouse and any non-CC0 source; requires an explicit `--folder` on fetch.
 
@@ -219,7 +219,7 @@ Download a CC0 asset into `<dir>/<asset_id>/` (streaming in chunks under `--max-
 
 ---
 
-## Construction Rule Check & Jurisdiction Standards Commands (no SketchUp needed)
+## Construction Rule Check & Jurisdiction Standards Commands (works without SketchUp)
 
 Offline jurisdiction lookup (`core/jurisdictions.py`, `rules/jurisdictions.json`) and advisory construction checks (`core/construction_checks.py`) against SAIE's sourced free-to-read public rule tables (`rules/*.json` citing AISI S230-19, AISI S240-20, HUD 2017, CMHC 2014, ICC 2021 IRC, UK Approved Document A, and Australia NCC 2022 Housing Provisions). Pass `--location` on any check command to filter to the project's jurisdiction; without `--location`, tools explicitly report `location_specified: false` instead of guessing. Checks and vocabulary only; never modifies models or generates framing.
 
@@ -246,7 +246,7 @@ Check masonry wall/leaf thickness, cavity width, wall height-to-thickness (`h/t`
 
 ---
 
-## Drawing File Reader Commands (no SketchUp needed)
+## Drawing File Reader Commands (works without SketchUp)
 
 Offline PDF and DXF drawing file reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only; never modifies files.
 

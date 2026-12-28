@@ -179,13 +179,13 @@ The MCP server registers **97** tools:
 <details>
 <summary>All 97 tools by name</summary>
 
-**File mode (offline `.skp`, no SketchUp needed)**
+**File mode (offline `.skp`, works without SketchUp)**
 `file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view` `file_check` `file_walk`
 
-**Component library & CC0 public assets (offline, no SketchUp needed)**
+**Component library & CC0 public assets (works without SketchUp)**
 `library_index` `library_search` `asset_search` `asset_fetch`
 
-**Drawing reader, jurisdiction standards & construction checks (offline, no SketchUp needed)**
+**Drawing reader, jurisdiction standards & construction checks (works without SketchUp)**
 `drawing_read` `drawing_view` `drawing_compare` `standards_lookup` `check_rules_list` `check_stud_spacing` `check_opening_clearances` `check_framing_members` `check_concrete_elements` `check_masonry_elements`
 
 **Scene queries (live SketchUp)**
@@ -261,8 +261,8 @@ Full tool reference with parameters and defaults: [docs/MCP_TOOLS.md](docs/MCP_T
 | [docs/PROJECT_SYSTEM.md](docs/PROJECT_SYSTEM.md) | Per-project folder layout and Python API |
 | [docs/action_schema.md](docs/action_schema.md) | Declarative action wire contract |
 | [docs/bim_metadata_schema.md](docs/bim_metadata_schema.md) | BIM attribute dictionary conventions |
-| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Known SketchUp engine and pipeline limitations |
-| [docs/ISSUES.md](docs/ISSUES.md) | Historical `HouseGenerator` geometry notes |
+| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What SAIE cannot do today, and what to do instead |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | The one list of planned work |
 | [docs/PUBLISHING.md](docs/PUBLISHING.md) | Maintainer release checklist (not published yet) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup and PR checklist |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
@@ -281,7 +281,7 @@ git clone https://github.com/iamahsanmehmood/saie.git
 cd saie
 pip install -e ".[dev]"
 
-# Offline unit tests (no SketchUp needed)
+# Offline unit tests (works without SketchUp)
 pytest tests/unit -v
 
 # Lint and format check (matches CI)

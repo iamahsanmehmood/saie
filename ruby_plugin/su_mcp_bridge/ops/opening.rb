@@ -410,7 +410,7 @@ module SUMCPBridge
       #
       # If generate_frame is supplied (\"door\" or \"window\"), we ALSO build the
       # frame geometry using the EXACT SAME local coordinates and transform.
-      # This is Solution B from ISSUES.md: the frame is built in the wall's
+      # The frame is built in the wall's
       # own coordinate space, mathematically guaranteeing zero misalignment.
       def self._perform_cut(model, wall_group, frame, cut, generate_frame = nil)
         oversize = frame[:thickness] + 10.0  # cutter extends past wall on both sides
