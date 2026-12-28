@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Changed — Smaller Exports, and a Question Before a Very Large One
+- **A DXF stores each component once, as a block**, with nested blocks as in the model. The Robie House example (3.2 MB) gives 18 MB instead of 595 MB, in a third of the time, with the same triangles. Tags are layers now, and materials keep their exact colour and transparency.
+- **`file_export` does not write a file over 100 MB without being asked twice.** It names the estimated size and smaller choices, for example a GLB with `instanced`. `allow_large` / `--allow-large` writes it anyway.
+
 ### Fixed — STL, PLY and DXF Exports Stand Upright
 - **STL, PLY and DXF now have Z up**, as CAD programs and 3D printing expect. They were written with the height in Y, so a building lay on its side. GLB and OBJ keep Y up; IFC, DAE and KMZ already had Z up.
 - **DXF is in millimetres by default** and can be written in metres or inches (`units`), with the matching `$INSUNITS` and `$MEASUREMENT` in the header. It was always in inches, with a header that said metric. STL and PLY take `in` too, and PLY now takes `units`.

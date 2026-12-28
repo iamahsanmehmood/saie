@@ -513,6 +513,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_exp.add_argument("--latitude", type=float, default=None, help="KMZ latitude (degrees)")
     p_f_exp.add_argument("--longitude", type=float, default=None, help="KMZ longitude (degrees)")
     p_f_exp.add_argument("--heading", type=float, default=0.0, help="KMZ heading (degrees)")
+    p_f_exp.add_argument(
+        "--allow-large", action="store_true", help="Write the file even when it is over 100 MB"
+    )
     p_f_exp.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_prov = file_sub.add_parser("provenance", help="Show OpenSKP file provenance report")
@@ -1730,6 +1733,7 @@ def cmd_file(args):
             latitude=args.latitude,
             longitude=args.longitude,
             heading=args.heading,
+            allow_large=args.allow_large,
         )
         _emit_file_result(result, as_json)
         if as_json:
