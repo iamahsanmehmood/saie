@@ -41,7 +41,7 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 └─────────────────────────────────────────────────────────┘
 ```
 
-## JSON-RPC Method Registry (Protocol `1.0`, 67 methods)
+## JSON-RPC Method Registry (Protocol `2`, 67 methods)
 
 All 67 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.rb`):
 

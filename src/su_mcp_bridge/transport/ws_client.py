@@ -9,8 +9,10 @@ Hardening over the prototype:
   * request-id correlation: response is always matched to its request,
     so out-of-order events / server-pushed notifications cannot poison a
     `send_request` call
-  * structured exception classes (`BridgeError`, `BridgeTimeout`, `BridgeConnectionError`)
+  * structured exception classes (`BridgeError`, `BridgeTimeout`, `BridgeConnectionError`,
+    `BridgeVersionError`)
     instead of raw `RuntimeError`
+  * a protocol number compared with the plugin on every connection, before any command
   * JSON-RPC 2.0 compliant error parsing: handles both spec-shaped
     `{"code": int, "message": str, "data": ...}` and legacy string errors
 
@@ -33,6 +35,8 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed, WebSocketException
 from websockets.sync.client import connect as ws_connect
+
+from su_mcp_bridge import __version__
 
 # Use core logger if available, else fall back to print.
 try:
@@ -68,6 +72,17 @@ class BridgeTimeout(BridgeError):
 
 class BridgeConnectionError(BridgeError):
     """Raised when we cannot establish or recover the WebSocket connection."""
+
+
+class BridgeVersionError(BridgeError):
+    """Raised when the SketchUp plugin and this package do not speak the same protocol."""
+
+
+# Counts up when a command changes its meaning, for example its units or what a value stands for.
+# It has to be the same number as in ruby_plugin/su_mcp_bridge/protocol.rb.
+#   1  up to December 2026, "1.0" in the plugin: some tools used inches
+#   2  millimetres everywhere
+PROTOCOL_VERSION = 2
 
 
 # ---------------------------------------------------------------------------
@@ -379,11 +394,13 @@ class SketchUpWSClient:
                         self.uri = cand_uri
                     else:
                         log.info("Connected to bridge at %s (attempt %d)", cand_uri, attempt)
+                    self._check_protocol()
                     # Lock onto this SketchUp instance so later drops never jump to another window.
                     self._locked_port = cand_port
                     self._candidate_ports = [cand_port]
                     return
-                except (OSError, WebSocketException) as e:
+                except (OSError, WebSocketException, BridgeConnectionError) as e:
+                    self._ws = None
                     last_err = e
                     log.debug("WebSocket handshake to %s failed (%s)", cand_uri, e)
             if not live_ports:
@@ -416,6 +433,38 @@ class SketchUpWSClient:
             f"Could not connect to SketchUp bridge at {tried_desc} after "
             f"{self.MAX_RECONNECT_ATTEMPTS} attempts: {last_err}"
         ) from last_err
+
+    def _check_protocol(self) -> None:
+        """Compare protocols with the plugin before any other command is sent."""
+        try:
+            reply = self._exchange("hello", {"client_version": __version__}, self.timeout)
+        except BridgeConnectionError:
+            raise
+        except BridgeTimeout:
+            self.disconnect()
+            raise
+        except BridgeError:
+            reply = None  # it answers, but does not know "hello"
+        reply = reply if isinstance(reply, dict) else {}
+        theirs = reply.get("protocol_version")
+        if theirs == PROTOCOL_VERSION:
+            return
+        self.disconnect()
+        newer = isinstance(theirs, int) and theirs > PROTOCOL_VERSION
+        update = (
+            "Update the Python package: get the newest SAIE and run pip install again, then "
+            "restart the program that uses it (for example the MCP client)."
+            if newer
+            else "Update the plugin: run scripts/install_plugin.ps1 (Windows) or "
+            "scripts/install_plugin.sh (macOS) from the SAIE folder, then close SketchUp and "
+            "open it again."
+        )
+        raise BridgeVersionError(
+            f"The SAIE plugin in SketchUp is {'newer' if newer else 'older'} than this Python "
+            f"package, and they would misunderstand each other, for example in units. No command "
+            f"was sent, and the model is unchanged. {update} (Protocol of the plugin: "
+            f"{theirs or 'unknown'}, of the package: {PROTOCOL_VERSION}.)"
+        )
 
     def disconnect(self) -> None:
         """Close the WebSocket. Idempotent."""
@@ -454,32 +503,13 @@ class SketchUpWSClient:
             BridgeError: server returned a JSON-RPC error.
             BridgeTimeout: no matching response within timeout.
             BridgeConnectionError: connection was lost and could not be re-established.
+            BridgeVersionError: the plugin does not fit this package; nothing was sent.
         """
         if self._ws is None:
             self.connect()
 
-        req_id = str(uuid.uuid4())
-        payload = {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": method,
-            "params": params or {},
-        }
-        wire = json.dumps(payload, separators=(",", ":"))
         effective_timeout = timeout if timeout is not None else self.timeout
-
-        # Send with one-shot reconnect retry on broken-pipe-style failures.
-        try:
-            self._ws.send(wire)
-        except (ConnectionClosed, OSError, WebSocketException) as e:
-            log.warning("send failed (%s); reconnecting and retrying once", e)
-            self._ws = None
-            self.connect()
-            assert self._ws is not None
-            self._ws.send(wire)
-
-        # Wait for the response with the matching id. Drop / log other messages.
-        res = self._receive_matching(req_id, effective_timeout, method=method)
+        res = self._exchange(method, params, effective_timeout, reconnect=True)
 
         # Post-process: Convert PNG captures to WebP automatically to save bandwidth/storage.
         if method == "view.capture" and isinstance(res, dict) and res.get("path"):
@@ -492,6 +522,40 @@ class SketchUpWSClient:
         return res
 
     # -- internals -----------------------------------------------------------
+
+    def _exchange(
+        self,
+        method: str,
+        params: dict[str, Any] | None,
+        timeout: float,
+        *,
+        reconnect: bool = False,
+    ) -> Any:
+        """Send one request over the open connection and wait for its answer."""
+        req_id = str(uuid.uuid4())
+        payload = {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": method,
+            "params": params or {},
+            "protocol_version": PROTOCOL_VERSION,
+        }
+        wire = json.dumps(payload, separators=(",", ":"))
+
+        # Send with one-shot reconnect retry on broken-pipe-style failures.
+        try:
+            self._ws.send(wire)
+        except (ConnectionClosed, OSError, WebSocketException) as e:
+            if not reconnect:
+                raise
+            log.warning("send failed (%s); reconnecting and retrying once", e)
+            self._ws = None
+            self.connect()
+            assert self._ws is not None
+            self._ws.send(wire)
+
+        # Wait for the response with the matching id. Drop / log other messages.
+        return self._receive_matching(req_id, timeout, method=method)
 
     def _receive_matching(
         self,

@@ -2,6 +2,7 @@ require 'json'
 require_relative 'config'
 require_relative 'logger'
 require_relative 'envelope'
+require_relative 'protocol'
 require_relative 'transport'
 require_relative 'stream_server'
 require_relative 'ai_id'
@@ -28,7 +29,6 @@ require_relative 'ops/execute'
 
 module SUMCPBridge
   PLUGIN_VERSION  = '1.0.0'
-  PROTOCOL_VERSION = '1.0'
 
   class Server
     attr_reader :port
@@ -240,6 +240,12 @@ module SUMCPBridge
       id     = req["id"]
       method = req["method"]
       params = req["params"] || {}
+
+      if (problem = Protocol.problem(method, req["protocol_version"]))
+        Logger.error(problem)
+        transport.send_message(JSON.generate(Envelope.error(id, Envelope::OTHER_PROTOCOL, problem)))
+        return
+      end
 
       handler = @handlers[method]
       unless handler

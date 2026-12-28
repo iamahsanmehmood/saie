@@ -3,7 +3,7 @@
 Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_bridge/main.rb`.
 
 - **Transport:** WebSocket `ws://127.0.0.1:9876` (port fallback `9876..9885`, written to `~/.su_mcp_port`)
-- **Protocol:** JSON-RPC 2.0 (`PROTOCOL_VERSION = "1.0"`, `PLUGIN_VERSION = "1.0.0"`)
+- **Protocol:** JSON-RPC 2.0 (`PROTOCOL_VERSION = 2`, `PLUGIN_VERSION = "1.0.0"`)
 
 ## Request Envelope
 
@@ -11,6 +11,7 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 {
   "jsonrpc": "2.0",
   "id": 1,
+  "protocol_version": 2,
   "method": "ops.wall.create",
   "params": {
     "ai_id": "W1",
@@ -20,6 +21,13 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
   }
 }
 ```
+
+**`protocol_version`** counts up when a command changes its meaning, for example its units. The plugin runs a command only when the number is the same as its own; otherwise it answers with error `-32005` and the way to update, and the model stays as it is. `ping` and `hello` work with any number. The Python package compares the number with `hello` on every new connection, before it sends anything else.
+
+| Protocol | What changed |
+|---|---|
+| `"1.0"` | First version. Some tools used inches. |
+| `2` | Millimetres everywhere. |
 
 ## Response Envelope
 

@@ -204,5 +204,36 @@ check 'an error undoes all', steps.call { undo.start('a'); undo.commit; { 'error
 check 'an exception undoes all', steps.call { undo.start('a'); raise 'x' }, %i[start abort]
 check 'the next command is clean', steps.call { {} }, %i[start commit]
 
+# --- A program that speaks another protocol cannot change the model ------------------
+load File.join(ops, '..', 'protocol.rb')
+ours = SUMCPBridge::PROTOCOL_VERSION
+problem = ->(method, theirs) { SUMCPBridge::Protocol.problem(method, theirs) }
+check 'the same protocol', problem.call('ops.wall.create', ours), nil
+check 'ping and hello always work', [problem.call('ping', nil), problem.call('hello', 1)], [nil, nil]
+[nil, '1.0', 1].each do |theirs|
+  check "an old package (#{theirs.inspect})", problem.call('ops.wall.create', theirs)&.include?('Update the Python package'), true
+end
+check 'a newer package', problem.call('view.set_camera', ours + 1)&.include?('Update the plugin'), true
+
+# The plugin asks before it runs a command: the real dispatcher with one stand-in command
+source = File.read(File.join(ops, '..', 'main.rb'), encoding: 'UTF-8')
+dispatcher = source[/^    def process_message.*?^    end\r?$/m]
+SUMCPBridge::Logger = Class.new { def self.error(_text); end } unless defined?(SUMCPBridge::Logger)
+load File.join(ops, '..', 'envelope.rb')
+require 'json'
+SUMCPBridge.module_eval("class Dispatcher; def one_undo_step?(_m) = false\n#{dispatcher}\nend")
+ran = []
+server = SUMCPBridge::Dispatcher.new
+server.instance_variable_set(:@handlers, { 'ops.wall.create' => ->(p) { ran << p; { 'ok' => true } } })
+wire = Class.new { attr_reader :sent; def send_message(text) = @sent = JSON.parse(text) }.new
+send = lambda do |fields|
+  server.process_message(JSON.generate({ 'id' => 7, 'method' => 'ops.wall.create' }.merge(fields)), wire)
+  wire.sent
+end
+check 'an old package is refused', send.call({}).dig('error', 'code'), -32005
+check 'and nothing ran', ran, []
+check 'the right package is served', send.call('protocol_version' => ours)['result'], { 'ok' => true }
+check 'and it ran once', ran.size, 1
+
 puts $failed.zero? ? 'All plugin checks passed.' : "#{$failed} failed"
 exit($failed.zero? ? 0 : 1)

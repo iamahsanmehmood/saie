@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — An Old Plugin With a New Package
+- **The plugin and the Python package compare a protocol number on every connection.** Both said 1.0.0, although an old plugin reads inches where the package sends millimetres. If the numbers differ, no command is sent, and the message says which of the two to update and how. The plugin checks too, so an old package cannot change a model through a new plugin.
+- **After this update, install the plugin again** (`scripts/install_plugin.ps1` or `.sh`) and open SketchUp again. A program of your own that talks to the plugin has to send `"protocol_version": 2` with every request.
+
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
 - **`set_camera` gives a level view.** Without `up` it kept the tilt of the last view, so pictures came out crooked. Now a new `eye` or `target` stands level, and a view straight down has north at the top. A parallel view or a field of view that is not given stays as it was.

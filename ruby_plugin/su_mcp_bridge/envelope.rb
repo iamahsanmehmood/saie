@@ -28,6 +28,7 @@ module SUMCPBridge
     VALIDATION       = -32002   # invalid geometry / params
     BOOLEAN_FAILED   = -32003   # subtract returned nil
     BUSY             = -32004   # model is in another start_operation
+    OTHER_PROTOCOL   = -32005   # the caller speaks another protocol, see protocol.rb
 
     APP_CODE_KEYS = {
       "not_found"      => NOT_FOUND,
