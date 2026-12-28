@@ -257,8 +257,8 @@ Update default capture dimensions, JPEG quality, and frame cache window (`cache_
 ### `generate_report(format="md")`
 Run `query.deep_scan` and write a Markdown (`"md"`), CSV (`"csv"`), or JSON (`"json"`) report file.
 
-### `detect_clashes(tolerance_mm=1.0)`
-Run AABB clash detection across all AI-tracked entities. Calls `query.clash_detect`.
+### `detect_clashes(tolerance_mm=5.0, ignore_tags=None, max_results=50)`
+The same check as [`file_check`](#file_checkpath-tolerance_mm50-ignore_tagsnone-max_results50) for the model that is open in SketchUp, with the same result: overlapping, floating and hovering objects. It saves a temporary copy (`lifecycle.save_copy`), checks it and deletes it; the open model is not changed. Every visible object counts, also those drawn by hand. The reply has no `path`.
 
 ### `parse_dxf_plan(filepath, layer_name="", default_thickness_mm=200.0, default_height_mm=2500.0, scale_factor=1.0)`
 Parse a local 2D `.dxf` file using `ezdxf` and return wall creation dicts (`LINE`, `LWPOLYLINE`, `POLYLINE`). Does not require SketchUp.
@@ -392,6 +392,8 @@ An object is a component up to 5 m wide with all its parts, or else a single bod
 - `issues_ignored`: the only findings are at objects with a tag from `ignore_tags`
 - `partly_checked`: nothing was found, but some objects could not be checked (see `notes`)
 - `nothing_checked`: there is no visible object in the file
+
+`ai_ids` gives the `ai_id` of the objects in the reply that have one, by name.
 
 With `ignore_tags` the reply has a part `ignored`: the `tags` with the number of objects of each, `objects`, the `findings` left out in total, and `clash_count`, `clashes_by_tags`, `floating_count` and `hovering_count` of these. `objects_checked` does not count the ignored objects. Whoever passes the result on should pass this on too.
 

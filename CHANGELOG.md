@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — The Live Clash Check Looks at the Real Solids
+- **`detect_clashes` and `saie clash` now use the engine of `file_check`** on a temporary copy of the open model. The old check compared boxes, so sloping or turned parts gave false clashes, and it only looked at top-level objects with an `ai_id`: a model drawn by hand came back as "clean" without having been checked. The open model is not changed, and both checks give the same result. New options `ignore_tags` and `max_results`; `tolerance_mm` is now 5 by default, as in `file_check`.
+- **The reply has the fields of `file_check`** (`clash_count`, `clashes` with `a`, `b`, `depth_mm`, ...) instead of `total` and `severity`. `ai_ids` names the objects that have an `ai_id`, in both checks.
+- **Removed the plugin method `query.clash_detect`.** An older package gets "method not found" from the new plugin instead of a wrong "clean". The new package needs a plugin with `lifecycle.save_copy` and says so when it is missing.
+
 ### Fixed — The Checks Say What They Left Out
 - **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.
 - **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.

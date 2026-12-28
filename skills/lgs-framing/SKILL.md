@@ -194,7 +194,7 @@ Individual member checks (face count, positive length, solid status) can all pas
 3. **Joint seating:** Verify stud cut lengths equal `wall_height - 2 * track_t` (or match swaged seating), headers sit flush on jacks/brackets, and truss web diagonals meet both chords without gaps.
 4. **Clear openings:** Verify zero common studs or untrimmed noggins cross any door or window clear void.
 5. **Transform orientation (`det > 0`):** Inspect `world_matrix_mm` in `file_tree`—flag any instance with negative 3×3 determinant (`det < 0`, mirrored inside-out).
-6. **Zero duplicate members & clashes:** Check corner butt joints for duplicated studs; run `detect_clashes` in live mode and check `instance_counts_by_definition` in `file_quantities`.
+6. **Zero duplicate members & clashes:** Check corner butt joints for duplicated studs; run `file_check` (`detect_clashes` in live mode) and check `instance_counts_by_definition` in `file_quantities`.
 7. **Hierarchy & component reuse:** Verify panels and trusses are grouped cleanly (`file_info`: minimal `root_faces`/`root_edges`) and repeated identical members share component definitions (`instances / definitions` reuse ratio is healthy rather than `1:1`).
 8. **Whole-model bounds & visual confirmation:** Check `bounds_mm` against the architectural/structural brief (and `verify_saved` in live mode), then visually inspect canonical elevations and at least one isolated panel (`view_snapshot` or `capture_view(isolate=True)`).
 

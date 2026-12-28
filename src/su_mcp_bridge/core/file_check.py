@@ -82,8 +82,14 @@ class _Object:
         self.hi = np.max([b.hi for b in bodies], axis=0)
 
 
-def _collect_objects(model: Any, hidden: set[str] | None = None) -> list[_Object]:
-    """The visible objects of a model. The paths of hidden ones are added to *hidden*."""
+def _collect_objects(
+    model: Any, hidden: set[str] | None = None, ai_ids: dict[str, str] | None = None
+) -> list[_Object]:
+    """The visible objects of a model.
+
+    The paths of hidden ones are added to *hidden*, and the ids that the live tools gave to
+    objects to *ai_ids*, by path. A part inside such an object has the id of that object.
+    """
     meshes: dict[int, tuple[np.ndarray, bool] | None] = {}
 
     def local_mesh(defn: Any) -> tuple[np.ndarray, bool] | None:
@@ -111,6 +117,11 @@ def _collect_objects(model: Any, hidden: set[str] | None = None) -> list[_Object
                 if hidden is not None:
                     hidden.add(child_path)
                 continue
+            if ai_ids is not None:
+                own_id = (inst.attribute_dictionaries or {}).get("su_mcp_bridge", {}).get("ai_id")
+                ai_id = own_id or ai_ids.get(path)
+                if ai_id:
+                    ai_ids[child_path] = str(ai_id)
             yield (
                 inst,
                 child,
@@ -622,7 +633,8 @@ def file_check(
 
     tol = float(tolerance_mm)
     hidden: set[str] = set()
-    objects = _collect_objects(model, hidden)
+    ai_ids: dict[str, str] = {}
+    objects = _collect_objects(model, hidden, ai_ids)
     ignored, tags, tag_notes = _ignored_objects(model, objects, ignore_tags)
     boxes = shapely.box(
         [o.lo[0] - tol for o in objects],
@@ -723,6 +735,11 @@ def file_check(
         "hovering_count": len(hovering),
         "hovering": hovering[:max_results],
     }
+    named = [p for c in result["clashes"] for p in (c["a"], c["b"])]
+    named += [p for f in result["floating"] for p in (*f["objects"], f["below"])]
+    named += [p for h in result["hovering"] for p in (h["object"], h["above"])]
+    if any(p in ai_ids for p in named):
+        result["ai_ids"] = {p: ai_ids[p] for p in named if p in ai_ids}
     notes = []
     if tags:
         result["ignored"] = {

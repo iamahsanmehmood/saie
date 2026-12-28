@@ -71,7 +71,8 @@ GROUPS: dict[str, Group] = {
             "verify_model": "expected_ids: list of ai_id",
             "verify_saved": 'saves a copy and compares it; expected e.g. {"definitions": '
             '{"Door": 2}, "materials": ["Oak"], "tags": [...], "bounds_mm": {"size": [x, y, z]}}',
-            "detect_clashes": "overlapping bounding boxes",
+            "detect_clashes": "file_check for the open model: overlapping, floating and hovering "
+            "objects; tolerance_mm 5; ignore_tags [names]; max_results 50",
             "generate_report": "format md|csv|json",
             "export_model_json": "large",
             "live_view_status": "",

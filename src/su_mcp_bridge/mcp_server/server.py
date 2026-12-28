@@ -26,7 +26,6 @@ import json
 import math
 import os
 import sys
-import tempfile
 from typing import Any
 
 try:
@@ -878,6 +877,7 @@ def verify_saved(
         tolerance_mm: Max allowed per-axis error in mm for bounds_mm checks (default 1.0).
     """
     from su_mcp_bridge.core.file_mode import compare_saved_file
+    from su_mcp_bridge.core.live_check import saved_copy
 
     if not isinstance(expected, dict) or not expected:
         return json.dumps(
@@ -890,54 +890,9 @@ def verify_saved(
             indent=2,
         )
 
-    with tempfile.TemporaryDirectory(prefix="saie_verify_") as tmp_dir:
-        temp_skp = os.path.join(tmp_dir, "verify_copy.skp")
-        save_res = _call("lifecycle.save_copy", {"path": temp_skp})
-        if isinstance(save_res, dict) and save_res.get("error"):
-            err_msg = str(save_res.get("error", ""))
-            err_code = save_res.get("code")
-            if (
-                err_code == -32601
-                or "method not found" in err_msg.lower()
-                or "unknown method" in err_msg.lower()
-            ):
-                return json.dumps(
-                    {
-                        "error": (
-                            "The installed SketchUp Ruby plugin does not support "
-                            "'lifecycle.save_copy'. Update the SAIE Ruby plugin (for example "
-                            "with scripts/install_plugin.ps1 or scripts/install_plugin.sh) and "
-                            "restart SketchUp. verify_saved does not fall back to "
-                            "lifecycle.save_as so your open document path is never altered."
-                        ),
-                        "code": err_code if err_code is not None else -32601,
-                        "bridge_error": err_msg,
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-            return json.dumps(save_res, indent=2, ensure_ascii=False)
-        if not isinstance(save_res, dict) or save_res.get("status") != "saved":
-            return json.dumps(
-                {
-                    "error": "Failed to save temporary .skp copy through the SketchUp bridge.",
-                    "save_result": save_res,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        saved_path = str(save_res.get("path") or temp_skp)
-        if not os.path.isfile(saved_path):
-            return json.dumps(
-                {
-                    "error": f"Bridge reported save succeeded, but file was not found at {saved_path}",
-                    "save_result": save_res,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
+    with saved_copy(_call) as (saved_path, error):
+        if error is not None:
+            return json.dumps(error, indent=2, ensure_ascii=False)
         result = compare_saved_file(saved_path, expected, tolerance_mm=tolerance_mm)
 
     result["verified_via"] = "bridge_save_copy_and_openskp"
@@ -1600,14 +1555,28 @@ def set_active_project(name: str, base_dir: str = "") -> str:
 
 
 @mcp.tool()
-def detect_clashes(tolerance_mm: float = 1.0) -> str:
-    """Detect geometric clashes (AABB overlaps) between all AI-tracked entities.
+def detect_clashes(
+    tolerance_mm: float = 5.0,
+    ignore_tags: list[str] | None = None,
+    max_results: int = 50,
+) -> str:
+    """Find overlapping, floating and hovering objects in the open SketchUp model.
+
+    Saves a temporary copy, leaves the open model as it is, and checks the copy like
+    ``file_check``: every visible object counts, also those drawn by hand, and the real solids
+    are compared, not their boxes. ``ai_ids`` gives the ``ai_id`` of the objects in the reply
+    that have one. Only the status ``ok`` means that everything was checked and nothing was
+    found.
 
     Args:
-        tolerance_mm: Ignore overlaps smaller than this (default 1mm)
+        tolerance_mm: Overlaps up to this depth and gaps up to this width are accepted.
+        ignore_tags: Tags whose objects are not reported; ``ignored`` says what that hides.
+        max_results: Longest list returned. The counts are always complete.
     """
-    result = _call("query.clash_detect", {"tolerance_mm": tolerance_mm})
-    return json.dumps(result, indent=2)
+    from su_mcp_bridge.core.live_check import detect_clashes as _detect_clashes
+
+    result = _detect_clashes(_call, tolerance_mm, ignore_tags, max_results)
+    return json.dumps(result, indent=2, ensure_ascii=False)
 
 
 # ===========================================================================

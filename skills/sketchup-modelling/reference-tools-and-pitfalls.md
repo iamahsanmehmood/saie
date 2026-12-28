@@ -36,7 +36,7 @@ Companion reference for `skills/sketchup-modelling/SKILL.md`.
 | **Broken component reuse** | `file_quantities`: `instance_counts_by_definition` shows many `count: 1` definitions with identical sizes (`Box`, `Box#1`, `Box#2`) | `deep_scan`: inflated `definitions_count` | Reuse one shared component definition across identical placements |
 | **Heavy model in a small file** | `file_build` / `file_info`: `weight.heavy`, causes in `weight.heaviest` (a detailed part with many copies) | Slow orbiting | Simplify that component, for example a texture instead of modelled bars, unless the detail is wanted |
 | **Missing tags / flat hierarchy** | `file_info`: `tags` has only `["Layer0"]`; `file_tree`: `max_depth_seen: 0` and generic names | `scene_summary`: single layer `Layer0` | Create semantic tags (`upsert_layer`) and assign groups/components (`assign_layer`) |
-| **Unexpected overlaps / clashes** | Compare `bounds_mm` in `file_tree` | `detect_clashes(tolerance_mm=1.0)` | Adjust wall centerlines, slab Z elevation, or component placement |
+| **Unexpected overlaps / clashes** | `file_check` | `detect_clashes` | Adjust wall centerlines, slab Z elevation, or component placement |
 
 ---
 

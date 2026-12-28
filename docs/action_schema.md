@@ -412,7 +412,6 @@ Same shape pattern as materials. `id` (or `name`), `color: [r,g,b]`, `visible: b
 | `query.verify`         | Confirm a list of `ai_id`s exist in the model |
 | `query.entity`         | Inspect one entity by `ai_id` |
 | `query.cache_stats`    | `AI_ID` cache hit/miss counters |
-| `query.clash_detect`   | AABB overlap analysis with severity grading |
 
 #### `query.deep_scan` — params (Phase 3)
 

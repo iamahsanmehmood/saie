@@ -102,7 +102,7 @@ Every skill lives under `skills/` (bundled inside the Python wheel and indexed i
 
 When SketchUp 2025 is running with SAIE's Ruby plugin installed:
 - **Geometry & openings:** walls from centerlines with butt/T/cross joint resolution, boolean door/window cuts (see [docs/LIMITATIONS.md](LIMITATIONS.md) for sequential-cut caveats), polygon slabs, flat/shed/gable/hip roofs, primitives, and `.skp` component placement.
-- **Inspection, clashes & BIM metadata:** token-efficient `scene_summary`, recursive `deep_scan`, AABB clash detection, Markdown/CSV/JSON model reports, persistent SketchUp attribute dictionaries, and `verify_model` / `verify_saved`.
+- **Inspection, clashes & BIM metadata:** token-efficient `scene_summary`, recursive `deep_scan`, clash detection with the real solids (`detect_clashes`, the same check as `file_check`), Markdown/CSV/JSON model reports, persistent SketchUp attribute dictionaries, and `verify_model` / `verify_saved`.
 - **Views, renders & live stream:** orbit/zoom/pan/camera/selection/isolate controls, inline base64 JPEG `view_snapshot`, canonical & HQ renders (up to 3840×2880), orbital/flythrough/cinematic walkthroughs, and local MJPEG viewport streaming at `http://127.0.0.1:9877/` (Win32 GDI window capture on Windows; `view.write_image` on macOS or when `source="view"`).
 
 ---

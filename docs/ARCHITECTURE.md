@@ -107,7 +107,6 @@ All 67 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.r
 | `query.deep_scan` | `Ops::Query.deep_scan` | Paginated introspection + optional inline attrs |
 | `query.entity` | `Ops::Query.entity` | Single entity details |
 | `query.verify` | `Ops::Query.verify` | Verify expected `ai_id`s exist |
-| `query.clash_detect` | `Ops::Clash.detect` | AABB overlap detection |
 | `query.cache_stats` | `AI_ID.stats` | Cache statistics |
 | `query.attr.get` | `Ops::Attr.get` | Read key or full attribute dictionary |
 | `query.attr.list` | `Ops::Attr.list` | List attribute dictionary names on an entity |
@@ -171,9 +170,11 @@ Verify (query.verify)
 5. **Acute angle clamping**: Angles `< 30°` are clamped to avoid extreme pullbacks (`< 10°` uses `thickness / 2`; `10°–30°` caps at `1.5 × thickness`).
 6. **Max pullback**: Never exceeds 90% of wall length.
 
-## Clash Detection Algorithm (`ops/clash.rb`)
+## Clash Detection (`core/live_check.py`, `core/file_check.py`)
 
-1. Walk all AI-tracked root entities and extract AABB bounding boxes.
-2. For each pair, skip `ignore_pairs` and wall↔opening parent-child pairs, then test 3-axis AABB overlap (with `tolerance_mm`).
-3. Calculate overlap volume in cubic inches (`overlap_volume_in3`).
-4. Classify severity: `info` (`< 0.01 in³`), `warning` (`< 1.0 in³`), `error` (`≥ 1.0 in³`).
+`detect_clashes` and `file_check` are one check. The live one asks the plugin for a copy of the open model (`lifecycle.save_copy`, which leaves the path, the title and the modified state alone), reads the copy with OpenSKP and deletes it.
+
+1. Collect all visible objects, whether SAIE made them or not: a component up to 5 m wide with all its parts, or else a single body.
+2. Find the pairs whose boxes meet, then compare cross-sections of the real solids.
+3. Report overlaps deeper than `tolerance_mm`, groups of objects that touch nothing which leads to the rest, and walls that hover.
+4. The status is `ok` only when everything was checked and nothing was found.

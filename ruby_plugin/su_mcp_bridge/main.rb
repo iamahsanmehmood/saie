@@ -21,7 +21,6 @@ require_relative 'ops/roof'
 require_relative 'ops/component'
 require_relative 'ops/material'
 require_relative 'ops/lifecycle'
-require_relative 'ops/clash'
 require_relative 'ops/animation'
 require_relative 'ops/attr'
 require_relative 'ops/execute'
@@ -199,9 +198,6 @@ module SUMCPBridge
         "lifecycle.open"        => ->(p) { Ops::Lifecycle.open_file(p) },
         "lifecycle.close"       => ->(_p) { Ops::Lifecycle.close(_p) },
         "lifecycle.model_info"  => ->(_p) { Ops::Lifecycle.model_info(_p) },
-
-        # Clash detection
-        "query.clash_detect"    => ->(p) { Ops::Clash.detect(p) },
 
         # Deep scan
         "query.deep_scan"       => ->(p) { Ops::Query.deep_scan(p) },
