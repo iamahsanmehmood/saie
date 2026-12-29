@@ -43,8 +43,18 @@ All notable changes to this project will be documented in this file.
 ### Fixed — `clear_model` Hung, and Wrote Over Your File
 - **`clear_model` no longer saves first.** It wrote the open model over its file without being asked, and SketchUp could stop there with its question "Purge Unused?", so the command never answered. Clearing is one undo step: `undo` brings everything back.
 
+### Fixed — Opening, Starting and Closing Leave Unsaved Work Alone
+- **`new_file`, `open_file`, `saie sketchup stop` and `restart` no longer save the open model over its file** without asking, or lose a model that was never saved. With unsaved changes they do nothing and say so. `discard_changes` (`--discard-changes`) gives the changes up; the file on disk keeps its last saved state.
+- **SketchUp no longer stops with a question there.** Before, "Purge Unused?" or "Save changes?" kept the command waiting.
+- **`saie sketchup restart` starts nothing while the old SketchUp is still open.**
+- Some extensions change every model as it opens. SketchUp then reports unsaved changes in a file that nobody touched, and the message says that this can be the reason.
+
 ### Changed — "Check After Building" Means the Strongest Checks
 - `AGENTS.md` and the server's instructions name `file_check` (without left-out tags), `file_walk` for every building with a stair, `drawing_compare`, and pictures that were looked at. Before, an agent that read only `AGENTS.md` did not learn about them.
+
+### Added — `file_build` Plans Straight into the Open Model
+- **New MCP tool `build_live`** (in the group `sketchup_edit`): takes the same plan as `file_build` and puts the result into the model that is open in SketchUp, as one editable component with names, tags and materials, and as one undo step. Before, stairs, railings and real roofs needed a file and `place_component`, and a second version landed on top of the first.
+- **Build again with the same name to replace it**, where it is now. What was changed by hand in SketchUp is never overwritten without being asked.
 
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
@@ -93,7 +103,7 @@ All notable changes to this project will be documented in this file.
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
 
 ### Changed — A Shorter Tool List
-- **An AI now sees 20 tools instead of 97 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 83 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 97. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- **An AI now sees 20 tools instead of 98 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 84 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 98. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
 

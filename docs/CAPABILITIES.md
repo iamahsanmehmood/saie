@@ -10,7 +10,7 @@ Every tool group with its commands, the two ways of working, and a worked exampl
                          ┌──────────────────────────────┐
 Claude Desktop / Code ──▶│                              │───▶ Offline on disk (no SketchUp):
 Cursor / Cline (MCP)     │  saie-mcp / saie CLI         │     • .skp read/build/diff/scrub/export (openskp)
-saie CLI / Python API ──▶│  97 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
+saie CLI / Python API ──▶│  98 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
 Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .skp component library index & search
                          └──────────────┬───────────────┘     • CC0 asset fetch (Poly Haven, ambientCG)
                                         │                     • Jurisdiction standards & check_* rules

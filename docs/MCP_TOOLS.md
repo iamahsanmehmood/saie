@@ -1,6 +1,6 @@
 # MCP Tools Reference
 
-Complete reference for all **97** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **98** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
@@ -13,7 +13,7 @@ All linear dimensions are in **millimeters**.
 
 ## The Short List
 
-By default an AI sees 20 tools instead of 97, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+By default an AI sees 20 tools instead of 98, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
 
 | Listed | For |
 |---|---|
@@ -22,7 +22,7 @@ By default an AI sees 20 tools instead of 97, which takes about 8,000 tokens ins
 | `asset_fetch`, `execute_ruby`, `view_snapshot` | Download an asset, run Ruby, look at the open model |
 | `sketchup_query` (17) | `scene_summary`, `deep_scan`, `inspect_entity`, `model_info`, `find_entities_by_attribute`, `get_entity_attribute`, `list_entity_dictionaries`, `get_selection`, `get_camera`, `verify_model`, `verify_saved`, `detect_clashes`, `generate_report`, `export_model_json`, `live_view_status`, `ping`, `hello` |
 | `sketchup_view` (19) | `capture_view`, `capture_canonical`, `capture_view_to_dir`, `capture_hq_render`, `generate_walkthrough`, `set_camera`, `orbit_view`, `pan_view`, `zoom_view`, `zoom_extents`, `zoom_selection`, `select_entity`, `deselect_entity`, `clear_selection`, `isolate_entity`, `show_all`, `start_live_view`, `stop_live_view`, `configure_live_view` |
-| `sketchup_edit` (28) | `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
+| `sketchup_edit` (29) | `build_live`, `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
 | `check` (9) | `file_check`, `file_walk`, `drawing_compare`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
 | `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
 | `file_more` (6) | `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
@@ -35,7 +35,7 @@ A group takes the name of an `action` and its values in `args`:
 
 Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
 
-`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 97 tools instead of the groups. Each of the 97 also answers to its own name when it is not listed.
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 98 tools instead of the groups. Each of the 98 also answers to its own name when it is not listed.
 
 If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
@@ -130,6 +130,16 @@ Place a component instance at `[x, y, z]` mm from either a built-in `recipe` (`"
 
 ### `delete_component(ai_id)`
 Delete a component instance by `ai_id`. Calls `ops.component.delete`.
+
+### `build_live(name, plan=None, plan_path=None, position_mm=None, rotation_deg=None, replace_changed=False)`
+Build a [`file_build` plan](FILE_BUILD_SCHEMA.md) straight into the open model: walls, stairs, railings, any roof, shapes and anything else a plan can hold. Calls `ops.live_build.put`.
+
+- The result is **one component** called `name`, with its parts, names, tags and materials. Open it with a double click to edit it. It is **one undo step**.
+- **The same `name` again replaces it**, where it is now, also when it was moved, turned, tagged or copied. Parts and materials that only the old version used go away with it. `position_mm` and `rotation_deg` put it somewhere else.
+- **Changed by hand in between?** Then nothing happens, and the reply has `changed_by_hand`. Ask the user before you pass `replace_changed=True`. A new colour given to a material in SketchUp is not noticed.
+- Nothing happens either when the component is locked, when a group is open for editing, or when something else has that name.
+- `renamed_materials`: the model already had a different material with that name, so SketchUp added a number.
+- The reply also has the `warnings`, `notes`, `geometry_check` and `weight` of `file_build`. Scenes of a plan work only in a file.
 
 ### `create_primitive(ai_id, kind, dimensions, position_mm=None, rotation_deg=None)`
 Create a primitive shape (`kind`: `"box"`, `"sphere"`, `"cylinder"`, `"cone"`, or `"pyramid"` — the Ruby handler also accepts `"text"`). `dimensions` is a dict (e.g. `{"width_mm": 1000, "depth_mm": 500, "height_mm": 800}`). `position_mm` is `[x, y, z]` mm; `rotation_deg` is `[rx, ry, rz]` degrees. Calls `ops.primitive.create`.
@@ -267,11 +277,11 @@ Parse a local 2D `.dxf` file using `ezdxf` and return wall creation dicts (`LINE
 
 ## Lifecycle & Project Management (9)
 
-### `new_file()`
-Create a new empty SketchUp model. Calls `lifecycle.new`.
+### `new_file(discard_changes=False)`
+Create a new empty SketchUp model. When the open model has changes that are not saved, nothing happens and the reply says so; `discard_changes` gives them up. Its file is never written. Calls `lifecycle.new`.
 
-### `open_file(path)`
-Open an existing `.skp` file in SketchUp. Calls `lifecycle.open`.
+### `open_file(path, discard_changes=False)`
+Open an existing `.skp` file in SketchUp. Unsaved changes are treated as in `new_file`. When the file is open already, the reply is `already_open` with `unsaved_changes`, and the file is not read again. Calls `lifecycle.open`.
 
 ### `save_file(path="")`
 Save the active model (auto-routes to active project's `model/` folder when `path` is empty). Calls `lifecycle.save`.
