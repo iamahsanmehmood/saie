@@ -16,7 +16,13 @@ from typing import Any
 
 import numpy as np
 
-from su_mcp_bridge.core.file_check import _collect_objects, _section
+from su_mcp_bridge.core.file_check import (
+    _collect_objects,
+    _count,
+    _ignored_objects,
+    _section,
+    _tags,
+)
 from su_mcp_bridge.core.file_mode import _open_and_parse
 from su_mcp_bridge.core.surfaces import Surfaces
 
@@ -431,6 +437,14 @@ def _walk_stair(walker: _Walker, stair: list[tuple[float, Any]]) -> dict[str, An
     }
 
 
+def _same_stair(one: list[tuple[float, Any]], other: list[tuple[float, Any]]) -> bool:
+    """Whether two stairs share a step, the floors at their ends not counted."""
+    these, those = (
+        [s for s in stair if s[1].area < _LARGEST_TREAD_M2 * 1e6] for stair in (one, other)
+    )
+    return any(abs(a - b) < 1 and p.intersection(q).area > 1 for a, p in these for b, q in those)
+
+
 def _check_walk(raw: Any, at: str) -> tuple[str, np.ndarray, float]:
     if not isinstance(raw, dict):
         raise ValueError(f'{at}: expected {{"points": [[x, y], ...], "start_z": 0}}')
@@ -482,9 +496,16 @@ def file_walk(
     width_mm:
         Free width along the lines in *walks* (default 500 mm). Not used for stairs.
     ignore_tags:
-        Tags that are not there for the walk: doors that stand closed, curtains, people.
+        Tags that are not there for the walk: doors that stand closed, curtains, people. The
+        reply names these tags under ``ignored``, with the number of objects, the faults that
+        they cause when they are there, and the stairs that were not walked.
     max_results:
         Most stairs or walks returned, those with faults first (default 50).
+
+    ``status`` is ``ok`` only when something was walked and nothing was found or left out.
+    Otherwise it is ``issues_found``, ``issues_ignored`` (the only faults come from ignored
+    tags), ``partly_checked`` (no fault, but hidden objects were left out) or
+    ``nothing_checked``.
     """
     try:
         for label, value, low, high in (
@@ -505,12 +526,17 @@ def file_walk(
     resolved, _skp, model, err = _open_and_parse(path)
     if err is not None or model is None:
         return err or {"error": f"Failed to parse {path}"}
-    ignored = {t.strip().lower() for t in ignore_tags or []}
-    unknown = ignored - {layer.name.strip().lower() for layer in model.layers}
-    surfaces = Surfaces(_collect_objects(model), ignored)
-    found: list[dict[str, Any]] = []
-    if lines:
+    hidden: set[str] = set()
+    objects = _collect_objects(model, hidden)
+    ignored, tags, tag_notes = _ignored_objects(model, objects, ignore_tags)
+
+    def walk_all(surfaces: Surfaces) -> tuple[list[dict[str, Any]], list[Any]]:
+        if not lines:
+            walker = _Walker(surfaces, float(step_mm), float(headroom_mm), 0.0)
+            stairs = find_stairs(surfaces)
+            return [_walk_stair(walker, stair) for stair in stairs], stairs
         walker = _Walker(surfaces, float(step_mm), float(headroom_mm), float(width_mm))
+        found = []
         for name, line, z in lines:
             result = walker.walk(line, z)
             found.append(
@@ -525,12 +551,29 @@ def file_walk(
                     "faults": result["faults"],
                 }
             )
-    else:
-        walker = _Walker(surfaces, float(step_mm), float(headroom_mm), 0.0)
-        found = [_walk_stair(walker, stair) for stair in find_stairs(surfaces)]
+        return found, []
+
+    found, stairs = walk_all(Surfaces(objects, {t.strip().lower() for t in tags}))
+    left_out, not_walked = 0, []
+    if tags:
+        # Once more with everything there, so that the reply can say what it leaves out
+        paths = {o.path for o, out in zip(objects, ignored, strict=True) if out}
+        everything, all_stairs = walk_all(Surfaces(objects, set()))
+        for n, item in enumerate(everything):
+            if all_stairs and not any(_same_stair(all_stairs[n], s) for s in stairs):
+                not_walked.append({"name": item["name"], "from": item["from"], "to": item["to"]})
+                left_out += len(item["faults"])
+            else:
+                left_out += sum(f["object"] in paths for f in item["faults"])
     faulty = sum(bool(f["faults"]) for f in found)
+    if faulty or left_out:
+        status = "issues_found" if faulty else "issues_ignored"
+    elif not found:
+        status = "nothing_checked"
+    else:
+        status = "partly_checked" if hidden else "ok"
     out: dict[str, Any] = {
-        "status": "issues_found" if faulty else "ok",
+        "status": status,
         "path": str(resolved),
         "headroom_mm": float(headroom_mm),
         "checked": "walks" if lines else "stairs",
@@ -541,14 +584,28 @@ def file_walk(
         ],
     }
     notes = []
-    if not lines and not found:
-        out["status"] = "nothing_checked"
+    if tags:
+        out["ignored"] = {
+            "tags": tags,
+            "objects": sum(ignored),
+            "faults": left_out,
+            "stairs_not_walked": not_walked,
+        }
+        text = (
+            f"Ignored: {_count(sum(ignored), 'object')} with the {_tags(tags)}. "
+            f"Left out of this result: {_count(left_out, 'fault')}"
+        )
+        if not_walked:
+            text += f" and {_count(len(not_walked), 'stair')} that then could not be found"
+        notes.append(text + ".")
+    if hidden:
+        notes.append(f"{_count(len(hidden), 'hidden object was', 'hidden objects were')} left out.")
+    if not found and not not_walked:
         notes.append(
             "No stair was found: at least three steps of 90 to 260 mm, each beside the one "
             "before. Give the line yourself with walks."
         )
-    if unknown:
-        notes.append(f"No such tag: {', '.join(sorted(unknown))}")
+    notes += tag_notes
     if notes:
         out["notes"] = notes
     return out

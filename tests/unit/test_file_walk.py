@@ -95,8 +95,61 @@ def test_a_wall_across_the_way_out_leaves_the_sides(tmp_path: pathlib.Path):
     result = file_walk(_model(tmp_path, house | {"close": close}, close="Doors"))
     assert _faults(result) == [("blocked", "top")]
     result = file_walk(str(tmp_path / "model.skp"), ignore_tags=["doors", "None"])
-    assert result["status"] == "ok"
-    assert result["notes"] == ["No such tag: none"]
+    # The way is free without the door, and the reply says that a closed one is in the way
+    assert (result["status"], result["with_faults"]) == ("issues_ignored", 0)
+    assert result["ignored"] == {
+        "tags": {"Doors": 1},
+        "objects": 1,
+        "faults": 1,
+        "stairs_not_walked": [],
+    }
+    assert result["notes"] == [
+        "Ignored: 1 object with the tag Doors. Left out of this result: 1 fault.",
+        "No such tag: none",
+    ]
+
+
+def test_an_ignored_door_beside_the_way_hides_nothing(tmp_path: pathlib.Path):
+    house = HOUSE | {"door": [_box(8000, 2000, TOP, 8900, 2040, TOP + 2000)]}
+    result = file_walk(_model(tmp_path, house, door="Doors"), ignore_tags=["Doors"])
+    assert (result["status"], result["ignored"]["faults"]) == ("ok", 0)
+    assert result["ignored"]["tags"] == {"Doors": 1}
+
+
+def test_a_stair_with_an_ignored_tag_is_named(tmp_path: pathlib.Path):
+    house = HOUSE | {"upper": [_box(END + 800, -1000, TOP - 200, 9000, 3000, TOP)]}
+    result = file_walk(_model(tmp_path, house, stair="Stairs"), ignore_tags=["Stairs"])
+    assert (result["status"], result["count"]) == ("issues_ignored", 0)
+    (stair,) = result["ignored"]["stairs_not_walked"]
+    assert (stair["name"], result["ignored"]["faults"]) == ("stair", 1)
+    # The same stair without a fault: it was not walked, so there is nothing to call "ok"
+    result = file_walk(_model(tmp_path, HOUSE, stair="Stairs"), ignore_tags=["Stairs"])
+    assert result["status"] == "nothing_checked"
+    assert "1 stair that then could not be found" in result["notes"][0]
+
+
+def test_own_lines_through_an_ignored_door(tmp_path: pathlib.Path):
+    parts = {"floor": HOUSE["ground"], "door": [_box(4000, -500, 0, 4040, 2500, 2000)]}
+    path = _model(tmp_path, parts, door="Doors")
+    walks = [{"name": "hall", "points": [[1000, 500], [7000, 500]]}]
+    assert file_walk(path, walks=walks)["status"] == "issues_found"
+    result = file_walk(path, walks=walks, ignore_tags=["Doors"])
+    assert (result["status"], result["with_faults"]) == ("issues_ignored", 0)
+    assert result["ignored"]["faults"] == 1
+
+
+def test_hidden_objects_are_named(tmp_path: pathlib.Path):
+    plan = {
+        "units": "mm",
+        "definitions": [{"name": n, "shapes": s} for n, s in HOUSE.items()]
+        + [{"name": "box", "shapes": [_box(8000, 2000, 0, 8500, 2500, 500)]}],
+        "instances": [{"definition": n} for n in HOUSE] + [{"definition": "box", "hidden": True}],
+    }
+    out = tmp_path / "hidden.skp"
+    assert "error" not in file_build(plan, str(out))
+    result = file_walk(str(out))
+    assert result["status"] == "partly_checked"
+    assert result["notes"] == ["1 hidden object was left out."]
 
 
 def test_one_step_higher_than_the_others(tmp_path: pathlib.Path):

@@ -6,9 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
-### Changed — One List of Limits, One List of Work
-- `docs/LIMITATIONS.md` holds only what is true today. Planned work, and what still has to be tried again in SketchUp, is in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
-- The documents and help texts say "works without SketchUp" where they said that SketchUp is not needed: SAIE works live inside SketchUp, and it can also build models without it.
+### Fixed — The Checks Say What They Left Out
+- **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.
+- **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
+- **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
 
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
@@ -27,6 +28,10 @@ All notable changes to this project will be documented in this file.
 ### Added — Scenes with a Section Cut
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.
+
+### Changed — One List of Limits, One List of Work
+- `docs/LIMITATIONS.md` holds only what is true today. Planned work, and what still has to be tried again in SketchUp, is in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
+- The documents and help texts say "works without SketchUp" where they said that SketchUp is not needed: SAIE works live inside SketchUp, and it can also build models without it.
 
 ### Added — A Warning When a Model Is Heavy to Draw
 - **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
