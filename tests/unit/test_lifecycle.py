@@ -80,3 +80,36 @@ def test_the_message_names_the_places(
     for exe in (folder / "SketchUp" / "SketchUp.exe", folder / "SketchUp.exe"):
         assert str(exe) in text
     assert "SKETCHUP_EXE" in text
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_start_says_whether_sketchup_is_ready(
+    programs: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answers: bool,
+):
+    """Without a file SketchUp stops at its Welcome window, and no plugin runs there yet."""
+    exe = _install(programs / "SketchUp" / "SketchUp 2025" / "SketchUp")
+    started = []
+
+    class Process:
+        pid = 7
+
+        def __init__(self, command: list[str]):
+            started.append(command)
+
+    monkeypatch.setattr(lifecycle.subprocess, "Popen", Process)
+    monkeypatch.setattr(lifecycle, "_wait_for_bridge_connection", lambda timeout=0: answers)
+    monkeypatch.setattr("sys.argv", ["saie", "sketchup", "start"])
+    if answers:
+        sb.main()
+    else:
+        with pytest.raises(SystemExit) as stop:
+            sb.main()
+        assert stop.value.code == 1
+    said = capsys.readouterr()
+    assert started == [[str(exe)]]
+    assert "Welcome window" in said.out
+    assert ("PID 7" in said.out) is answers
+    assert ("does not answer yet" in said.err) is not answers

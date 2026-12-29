@@ -1431,20 +1431,35 @@ def cmd_sketchup(args):
     """SketchUp lifecycle management."""
     from su_mcp_bridge.core.lifecycle import (
         SketchUpNotFound,
+        bridge_is_up,
         close_sketchup,
         restart_sketchup,
         start_sketchup,
     )
 
+    def say_when_not_ready():
+        if bridge_is_up():
+            return
+        print(
+            "ERROR: SketchUp was started, but its SAIE plugin does not answer yet. SketchUp may be "
+            "waiting in a window of its own: choose a template in its Welcome window, or answer its "
+            "question about the file. Then try: saie ping",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     action = args.action
+    if action in ("start", "restart") and not args.file:
+        print("SketchUp opens its Welcome window. Choose a template there; SAIE waits for it.")
     if action == "start":
         filepath = args.file or ""
         print("Starting SketchUp...")
         try:
-            proc = start_sketchup(filepath, wait_for_bridge=True, timeout=30)
+            proc = start_sketchup(filepath, wait_for_bridge=True)
         except SketchUpNotFound as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
+        say_when_not_ready()
         print(f"SketchUp started (PID {proc.pid})")
     elif action == "stop":
         print("Stopping SketchUp...")
@@ -1454,11 +1469,12 @@ def cmd_sketchup(args):
         filepath = args.file or ""
         print("Restarting SketchUp...")
         try:
-            result = restart_sketchup(filepath, timeout=30)
+            result = restart_sketchup(filepath)
         except SketchUpNotFound as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
         print(f"Close: {result.get('close_result', {}).get('status', '?')}")
+        say_when_not_ready()
         print(f"Restarted: {result.get('restarted', False)}")
 
 

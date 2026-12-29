@@ -118,8 +118,11 @@ def _find_sketchup_with_model(filepath: str) -> int | None:
     return None
 
 
-def start_sketchup(filepath: str = "", wait_for_bridge: bool = True, timeout: int = 30) -> Any:
+def start_sketchup(filepath: str = "", wait_for_bridge: bool = True, timeout: int = 60) -> Any:
     """Launch SketchUp, optionally opening a file.
+
+    Without a file SketchUp shows its Welcome window, and the bridge starts only when somebody
+    has chosen a template there. Ask :func:`bridge_is_up` afterwards.
 
     Args:
         filepath: Path to .skp file to open (optional)
@@ -147,11 +150,6 @@ def start_sketchup(filepath: str = "", wait_for_bridge: bool = True, timeout: in
     cmd = [str(exe)]
     if filepath and Path(filepath).exists():
         cmd.append(filepath)
-    else:
-        # Prevent SketchUp from showing the Welcome Screen by opening a default template
-        template = exe.parent / "Resources" / "en-US" / "Templates" / "Temp02b - Arch.skp"
-        if template.exists():
-            cmd.append(str(template))
 
     log.info(f"Starting SketchUp: {' '.join(cmd)}")
     proc = subprocess.Popen(cmd)
@@ -162,7 +160,12 @@ def start_sketchup(filepath: str = "", wait_for_bridge: bool = True, timeout: in
     return proc
 
 
-def _wait_for_bridge_connection(timeout: int = 30) -> bool:
+def bridge_is_up() -> bool:
+    """True when the plugin answers in an open SketchUp."""
+    return _wait_for_bridge_connection(timeout=1)
+
+
+def _wait_for_bridge_connection(timeout: int = 60) -> bool:
     """Poll until the WebSocket bridge accepts connections."""
     from su_mcp_bridge.transport.ws_client import (
         BridgeConnectionError,
@@ -206,7 +209,7 @@ def close_sketchup() -> dict:
         return {"error": str(e)}
 
 
-def restart_sketchup(filepath: str = "", timeout: int = 30) -> dict:
+def restart_sketchup(filepath: str = "", timeout: int = 60) -> dict:
     """Close SketchUp, wait for exit, then restart."""
     find_sketchup_exe()  # Do not close what cannot be started again
     close_result = close_sketchup()
