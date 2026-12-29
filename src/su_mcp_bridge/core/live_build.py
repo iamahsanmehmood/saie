@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Callable
 from typing import Any
 
-from su_mcp_bridge.core.live_check import Send
 from su_mcp_bridge.transport.ws_client import BridgeError
 
 METHOD = "ops.live_build.put"
+
+# Sends one request to the plugin: method, parameters
+Send = Callable[[str, dict[str, Any]], Any]
 
 
 def build_live(
