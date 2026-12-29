@@ -394,13 +394,23 @@ Find two faults that are easy to miss in a picture. `clashes` lists objects that
 
 `hovering` lists walls and chimneys that stand on nothing, with `gap_mm` and what is `above` that gap. A whole storey can hover while a stair or a pipe still joins it to the rest, so `floating` does not see it. Only tall, heavy objects (from 1 m and 0.3 m³) are looked at, because windows and cupboards hang in or on a wall on purpose; `carried_percent` is the share of the underside that does rest on something (up to 20 % is reported).
 
-An object is a component up to 5 m wide with all its parts, or else a single body; parts of one object are not checked against each other. Bodies that are not closed solids are not checked for overlaps, and `notes` says how many there are. Not every hit is a mistake: a post cast into a slab overlaps on purpose.
+An object is a component up to 5 m wide with all its parts, or else a single body; parts of one object are not checked against each other. Bodies that are not closed solids are not checked for overlaps, hidden objects are not checked at all, and `notes` says how many there are of each. Not every hit is a mistake: a post cast into a slab overlaps on purpose.
+
+`status` is one of:
+
+- `ok`: everything was checked and nothing was found
+- `issues_found`
+- `issues_ignored`: the only findings are at objects with a tag from `ignore_tags`
+- `partly_checked`: nothing was found, but some objects could not be checked (see `notes`)
+- `nothing_checked`: there is no visible object in the file
+
+With `ignore_tags` the reply has a part `ignored`: the `tags` with the number of objects of each, `objects`, the `findings` left out in total, and `clash_count`, `clashes_by_tags`, `floating_count` and `hovering_count` of these. `objects_checked` does not count the ignored objects. Whoever passes the result on should pass this on too.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path` | str | *(required)* | Path to `.skp` file on disk |
 | `tolerance_mm` | float | `5.0` | Overlaps up to this depth and gaps up to this width are accepted |
-| `ignore_tags` | list[str] \| None | `None` | Tags whose objects are not reported; they still support others |
+| `ignore_tags` | list[str] \| None | `None` | Tags whose objects are not reported; they still support others. `ignored` in the reply says what that hides |
 | `max_results` | int | `50` | Longest list returned; the counts are always complete |
 
 ### `file_walk(path, walks=None, headroom_mm=2000.0, step_mm=260.0, width_mm=500.0, ignore_tags=None, max_results=50)`
@@ -416,6 +426,8 @@ Each stair has `from`, `to`, `rises`, `rise_mm` (smallest and largest), `going_m
 
 A stair that is not in the list was not walked: one with fewer than three steps, or one that is cut to pieces. Give a line for it with `walks`, and use lines for doors and corridors too. A ground that is not modelled is no fault.
 
+`status` is `ok`, `issues_found`, `issues_ignored` (the only faults come from ignored tags), `partly_checked` (no fault, but hidden objects were left out) or `nothing_checked`. With `ignore_tags` the reply has a part `ignored`: the `tags` with the number of objects of each, `objects`, the `faults` that they cause when they are there, and `stairs_not_walked`, the stairs that could not be found without them.
+
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path` | str | *(required)* | Path to `.skp` file on disk |
@@ -423,7 +435,7 @@ A stair that is not in the list was not walked: one with fewer than three steps,
 | `headroom_mm` | float | `2000.0` | Free height above the floor |
 | `step_mm` | float | `260.0` | Highest step up or down that is not a fault |
 | `width_mm` | float | `500.0` | Free width along your own lines; not used for stairs |
-| `ignore_tags` | list[str] \| None | `None` | Tags that are not there for the walk, such as doors that stand closed |
+| `ignore_tags` | list[str] \| None | `None` | Tags that are not there for the walk, such as doors that stand closed. `ignored` in the reply says what that hides |
 | `max_results` | int | `50` | Most stairs or walks returned, those with faults first |
 
 ### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5)`

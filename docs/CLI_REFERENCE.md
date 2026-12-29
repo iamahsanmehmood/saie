@@ -178,7 +178,7 @@ Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the outp
 Print OpenSKP's provenance report (format, SketchUp save version, file GUID, stored timestamps, embedded paths, geolocation, and plugin attribute dictionaries).
 
 ### `saie file check <path> [--tolerance-mm 5] [--ignore-tag <tag>] [--max-results 50] [--json]`
-Find objects that overlap and objects that float, without SketchUp. `--ignore-tag` can be repeated.
+Find objects that overlap, objects that float and walls that hover, in a saved file. `--ignore-tag` can be repeated; the result then says how many objects have that tag and how many findings were left out, and the status is not `ok` when there were any.
 
 ### `saie file compare <path_a> <path_b> [--tolerance-mm 0.01] [--area-tolerance-m2 1e-5] [--json]`
 Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, placed instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds.
