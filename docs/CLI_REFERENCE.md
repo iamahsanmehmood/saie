@@ -182,8 +182,8 @@ Print OpenSKP's provenance report (format, SketchUp save version, file GUID, sto
 ### `saie file check <path> [--tolerance-mm 5] [--ignore-tag <tag>] [--max-results 50] [--json]`
 Find objects that overlap, objects that float and walls that hover, in a saved file. `--ignore-tag` can be repeated; the result then says how many objects have that tag and how many findings were left out, and the status is not `ok` when there were any.
 
-### `saie file compare <path_a> <path_b> [--tolerance-mm 0.01] [--area-tolerance-m2 1e-5] [--json]`
-Compare two `.skp` files by names and content (never internal IDs): definitions added/removed/changed, placed instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds.
+### `saie file compare <path_a> <path_b> [--tolerance-mm 0.01] [--area-tolerance-m2 1e-5] [--max-results 100] [--json]`
+Compare two `.skp` files by names and content (never internal IDs). Lists every placed part that was added, removed, moved, turned, renamed, hidden, or got another tag, material or attributes. Also scenes, definitions added/removed/changed, placed instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds.
 
 ### `saie file scrub <path> [out_path] [--dry-run] [--remove CAT ...] [--keep CAT ...] [--json]`
 Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file via `openskp.scrub()` without ever overwriting `<path>`. Default categories are `contributor`, `paths`, and `definition-load-times`; pass `--remove all` or specific optional categories (`location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`) as needed.

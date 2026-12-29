@@ -445,15 +445,24 @@ A stair that is not in the list was not walked: one with fewer than three steps,
 | `ignore_tags` | list[str] \| None | `None` | Tags that are not there for the walk, such as doors that stand closed. `ignored` in the reply says what that hides |
 | `max_results` | int | `50` | Most stairs or walks returned, those with faults first |
 
-### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5)`
-Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, `definitions` (`added`, `removed`, `changed`, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).
+### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5, max_results=100)`
+Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, and:
+
+- `parts`: every placed group and component, matched by what it is and where it stands. `added`, `removed` and `changed` with their complete counts, and `unchanged_count`. A changed part has `changed_fields` (`name`, `definition`, `kind`, `tag`, `material`, `hidden`, `attributes`, `position_mm`, `axes` for turn and scale) with the values `before` and `after`. A part inside a component is one entry: `inside` names the component, `placed_times` how often it is placed.
+- `outside_groups`: loose faces, edges, texts, dimensions, section planes and guides that are in no group.
+- `scenes`: added, removed and changed (camera, hidden tags and objects, section plane), and `order_changed`.
+- `units_shown`: `before` and `after`, `null` when a file does not say it. Another unit alone leaves `identical` true.
+- `not_compared`: what was not looked at, such as styles and shadows. `identical` says nothing about these.
+
+Also `definitions` (`added`, `removed`, `changed` down to single faces and edges, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path_a` | str | *(required)* | Baseline ("before") `.skp` file path |
 | `path_b` | str | *(required)* | Updated ("after") `.skp` file path |
-| `tolerance_mm` | float | `0.01` | Linear tolerance in mm for bounds and local edge-length comparisons |
+| `tolerance_mm` | float | `0.01` | Linear tolerance in mm for places, bounds and edge lengths |
 | `area_tolerance_m2` | float | `1e-5` | Area tolerance in m² for face-area comparisons |
+| `max_results` | int | `100` | Most parts listed per kind of change; the counts are always complete |
 
 ### `file_scrub(path, out_path="", dry_run=False, remove=None, keep=None)`
 Scrub provenance metadata from a `.skp` file into a **new** output file via `openskp.scrub()`. Strictly refuses to overwrite the input file (`out_path` must differ from `path`, enforced even when `dry_run=True`).

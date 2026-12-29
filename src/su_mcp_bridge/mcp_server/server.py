@@ -1966,19 +1966,21 @@ def file_compare(
     path_b: str,
     tolerance_mm: float = 0.01,
     area_tolerance_m2: float = 1e-5,
+    max_results: int = 100,
 ) -> str:
-    """Compare two .skp files on disk by names and content (never internal IDs).
+    """What changed between two .skp files, by names and content (never internal IDs).
 
-    Works offline without SketchUp. Reports definitions added/removed/changed,
-    placed instance count deltas per definition, materials added/removed/changed
-    (color RGB, opacity, texture), tags added/removed/changed, total face area
-    deltas per material and per tag, and world bounding box changes.
+    Works without SketchUp. "parts" names every placed part that was added, removed, moved,
+    turned, renamed, hidden, or got another tag, material or attributes. Also definitions,
+    materials, tags, scenes, areas per material and tag, and bounds. "not_compared" says what
+    was not looked at.
 
     Args:
-        path_a: Path to the baseline ("before") .skp file.
-        path_b: Path to the updated ("after") .skp file.
-        tolerance_mm: Linear tolerance in mm for bounds and edge comparisons (default 0.01).
-        area_tolerance_m2: Area tolerance in m2 for face area comparisons (default 1e-5).
+        path_a: The .skp file before.
+        path_b: The .skp file after.
+        tolerance_mm: For places and lengths.
+        area_tolerance_m2: For face areas.
+        max_results: Most parts listed per kind of change; the counts are complete.
     """
     from su_mcp_bridge.core.file_mode import file_compare as _file_compare
 
@@ -1987,6 +1989,7 @@ def file_compare(
         path_b,
         tolerance_mm=tolerance_mm,
         area_tolerance_m2=area_tolerance_m2,
+        max_results=max_results,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 

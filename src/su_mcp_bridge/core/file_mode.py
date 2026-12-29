@@ -13,6 +13,7 @@ where useful for cross-checking against SketchUp's native C API.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import inspect
 import json
 import math
@@ -2198,14 +2199,24 @@ def _placed_instance_counts_by_key(
 
 
 def _material_compare_record(mat: openskp_model.Material) -> dict[str, Any]:
+    texture = mat.texture
     color = getattr(mat, "color", (200, 200, 200, 255))
     rgb = [int(color[0]), int(color[1]), int(color[2])]
     opacity = round(float(getattr(mat, "transparency", 1.0)), 4)
     return {
         "rgb": rgb,
         "opacity": opacity,
-        "has_texture": mat.texture is not None,
-        "texture_filename": mat.texture.filename if mat.texture is not None else None,
+        "has_texture": texture is not None,
+        "texture_filename": texture.filename if texture is not None else None,
+        "texture_size_mm": (
+            [round(v * INCHES_TO_MM, 2) for v in (texture.width, texture.height)]
+            if texture is not None
+            else None
+        ),
+        "texture_image": (
+            hashlib.sha256(texture.data).hexdigest()[:12] if texture and texture.data else None
+        ),
+        "attributes": _json_safe(mat.attribute_dictionaries),
     }
 
 
@@ -2311,14 +2322,22 @@ def file_compare(
     path_b: str,
     tolerance_mm: float = 0.01,
     area_tolerance_m2: float = 1e-5,
+    max_results: int = 100,
 ) -> dict[str, Any]:
     """Compare two ``.skp`` files by names and content (never internal IDs).
 
-    Diffs definitions (added/removed/changed), placed instance counts per
+    Matches every placed part (name, place, tag, material, hidden, attributes),
+    see :mod:`part_compare`. Diffs definitions (added/removed/changed, down to
+    single faces, edges, texts, dimensions and guides), placed instance counts per
     definition, materials (added/removed/changed color, opacity, texture),
-    tags (added/removed/changed visibility or color), total face area per
-    material and per tag, and world bounding boxes.
+    tags (added/removed/changed visibility or color), scenes, total face area per
+    material and per tag, and world bounding boxes. ``not_compared`` names the rest.
     """
+    # part_compare is built on this module
+    from su_mcp_bridge.core.part_compare import NOT_COMPARED, compare_parts, compare_scenes
+
+    if max_results < 0:
+        return {"error": f"max_results must be >= 0, got {max_results}"}
     if tolerance_mm < 0:
         return {"error": f"tolerance_mm must be >= 0, got {tolerance_mm}"}
     if area_tolerance_m2 < 0:
@@ -2344,6 +2363,15 @@ def file_compare(
     # 1. Definitions matched by name & content
     defs_a, id_map_a = _index_definitions_by_content(model_a)
     defs_b, id_map_b = _index_definitions_by_content(model_b)
+    inst_a = _placed_instance_counts_by_key(model_a, id_map_a)
+    inst_b = _placed_instance_counts_by_key(model_b, id_map_b)
+
+    def placed(key: str) -> int:
+        return max(inst.get(key, {"count": 0})["count"] for inst in (inst_a, inst_b))
+
+    found = compare_parts(model_a, id_map_a, model_b, id_map_b, placed, tolerance_mm, max_results)
+    parts, contents = found["parts"], found["contents"]
+    scenes = compare_scenes(model_a, model_b, tolerance_mm)
     def_keys_a = set(defs_a)
     def_keys_b = set(defs_b)
 
@@ -2372,22 +2400,23 @@ def file_compare(
             changed_fields.append("local_edge_length_m")
         if _bounds_differ_mm(sa["local_bounds_mm"], sb["local_bounds_mm"], tolerance_mm):
             changed_fields.append("local_bounds_mm")
+        changed_fields += contents.get(name, {})
 
         if changed_fields:
-            defs_changed.append(
-                {
-                    "name": name,
-                    "changed_fields": changed_fields,
-                    "before": sa,
-                    "after": sb,
-                }
-            )
+            entry_def: dict[str, Any] = {
+                "name": name,
+                "changed_fields": changed_fields,
+                "before": sa,
+                "after": sb,
+            }
+            pieces = {kind: count for kind, count in contents.get(name, {}).items() if count}
+            if pieces:
+                entry_def["pieces"] = pieces
+            defs_changed.append(entry_def)
         else:
             defs_unchanged += 1
 
     # 2. Placed instance counts per definition
-    inst_a = _placed_instance_counts_by_key(model_a, id_map_a)
-    inst_b = _placed_instance_counts_by_key(model_b, id_map_b)
     inst_keys_a = set(inst_a)
     inst_keys_b = set(inst_b)
 
@@ -2438,6 +2467,9 @@ def file_compare(
             c_fields.append("has_texture")
         if ma["texture_filename"] != mb["texture_filename"]:
             c_fields.append("texture_filename")
+        for field in ("texture_size_mm", "texture_image", "attributes"):
+            if ma[field] != mb[field]:
+                c_fields.append(field)
         if c_fields:
             mats_changed.append(
                 {
@@ -2526,8 +2558,18 @@ def file_compare(
         "delta": sb_solids - sa_solids,
     }
 
+    # Loose geometry, texts and guides that are in no group or component
+    top_level = contents.get(None, {})
+    model_changes = found["model_changes"]
+    scene_changes = len(scenes["added"]) + len(scenes["removed"]) + len(scenes["changed"])
+
     identical = (
-        not defs_added
+        not (parts["added_count"] or parts["removed_count"] or parts["changed_count"])
+        and not top_level
+        and not model_changes
+        and not scene_changes
+        and not scenes["order_changed"]
+        and not defs_added
         and not defs_removed
         and not defs_changed
         and not inst_added
@@ -2558,6 +2600,9 @@ def file_compare(
         },
         "summary": {
             "identical": identical,
+            "parts_added": parts["added_count"],
+            "parts_removed": parts["removed_count"],
+            "parts_changed": parts["changed_count"],
             "definitions_added": len(defs_added),
             "definitions_removed": len(defs_removed),
             "definitions_changed": len(defs_changed),
@@ -2579,8 +2624,16 @@ def file_compare(
                 + len(tag_area_diff["changed"])
             ),
             "bounds_changed": bounds_changed,
+            "scene_changes": scene_changes,
+            "model_changes": model_changes,
         },
+        "not_compared": NOT_COMPARED,
+        # Only how lengths are shown, so another unit is not another model
+        "units_shown": {"before": model_a.units, "after": model_b.units},
         "counts": counts_diff,
+        "parts": parts,
+        "outside_groups": top_level,
+        "scenes": scenes,
         "definitions": {
             "added": defs_added,
             "removed": defs_removed,
