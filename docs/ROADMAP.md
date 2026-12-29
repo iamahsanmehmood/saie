@@ -6,20 +6,21 @@ The one list of work that is planned for SAIE. What SAIE cannot do today is in [
 
 A claim about the live mode is called tested only when it is listed here.
 
-29 December 2026: `cut_openings` with door and window frames on walls in five directions (every frame fills its hole, measured in the saved file), and `saie undo` on the command line.
+29 December 2026: `new_file`, `open_file`, `saie new`, `saie open`, `saie sketchup stop` and `restart` with unsaved changes, with and without `discard_changes`.
+
+29 December 2026: `cut_openings` with door and window frames on walls in five directions (every frame fills its hole, measured in the saved file), `saie undo` on the command line, and `build_live` (a house with stair, railing and roof window; replacing it after it was moved, copied, changed by hand, saved and opened again).
 
 26 December 2026 ([#53](https://github.com/iamahsanmehmood/saie/pull/53)): walls in both directions, on both axes and diagonal, doors and windows, several openings in one wall, changing and deleting an opening, one undo step per command, and saving.
 
 ## Known faults
 
-- `new_file`, `open_file` and `saie sketchup stop` save the open model over its file without asking first. SketchUp can stop there with its question "Purge Unused?", and the command does not answer.
+- When the open model has unused materials or tags, SketchUp asks "Purge Unused?" as `save_file` and `save_as` save it, and the command does not answer before somebody has.
 
 ## New abilities, in this order
 
-1. **The strong builder inside SketchUp.** One live tool that takes the same plan as `file_build` and puts the result into the open model as one undo step: editable, with names and tags, and able to replace its earlier version.
-2. **Does the frame fit the building?** Compare a framing model with the walls and openings that it belongs to.
-3. **A faster `file_check`** on large models, without losing a finding.
-4. **One command for live tests** in SketchUp 2025, with a report and pictures, so that a claim about the live mode can be tried again at any time.
+1. **Does the frame fit the building?** Compare a framing model with the walls and openings that it belongs to.
+2. **A faster `file_check`** on large models, without losing a finding.
+3. **One command for live tests** in SketchUp 2025, with a report and pictures, so that a claim about the live mode can be tried again at any time.
 
 ## Needed from OpenSKP
 
