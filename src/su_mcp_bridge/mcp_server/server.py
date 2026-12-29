@@ -1970,17 +1970,16 @@ def file_compare(
 ) -> str:
     """What changed between two .skp files, by names and content (never internal IDs).
 
-    Works without SketchUp. "parts" names every placed part that was added, removed, moved,
-    turned, renamed, hidden, or got another tag, material or attributes. Also definitions,
-    materials, tags, scenes, areas per material and tag, and bounds. "not_compared" says what
-    was not looked at.
+    "parts" names every placed part that was added, removed, moved, turned, renamed, hidden,
+    or got another tag, material or attributes. Also definitions, materials, tags, scenes,
+    areas and bounds. "not_compared" says what was not looked at.
 
     Args:
         path_a: The .skp file before.
         path_b: The .skp file after.
         tolerance_mm: For places and lengths.
         area_tolerance_m2: For face areas.
-        max_results: Most parts listed per kind of change; the counts are complete.
+        max_results: Most parts listed per kind; the counts are complete.
     """
     from su_mcp_bridge.core.file_mode import file_compare as _file_compare
 
