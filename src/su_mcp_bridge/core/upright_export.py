@@ -1,9 +1,9 @@
-"""STL, PLY and DXF that stand upright in CAD programs and 3D printing.
+"""STL and PLY that stand upright in CAD programs and 3D printing.
 
 OpenSKP bakes a scene in glTF's frame: metres, Y up. Its GLB and OBJ writers keep that frame, and
-its IFC and DAE writers turn it, but its STL, PLY and DXF writers (1.11.0) write it as it is, so
-a building lies on its side in a program that expects Z up. Here the scene is turned once, before
-these three writers get it.
+its IFC and DAE writers turn it, but its STL and PLY writers (1.11.0) write it as it is, so a
+building lies on its side in a program that expects Z up. Here the scene is turned once, before
+these two writers get it. (Its DXF writer does the same; see dxf_blocks.py for ours.)
 """
 
 from __future__ import annotations
@@ -14,14 +14,11 @@ from array import array
 from typing import Any
 
 import numpy as np
-from openskp.export import dxf as openskp_dxf
 from openskp.export import ply as openskp_ply
 from openskp.export import stl as openskp_stl
 
 # How many of each unit make a metre
 UNITS = {"mm": 1000.0, "m": 1.0, "in": 1 / 0.0254}
-# The units of a DXF by name: $INSUNITS, and $MEASUREMENT (1 is metric)
-_DXF_UNITS = {"in": (1, 0), "mm": (4, 1), "m": (6, 1)}
 
 
 def _turned(values: Any, scale: float = 1.0, origin: Any = (0.0, 0.0, 0.0)) -> array:
@@ -60,23 +57,10 @@ def _ply(scene: Any) -> bytes:
     return data[: len(data) - rows.nbytes] + rows.tobytes()
 
 
-def _dxf(scene: Any, units: str) -> str:
-    text = openskp_dxf.to_dxf(scene, scale=1.0)
-    head, entities = text.split("ENTITIES", 1)
-    for name, value in zip(("$INSUNITS", "$MEASUREMENT"), _DXF_UNITS[units], strict=True):
-        before, found, after = head.partition(f"{name}\r\n 70\r\n")
-        if not found:
-            raise ValueError(f"the DXF header has no {name}")
-        head = before + found + str(value) + after[after.index("\r\n") :]
-    return f"{head}ENTITIES{entities}"
-
-
 def export(scene: Any, dest: pathlib.Path, fmt: str, units: str, *, binary: bool = True) -> None:
-    """Write a baked scene as STL, PLY or DXF, Z up, in *units*. *binary* is for STL and PLY."""
+    """Write a baked scene as STL or PLY, Z up, in *units*."""
     scene = upright(scene, UNITS[units])
-    if fmt == "dxf":
-        dest.write_bytes(_dxf(scene, units).encode("utf-8"))
-    elif fmt == "stl":
+    if fmt == "stl":
         openskp_stl.export(scene, dest, binary=binary)
     elif binary:
         dest.write_bytes(_ply(scene))

@@ -366,7 +366,7 @@ Compute builder takeoff totals over all placed geometry in world space: always r
 | `limit` | int \| None | `100` | Max rows per paged table (`0` for all rows) |
 | `offset` | int | `0` | Starting row offset for paged tables |
 
-### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0)`
+### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0, allow_large=False)`
 Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
 
 | Format | Units | Up |
@@ -377,6 +377,10 @@ Export a `.skp` file through OpenSKP's public exporters without SketchUp. Suppor
 | `ply` | `m` (default), `mm`, `in` | Z |
 | `ifc` | mm | Z |
 | `dae`, `kmz` | m | Z |
+
+**Large files.** A `.skp` stores a component once, but OBJ, STL, PLY, IFC, DAE, KMZ and a plain GLB write out every copy. When such a file would be over 100 MB (estimated from the triangles, without textures), nothing is written: the reply has an `error` with the `estimated_size_mb` and smaller `suggestions`. Pass `allow_large=True` to write it anyway.
+
+**DXF.** Every group and component is a block, stored once and inserted as often as it is used, with its own blocks inside. A tag is a layer (a hidden tag is frozen), untagged parts are on layer 0, and colours are the colours of the materials. Faces are polyface meshes; loose edges and textures are not written.
 
 A DXF states its units in the header (`$INSUNITS`). STL, PLY and OBJ cannot, so pass `units` and `up_axis` on with the file.
 
@@ -395,6 +399,7 @@ A DXF states its units in the header (`$INSUNITS`). STL, PLY and OBJ cannot, so 
 | `latitude` | float \| None | `None` | WGS84 latitude (degrees) for KMZ placement when the model is not geo-located |
 | `longitude` | float \| None | `None` | WGS84 longitude (degrees) for KMZ placement |
 | `heading` | float | `0.0` | Clockwise heading (degrees from true north) for KMZ placement |
+| `allow_large` | bool | `False` | Write the file even when it will be over 100 MB |
 
 ### `file_provenance(path)`
 Return OpenSKP's provenance report (`openskp.provenance_report(path).to_dict()`): file format, SketchUp save version, file GUID, stored provenance items with source record paths (timestamps, save clients, embedded file paths, geolocation, plugin dictionaries), and path-derived summary.

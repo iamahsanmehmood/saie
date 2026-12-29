@@ -172,6 +172,8 @@ saie file export model.skp --format dxf [--units mm|m|in]
 
 STL, PLY, DXF, IFC, DAE and KMZ have Z up, GLB and OBJ have Y up. The command prints the units and the axis.
 
+A DXF stores each component once, as a block. Other formats write out every copy; when that would give more than 100 MB, the command writes nothing, names smaller choices such as `--format glb --instanced`, and ends with exit code 1. `--allow-large` writes the file anyway.
+
 Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the output destination.
 
 ### `saie file provenance <path> [--json]`
