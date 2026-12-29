@@ -25,6 +25,11 @@ All notable changes to this project will be documented in this file.
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
 
+### Fixed — `saie agent` Used Models That No Longer Exist
+- **The default model is `claude-sonnet-5-6`, and it is a setting:** `default_anthropic_model` under `[agents]` in `saie.toml`, or `--model`. The names in the code were switched off by Anthropic, so every request failed, and the setting was never read.
+- A model that does not exist gives a message that says where to change it. The old name that our installer copied into `~/.saie/saie.toml` is replaced by the new default, with a note.
+- An answer that was cut off or declined says so instead of ending without a word, and there is room for the thinking of current models.
+
 ### Added — Scenes with a Section Cut
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.

@@ -28,6 +28,7 @@ _src = os.path.join(os.path.dirname(__file__), "..", "..")
 if _src not in sys.path:
     sys.path.insert(0, os.path.abspath(_src))
 
+from su_mcp_bridge.core.config import AgentsConfig, get_config  # noqa: E402
 from su_mcp_bridge.core.logger import get_logger  # noqa: E402
 from su_mcp_bridge.transport.ws_client import (  # noqa: E402
     BridgeConnectionError,
@@ -478,23 +479,50 @@ Be precise. Be deterministic. Think before you act.
 # ---------------------------------------------------------------------------
 
 
+# Current models think before they answer, and that counts towards this limit too.
+MAX_TOKENS = 16_000
+
+# The installer copied this name from our saie.toml to the user's, so nobody chose it. It was
+# switched off on 30 November 2026.
+_OLD_DEFAULT = "claude-sonnet-4-5-20250929"
+
+# What the user is told when an answer ends early
+_STOPPED = {
+    "max_tokens": "The answer was cut off, because it became too long. The last step was not run.",
+    "refusal": "The model declined to go on with this request. The last step was not run.",
+}
+
+
+class AgentError(RuntimeError):
+    """The agent cannot run, with what to do about it."""
+
+
 class BuilderAgent:
-    """Synchronous tool-use agent loop powered by Anthropic Claude."""
+    """Synchronous tool-use agent loop powered by Anthropic Claude.
+
+    *model* is by default ``[agents] default_anthropic_model`` from ``saie.toml``.
+    """
 
     def __init__(
         self,
-        model: str = "claude-3-5-sonnet-20241022",
+        model: str | None = None,
         api_key: str | None = None,
         host: str = "localhost",
         port: int = 9876,
         max_turns: int = 20,
         verbose: bool = True,
     ):
-        api_key = os.environ.get("ANTHROPIC_API_KEY")
+        api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
             raise OSError("ANTHROPIC_API_KEY not set. Export it or add to .env.")
         self.client = anthropic.Anthropic(api_key=api_key)
-        self.model = model
+        self.model = model or get_config().agents.default_anthropic_model
+        if not model and self.model == _OLD_DEFAULT:
+            self.model = AgentsConfig.default_anthropic_model
+            print(
+                f"NOTE: saie.toml names {_OLD_DEFAULT}, which Anthropic has switched off. "
+                f"Using {self.model}. Change default_anthropic_model there to choose another one."
+            )
         self.max_turns = max_turns
         self.verbose = verbose
 
@@ -561,13 +589,21 @@ class BuilderAgent:
         final_text = ""
 
         for _turn in range(self.max_turns):
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=4096,
-                system=SYSTEM_PROMPT,
-                tools=TOOLS,
-                messages=self.messages,
-            )
+            try:
+                response = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=MAX_TOKENS,
+                    system=SYSTEM_PROMPT,
+                    tools=TOOLS,
+                    messages=self.messages,
+                )
+            except anthropic.NotFoundError as e:
+                raise AgentError(
+                    f"Anthropic has no model {self.model!r}, or it was switched off. Choose "
+                    "another one with --model, or with default_anthropic_model under [agents] in "
+                    "saie.toml. Current names: "
+                    "https://platform.claude.com/docs/en/about-claude/models/overview"
+                ) from e
 
             # Check stop reason
             if response.stop_reason == "end_turn":
@@ -617,11 +653,15 @@ class BuilderAgent:
 
             else:
                 # Unknown stop reason
-                if self.verbose:
-                    print(f"  [stop] Unexpected stop_reason: {response.stop_reason}")
                 for block in response.content:
                     if hasattr(block, "text"):
                         final_text += block.text
+                why = _STOPPED.get(
+                    response.stop_reason, f"The answer ended early ({response.stop_reason})."
+                )
+                final_text = f"{final_text}\n\n{why}".strip()
+                if self.verbose:
+                    print(f"\n[assistant] {final_text}")
                 break
         else:
             if self.verbose:

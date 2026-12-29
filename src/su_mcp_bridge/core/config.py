@@ -98,7 +98,7 @@ class CaptureConfig:
 @dataclass
 class AgentsConfig:
     default_provider: str = "anthropic"
-    default_anthropic_model: str = "claude-sonnet-4-5-20250929"
+    default_anthropic_model: str = "claude-sonnet-5-6"
     default_ollama_model: str = "gemma3:4b"
     ollama_host: str = "http://localhost:11434"
 

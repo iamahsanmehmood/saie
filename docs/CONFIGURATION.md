@@ -134,11 +134,11 @@ All nine sections below are parsed and exposed by `saie.get_config()` (Python) a
 | Key | Type | Default |
 |---|---|---|
 | `default_provider` | string | `"anthropic"` |
-| `default_anthropic_model` | string | `"claude-sonnet-4-5-20250929"` |
+| `default_anthropic_model` | string | `"claude-sonnet-5-6"` |
 | `default_ollama_model` | string | `"gemma3:4b"` |
 | `ollama_host` | string | `"http://localhost:11434"` |
 
-*(Note: `saie agent` currently defaults to `claude-sonnet-4-20250514` for Anthropic and `qwen2.5:7b` for Ollama unless `--model` is supplied.)*
+`saie agent` uses `default_anthropic_model` unless you pass `--model`. The environment variable is `SAIE_AGENTS_DEFAULT_ANTHROPIC_MODEL`. Anthropic switches old models off after a while; the [current names](https://platform.claude.com/docs/en/about-claude/models/overview) are in its documentation. With `--provider ollama` the default is still `qwen2.5:7b`; `default_provider`, `default_ollama_model` and `ollama_host` are not read yet.
 
 ### `[logging]`
 

@@ -90,7 +90,8 @@ isolation_margin     = 0.15
 [agents]
 # Default AI provider for `saie agent ...`. Overridden by --provider on the CLI.
 default_provider     = "anthropic"  # anthropic | ollama
-default_anthropic_model = "claude-sonnet-4-5-20250929"
+# The model for `saie agent`. Current names: https://platform.claude.com/docs/en/about-claude/models/overview
+default_anthropic_model = "claude-sonnet-5-6"
 default_ollama_model    = "gemma3:4b"
 # Ollama daemon endpoint (when default_provider = "ollama")
 ollama_host          = "http://localhost:11434"

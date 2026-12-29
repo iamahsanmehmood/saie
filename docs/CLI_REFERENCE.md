@@ -283,8 +283,8 @@ saie agent
 # Local Ollama (requires `pip install -e ".[ollama]"` and `ollama serve`)
 saie agent --provider ollama --model qwen2.5:7b "Draw a table"
 
-# Explicit Anthropic model (CLI default: claude-sonnet-4-20250514)
-saie agent -m claude-sonnet-4-20250514 "Build a house"
+# Another Anthropic model (default: [agents] default_anthropic_model in saie.toml, claude-sonnet-5-6)
+saie agent -m claude-opus-5-6 "Build a house"
 ```
 
 ### `saie mcp`
