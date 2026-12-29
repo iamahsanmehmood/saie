@@ -6,10 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
-### Fixed — `saie agent` Used Models That No Longer Exist
-- **The default model is `claude-sonnet-5-6`, and it is a setting:** `default_anthropic_model` under `[agents]` in `saie.toml`, or `--model`. The names in the code were switched off by Anthropic, so every request failed, and the setting was never read.
-- A model that does not exist gives a message that says where to change it. The old name that our installer copied into `~/.saie/saie.toml` is replaced by the new default, with a note.
-- An answer that was cut off or declined says so instead of ending without a word, and there is room for the thinking of current models.
+### Fixed — The Checks Say What They Left Out
+- **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.
+- **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
+- **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
 
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
@@ -24,6 +24,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
+
+### Fixed — `saie agent` Used Models That No Longer Exist
+- **The default model is `claude-sonnet-5-6`, and it is a setting:** `default_anthropic_model` under `[agents]` in `saie.toml`, or `--model`. The names in the code were switched off by Anthropic, so every request failed, and the setting was never read.
+- A model that does not exist gives a message that says where to change it. The old name that our installer copied into `~/.saie/saie.toml` is replaced by the new default, with a note.
+- An answer that was cut off or declined says so instead of ending without a word, and there is room for the thinking of current models.
 
 ### Added — Scenes with a Section Cut
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.

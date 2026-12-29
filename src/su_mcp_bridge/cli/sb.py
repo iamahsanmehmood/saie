@@ -542,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--ignore-tag",
         action="append",
         default=[],
-        help="Tag whose objects are not reported (repeatable)",
+        help="Tag whose objects are not reported; the reply says what that hides (repeatable)",
     )
     p_f_check.add_argument(
         "--max-results", type=int, default=50, help="Longest list shown (default: 50)"
@@ -1782,6 +1782,7 @@ def cmd_file(args):
         if as_json:
             return
         print(f"File:      {result['path']}")
+        print(f"Status:    {result['status']}")
         print(f"Objects:   {result['objects_checked']}")
         print(f"Clashes:   {result['clash_count']}")
         for c in result["clashes"]:
@@ -1824,6 +1825,7 @@ def cmd_file(args):
             return
         what = result["checked"]
         print(f"File:      {result['path']}")
+        print(f"Status:    {result['status']}")
         print(
             f"{what.capitalize() + ':':<10} {result['count']}, {result['with_faults']} with faults"
         )
