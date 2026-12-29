@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — The Checks Say What They Left Out
+- **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.
+- **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
+- **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
+
 ### Fixed — `saie sketchup start` Finds SketchUp 2025
 - **SketchUp 2025 is found where its installer puts it**, in `SketchUp 2025\SketchUp\SketchUp.exe`, one folder deeper than before. The older place still works.
 - **`SKETCHUP_EXE` goes before the automatic search.** When it points to a file that is not there, the command says so instead of starting another version.
