@@ -15,7 +15,7 @@ The first file that exists wins:
 | 3 | `~/.saie/saie.toml` | Recommended for end users (seeded by the plugin installer) |
 | 4 | `<repo-root>/saie.toml` | Bundled defaults |
 
-To inspect the resolved Python config from a terminal (no SketchUp needed):
+To inspect the resolved Python config from a terminal (works without SketchUp):
 
 ```bash
 python -c "from saie import get_config; print(get_config())"

@@ -280,7 +280,7 @@ Save the active model (auto-routes to active project's `model/` folder when `pat
 Save the active model to a new `.skp` path. Calls `lifecycle.save_as`.
 
 ### `clear_model()`
-Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(Note: see [docs/LIMITATIONS.md](LIMITATIONS.md) regarding clearing very large models.)*
+Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(It saves the open file first, see [ROADMAP.md](ROADMAP.md).)*
 
 ### `undo()`
 Undo the last operation in SketchUp (`Sketchup.undo`) via the declarative `ops.undo` handler (never routes through raw Ruby / `eval`).
@@ -315,7 +315,7 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (11)
+## File mode (works without SketchUp) (11)
 
 These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
@@ -522,7 +522,7 @@ Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` u
 
 ---
 
-## Component Library (no SketchUp needed) (2)
+## Component Library (works without SketchUp) (2)
 
 Offline component library tools backed by `openskp` (`core/library.py`). Never index or search a default directory — callers always supply `folder` (or `index_path`).
 
@@ -553,7 +553,7 @@ Search an existing library index by space-separated keywords (matching all words
 
 ---
 
-## CC0 Public Assets (no SketchUp needed) (2)
+## CC0 Public Assets (works without SketchUp) (2)
 
 CC0-only public asset search and download tools (`core/asset_fetch.py`) backed by the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, *"Powered by Poly Haven"*) and **ambientCG** API v3 (`https://ambientcg.com/api/v3/assets`). Never scrapes HTML, strictly refuses 3D Warehouse and any non-CC0 asset, caps JSON API metadata responses at 50 MB, streams downloads in chunks under a configurable `max_mb` cap (default 500 MB), and never downloads into a default directory.
 
@@ -585,7 +585,7 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 
 ---
 
-## Drawings (no SketchUp needed) (3)
+## Drawings (works without SketchUp) (3)
 
 Offline architectural and structural drawing reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only extraction; never modifies files or generates geometry.
 
@@ -643,7 +643,7 @@ Lay a `.skp` model over a sheet and measure how far each of its edges is from a 
 
 ---
 
-## Construction Rule Checks & Jurisdiction Standards (no SketchUp needed) (7)
+## Construction Rule Checks & Jurisdiction Standards (works without SketchUp) (7)
 
 Offline jurisdiction lookup (`core/jurisdictions.py`, `rules/jurisdictions.json`) and advisory construction checks (`core/construction_checks.py`) reading `.skp` files via OpenSKP and comparing them against SAIE's sourced free-to-read public rule tables under `rules/*.json` (**AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide 2017 Edition**, **CMHC Canadian Wood-Frame House Construction 2014 Revised Metric Edition**, **ICC 2021 International Residential Code (IRC)**, **UK Building Regulations Approved Document A: Structure**, and **Australia NCC 2022 ABCB Housing Provisions Standard**). Every rule row carries a `jurisdiction` field so checks select rows for the project's location (and state clearly when no location was provided instead of guessing). Checks and vocabulary only: never modifies files, never generates framing or sizes members, and reports every broken rule row as an advisory `warning` with its exact `rule_id`, `jurisdiction`, `source`, `edition`, and `section`.
 

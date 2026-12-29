@@ -39,7 +39,7 @@ Or manually link/copy `ruby_plugin/su_mcp_bridge/` and `ruby_plugin/su_mcp_bridg
 ### 3. Verify
 
 ```bash
-# No SketchUp required:
+# Works without SketchUp:
 saie --help
 saie-mcp --help
 pytest tests/unit -v
@@ -54,7 +54,7 @@ saie ping
 ## Running Tests & Checks
 
 ```bash
-# Unit tests (no SketchUp needed)
+# Unit tests (works without SketchUp)
 pytest tests/unit -v
 
 # With coverage

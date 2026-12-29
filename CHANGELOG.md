@@ -49,6 +49,10 @@ All notable changes to this project will be documented in this file.
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.
 
+### Changed — One List of Limits, One List of Work
+- `docs/LIMITATIONS.md` holds only what is true today. Planned work, known faults and what was tested in SketchUp are in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
+- The documents and help texts say "works without SketchUp" where they said that SketchUp is not needed: SAIE works live inside SketchUp, and it can also build models without it.
+
 ### Added — A Warning When a Model Is Heavy to Draw
 - **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
 
@@ -251,7 +255,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added — Offline Component Library Index & Search (`library_index`, `library_search`)
 - **Two new offline MCP tools (`library_index`, `library_search`, bringing server total to 81 tools) and `saie library index|search` CLI commands (24 subcommands)**:
-  - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (no SketchUp needed; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.
+  - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (works without SketchUp; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.
   - Saves a JSON index (`<folder>/.saie_library_index.json` by default) with per-file cache keys `(path, size_bytes, mtime_ns)` so subsequent runs only re-parse new or changed files.
   - `library_search` matches space-separated keywords across names, file stems, definitions, tags, and materials and supports X/Y/Z bounding-box size range filters (`min_width_mm`/`max_width_mm`, `min_depth_mm`/`max_depth_mm`, `min_height_mm`/`max_height_mm`), plus explicit `tag` and `material` filters.
 - **Skill & test updates**: Added the reuse-first rule (*"Before modelling an object, search the library"*) to `skills/sketchup-modelling/SKILL.md` and `AGENTS.md`, and added `tests/unit/test_library.py` covering OpenSKP metadata extraction, incremental caching (verifying 0 re-parses on unchanged files and single-file re-parse on edit), search + size filters, thumbnail extraction, offline MCP/stdio & CLI execution, and `SketchUpAPI.dll` ctypes verification.
@@ -311,7 +315,7 @@ All notable changes to this project will be documented in this file.
   - `construction-basics`: Build order and load paths, load-bearing vs non-load-bearing walls, opening framing, floors and roofs (rafters, trusses, pitch, hip slope, eaves), typical residential dimensions, and general light gauge steel (LGS) framing vocabulary and panelised workflow.
 - **MCP prompts, MCP resources & `AGENTS.md`**: Added `src/su_mcp_bridge/core/skills.py` to discover skills (from `skills/` in source checkouts or bundled in wheels), exposed every skill as an MCP prompt and as `saie://skills/<name>` (plus companion reference resources) in `mcp_server/server.py`, pointed `mcp.instructions` at them, added `AGENTS.md` at the repo root, and added `tests/unit/test_skills.py`.
 
-### Added — File Mode (Offline `.skp` via OpenSKP, No SketchUp Needed)
+### Added — File Mode (Offline `.skp` via OpenSKP, works without SketchUp)
 - **OpenSKP dependency (`openskp>=1.8.0`) & core module (`src/su_mcp_bridge/core/file_mode.py`)**: Reads, inspects, quantifies, exports, and reports provenance on `.skp` files (both VFF 2021+ and classic pre-2021) directly on disk using OpenSKP's public API only, with no SketchUp running and without touching the WebSocket bridge.
 - **Six offline MCP tools (`file_*`, bringing the server total to 73)**:
   - `file_info`: SketchUp version, container format, units, counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries.

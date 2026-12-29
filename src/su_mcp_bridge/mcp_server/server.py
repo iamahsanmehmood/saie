@@ -1799,7 +1799,7 @@ def set_entity_attributes_bulk(operations: list[dict]) -> str:
 
 
 # ===========================================================================
-# FILE MODE TOOLS (offline .skp via OpenSKP — no SketchUp or bridge needed)
+# FILE MODE TOOLS (offline .skp via OpenSKP)
 # ===========================================================================
 
 
@@ -2255,7 +2255,7 @@ def file_view(
     background: str = "#f4f6f8",
     max_triangles: int = 1_000_000,
 ):
-    """Render a picture of a .skp file (no SketchUp needed).
+    """Render a picture of a .skp file (works without SketchUp).
 
     Shows standard parallel views, saved scenes, any camera (``eye_mm``, ``target_mm``), a zoom that
     keeps the surroundings (``focus``), isolated parts (``target``, ``tag``) and section cuts, with
@@ -2338,7 +2338,7 @@ def file_view(
 
 
 # ===========================================================================
-# COMPONENT LIBRARY INDEX & SEARCH (offline via OpenSKP, no SketchUp needed)
+# COMPONENT LIBRARY INDEX & SEARCH (offline via OpenSKP, works without SketchUp)
 # ===========================================================================
 
 
@@ -2458,7 +2458,7 @@ def asset_search(
 
     Uses only the official public REST JSON APIs of Poly Haven and ambientCG
     (never scrapes HTML). Strictly enforces a CC0 1.0 licence policy and refuses
-    3D Warehouse or any non-allowlisted source. Needs no SketchUp instance running.
+    3D Warehouse or any non-allowlisted source. Works without SketchUp.
 
     Args:
         query: Search keywords (e.g. ``"chair"``, ``"oak wood"``, ``"brick"``).
@@ -2537,7 +2537,7 @@ def standards_lookup(
 ) -> str:
     """Look up building codes and residential/structural standards for a project location.
 
-    Reads SAIE's bundled ``rules/jurisdictions.json`` table offline (no SketchUp needed)
+    Reads SAIE's bundled ``rules/jurisdictions.json`` table offline (works without SketchUp)
     for the USA (plus CA, FL, NY, TX), Canada (plus ON, BC, QC, AB), Australia (plus NSW,
     QLD, VIC, WA), New Zealand, the UK (England, Wales, Scotland, Northern Ireland), and
     the EU (Eurocodes framework plus Germany, France, Ireland). Reports the building code
@@ -2571,7 +2571,7 @@ def check_rules_list(
     and free-to-read public source citation (AISI S230-19, AISI S240-20, HUD Residential
     Structural Design Guide 2017 Edition, CMHC Canadian Wood-Frame House Construction
     2014 Revised Edition, ICC 2021 IRC free read-only digital code, UK Approved Document A,
-    and Australia NCC 2022 Housing Provisions). Needs no SketchUp instance running. Checks
+    and Australia NCC 2022 Housing Provisions). Works without SketchUp. Checks
     and vocabulary only; never generates framing or designs structure.
 
     Args:
@@ -2603,7 +2603,7 @@ def check_stud_spacing(
 ) -> str:
     """Check wall stud on-center spacing (and LGS height limit) on a ``.skp`` file offline.
 
-    Reads the ``.skp`` file via OpenSKP (no SketchUp needed), groups vertical wall studs
+    Reads the ``.skp`` file via OpenSKP (works without SketchUp), groups vertical wall studs
     by wall run, distinguishes built-up stud pairs and header-bridged opening bays from
     regular wall bays, and reports any bay exceeding the sourced rule limit as an
     advisory warning citing the public standard, edition, and section. Never modifies
@@ -2647,7 +2647,7 @@ def check_opening_clearances(
 ) -> str:
     """Check rough-opening clearances, headers, king studs, and header end bearing offline.
 
-    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and inspects either the
+    Reads a ``.skp`` file via OpenSKP (works without SketchUp) and inspects either the
     caller-supplied ``openings`` boxes or openings auto-detected from opening boxes and
     header/sill assemblies. Reports framing intrusions inside opening apertures, missing
     headers, missing flanking king studs, and undersized header end bearing as advisory
@@ -2690,7 +2690,7 @@ def check_framing_members(
 ) -> str:
     """Check stud minimum cross-section sizes, floor/roof member spacings, and mirrored transforms.
 
-    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and reports any wall stud
+    Reads a ``.skp`` file via OpenSKP (works without SketchUp) and reports any wall stud
     below sourced minimum cross-section dimensions, any floor joist or roof rafter/truss
     bay exceeding sourced spacing limits, and lists any negatively scaled (mirrored,
     ``det < 0``) framing instances. Advisory checks only; never generates framing.
@@ -2731,7 +2731,7 @@ def check_concrete_elements(
 ) -> str:
     """Check modelled concrete slabs, footings, foundation walls, and rebar cover offline.
 
-    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and checks only what is
+    Reads a ``.skp`` file via OpenSKP (works without SketchUp) and checks only what is
     physically modelled: slab minimum thickness, footing minimum width and depth,
     concrete foundation wall minimum thickness, and clear reinforcement cover when
     rebar/mesh solids are modelled inside concrete pours. Reports broken rule rows from
@@ -2780,7 +2780,7 @@ def check_masonry_elements(
 ) -> str:
     """Check modelled masonry wall thickness, cavity leaves/gap, h/t ratio, and lintel bearing.
 
-    Reads a ``.skp`` file via OpenSKP (no SketchUp needed) and checks observable masonry
+    Reads a ``.skp`` file via OpenSKP (works without SketchUp) and checks observable masonry
     geometry against ``rules/masonry.json`` (ICC 2021 IRC free read-only, UK Approved
     Document A, Australia NCC 2022 Housing Provisions): single-wythe or cavity leaf
     thickness, clear cavity width when parallel leaves are modelled, height-to-thickness
@@ -2822,7 +2822,7 @@ def drawing_read(
     include_text_positions: bool = False,
     max_entities: int = 500,
 ) -> str:
-    """Read a PDF or DXF architectural/structural drawing file offline (no SketchUp needed).
+    """Read a PDF or DXF architectural/structural drawing file offline (works without SketchUp).
 
     - **PDF**: per page the text, dimension strings, scale notes, title block (sheet number, title,
       project, scale, revision, date), sheet index, paper size and vector lines in mm of paper.

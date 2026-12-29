@@ -1,7 +1,7 @@
 """core/library.py — Offline .skp component library indexing and search via OpenSKP.
 
 Scans a user-specified folder of `.skp` files directly from disk using OpenSKP's
-public API (no SketchUp needed, never touches the WebSocket bridge), caches per-file
+public API (works without SketchUp, never touches the WebSocket bridge), caches per-file
 metadata keyed by `(relative path, size_bytes, mtime_ns)` in a JSON index file so
 subsequent runs only re-read new or modified files, and supports word + size-range
 search across names, definitions, tags, and materials.
