@@ -79,6 +79,10 @@ All notable changes to this project will be documented in this file.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
 
+### Changed — Smaller Exports, and a Question Before a Very Large One
+- **A DXF stores each component once, as a block**, with nested blocks as in the model. The Robie House example (3.2 MB) gives 18 MB instead of 595 MB, in a third of the time, with the same triangles. Tags are layers now, and materials keep their exact colour and transparency.
+- **`file_export` does not write a file over 100 MB without being asked twice.** It names the estimated size and smaller choices, for example a GLB with `instanced`. `allow_large` / `--allow-large` writes it anyway.
+
 ### Added — Find Overlapping and Floating Objects (`file_check`)
 - New MCP tool `file_check` (in the group `check`) and `saie file check <path>`, without SketchUp. It finds objects that occupy the same space, measured with cross-sections of the real solids instead of boxes, and objects that touch nothing which leads to the rest of the model.
 

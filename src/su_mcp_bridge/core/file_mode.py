@@ -37,8 +37,14 @@ from openskp.export import json_export as openskp_json
 from openskp.export import kmz as openskp_kmz
 from openskp.export import obj as openskp_obj
 
-from su_mcp_bridge.core import upright_export
-from su_mcp_bridge.core.model_weight import Part, face_triangles, weigh, weight_warning
+from su_mcp_bridge.core import dxf_blocks, upright_export
+from su_mcp_bridge.core.model_weight import (
+    Part,
+    face_triangles,
+    large_export,
+    weigh,
+    weight_warning,
+)
 from su_mcp_bridge.core.plan_parts import DEFAULT_TAGS, expand_plan_parts
 from su_mcp_bridge.core.plan_shapes import (
     BUILD_UNIT_TO_INCHES as _BUILD_UNIT_TO_INCHES,
@@ -870,8 +876,8 @@ def _build_unique_child_paths(
 # ---------------------------------------------------------------------------
 
 
-def _model_weight(model: openskp_model.SkpModel) -> dict[str, Any]:
-    """Triangles of a parsed model with every copy, see :mod:`model_weight`."""
+def _model_parts(model: openskp_model.SkpModel) -> dict[Any, Part]:
+    """The definitions of a parsed model for :mod:`model_weight`, with ``"root"`` on top."""
 
     def part(defn: openskp_model.Definition) -> Part:
         triangles = sum(face_triangles(map(len, face.loops)) for face in defn.faces.values())
@@ -880,7 +886,12 @@ def _model_weight(model: openskp_model.SkpModel) -> dict[str, Any]:
 
     parts: dict[Any, Part] = {key: part(defn) for key, defn in model.definitions.items()}
     parts["root"] = part(model.root)._replace(name="(not in a group)")
-    return weigh(parts, "root")
+    return parts
+
+
+def _model_weight(model: openskp_model.SkpModel) -> dict[str, Any]:
+    """Triangles of a parsed model with every copy, see :mod:`model_weight`."""
+    return weigh(_model_parts(model), "root")
 
 
 def _plan_weight(normalized: dict[str, Any]) -> dict[str, Any]:
@@ -1898,6 +1909,7 @@ def file_export(
     latitude: float | None = None,
     longitude: float | None = None,
     heading: float = 0.0,
+    allow_large: bool = False,
 ) -> dict[str, Any]:
     """Export a ``.skp`` file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF via OpenSKP.
 
@@ -1906,6 +1918,10 @@ def file_export(
     (default: metres, as glTF defines it), STL and DXF (millimetres) and PLY (metres).
     STL, PLY, DXF, IFC, DAE and KMZ have Z up, GLB and OBJ have Y up. The reply names
     both as ``units`` and ``up_axis``.
+
+    A DXF stores each component once, as a block; so does a GLB with *instanced*. When another
+    format would become very large (100 MB, estimated), nothing is written and the error names
+    smaller choices, unless *allow_large* is set.
     """
     fmt = (format or "").strip().lower().lstrip(".")
     if fmt not in SUPPORTED_EXPORT_FORMATS:
@@ -1951,6 +1967,16 @@ def file_export(
             "output_path": str(dest),
         }
 
+    if not allow_large:
+        kind = fmt
+        if (fmt == "stl" and binary_stl) or (fmt == "ply" and binary_ply):
+            kind += " binary"
+        elif fmt == "glb" and instanced:
+            kind += " instanced"
+        refused = large_export(_model_parts(model), "root", kind)
+        if refused is not None:
+            return {**refused, "path": str(resolved), "format": fmt}
+
     dest.parent.mkdir(parents=True, exist_ok=True)
     sidecars: list[str] = []
 
@@ -1977,6 +2003,8 @@ def file_export(
                 else None
             )
             openskp_kmz.export(skp, dest, location=location)
+        elif fmt == "dxf":
+            dxf_blocks.export(skp.build_instanced_scene(), dest, units, upright_export.UNITS[units])
         else:
             scene = skp.build_scene()
             if fmt == "ifc":
@@ -1992,7 +2020,7 @@ def file_export(
                 mtl_path = dest.parent / f"{dest.stem}.mtl"
                 if mtl_path.exists():
                     sidecars.append(str(mtl_path.resolve()))
-            elif fmt in ("stl", "ply", "dxf"):
+            elif fmt in ("stl", "ply"):
                 binary = binary_stl if fmt == "stl" else binary_ply
                 upright_export.export(scene, dest, fmt, units, binary=binary)
             elif fmt == "json":

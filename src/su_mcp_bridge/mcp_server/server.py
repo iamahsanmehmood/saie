@@ -1925,6 +1925,7 @@ def file_export(
     latitude: float | None = None,
     longitude: float | None = None,
     heading: float = 0.0,
+    allow_large: bool = False,
 ) -> str:
     """Export a .skp file to GLB, OBJ, STL, PLY, IFC, DAE, KMZ, JSON, or DXF without SketchUp.
 
@@ -1937,16 +1938,17 @@ def file_export(
         path: Path to the source .skp file.
         format: Target format: "glb", "obj", "stl", "ply", "ifc", "dae", "kmz", "json", or "dxf".
         out_path: Optional destination file path (relative paths resolve under exports/; must differ from path).
-        output_path: Alias for out_path (kept for backward compatibility).
+        output_path: Alias for out_path.
         output_dir: Optional destination directory (filename uses the .skp stem).
         units: GLB "m" (default) or "mm"; STL and DXF "mm" (default), PLY "m" (default), or "in".
         textures: Embed textures in GLB export (default False).
         instanced: Keep repeated components shared in GLB: a smaller file, but without part names (default False).
         binary_stl: Write binary STL (True, default) or ASCII STL (False).
         binary_ply: Write binary PLY (True) or ASCII PLY (False, default).
-        latitude: Optional WGS84 latitude in degrees for KMZ placement.
-        longitude: Optional WGS84 longitude in degrees for KMZ placement.
-        heading: Optional clockwise heading in degrees from true north for KMZ (default 0.0).
+        latitude: For KMZ: WGS84 degrees.
+        longitude: For KMZ: WGS84 degrees.
+        heading: For KMZ: degrees clockwise from true north.
+        allow_large: Write it even when it will be over 100 MB.
     """
     from su_mcp_bridge.core.file_mode import file_export as _file_export
 
@@ -1964,6 +1966,7 @@ def file_export(
         latitude=latitude,
         longitude=longitude,
         heading=heading,
+        allow_large=allow_large,
     )
     return json.dumps(result, indent=2, ensure_ascii=False)
 
