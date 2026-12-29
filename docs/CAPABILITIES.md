@@ -32,7 +32,7 @@ Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .sk
 
 ### 1. Offline `.skp` File Mode (via OpenSKP)
 
-Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.0`), supporting both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files without opening SketchUp or the WebSocket bridge:
+Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.10.0`), supporting both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files without opening SketchUp or the WebSocket bridge:
 
 | MCP Tool | CLI Command | What it does |
 |---|---|---|
@@ -44,7 +44,7 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_import_mesh` | `saie file import-mesh <mesh> <out.skp>` | Convert `.glb`, `.gltf`, or `.obj` (+ `.mtl`) into a single-component `.skp` scaled to mm with bottom-center origin, coplanar triangle merging, edge softening, material retention, and clean refusal of Draco/meshopt/skins/morph targets |
 | `file_check` | `saie file check <path>` | Overlapping objects (measured on the real solids), objects that float and walls that hover above their support |
 | `file_walk` | `saie file walk <path>` | Walks every stair, or your own lines: holes in the floor, walls in the way, headroom, unequal steps |
-| `file_compare` | `saie file compare <a> <b>` | Content-based diff (definitions, instance counts, materials, tags, face areas, world bounds) ignoring internal IDs |
+| `file_compare` | `saie file compare <a> <b>` | Content-based diff: every placed part (name, place, turn, tag, material, hidden, attributes), definitions, materials, tags, scenes, face areas, world bounds; ignores internal IDs and names what it does not compare |
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
 | `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` without modifying the input `.skp` (replaces any existing file at the output path) |

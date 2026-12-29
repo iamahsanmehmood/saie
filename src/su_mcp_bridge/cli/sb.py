@@ -622,6 +622,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=1e-5,
         help="Area tolerance in m2 for face area comparisons (default: 1e-5)",
     )
+    p_f_cmp.add_argument(
+        "--max-results", type=int, default=100, help="Most parts listed per kind (default: 100)"
+    )
     p_f_cmp.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_scrub = file_sub.add_parser(
@@ -1925,6 +1928,7 @@ def cmd_file(args):
             args.path_b,
             tolerance_mm=args.tolerance_mm,
             area_tolerance_m2=args.area_tolerance_m2,
+            max_results=args.max_results,
         )
         _emit_file_result(result, as_json)
         if as_json:
@@ -1933,6 +1937,28 @@ def cmd_file(args):
         print(f"File A:     {result['path_a']}")
         print(f"File B:     {result['path_b']}")
         print(f"Identical:  {'Yes' if result['identical'] else 'No'}")
+        parts = result["parts"]
+        print(
+            f"Parts:      +{parts['added_count']} / -{parts['removed_count']} / "
+            f"~{parts['changed_count']} ({parts['unchanged_count']} unchanged)"
+        )
+        for sign, kind in (("+", "added"), ("-", "removed"), ("~", "changed")):
+            for part in parts[kind]:
+                name = part["name"] or f"({part['definition']})"
+                inside = f" in {part['inside']}" if part["inside"] else ""
+                what = "; ".join(
+                    f"{field}: {part['before'][field]} -> {part['after'][field]}"
+                    for field in part.get("changed_fields", [])
+                )
+                print(f"  {sign} {name}{inside} at {part['position_mm']}  {what}".rstrip())
+        if parts.get("note"):
+            print(f"  {parts['note']}")
+        for name in result["outside_groups"]:
+            print(f"Outside groups: other {name}")
+        for name in s["model_changes"]:
+            print(f"Model:      other {name}")
+        if s["scene_changes"] or result["scenes"]["order_changed"]:
+            print(f"Scenes:     {json.dumps(result['scenes'], ensure_ascii=False)}")
         print(
             f"Definitions: +{s['definitions_added']} / -{s['definitions_removed']} / "
             f"~{s['definitions_changed']}"
@@ -1949,6 +1975,7 @@ def cmd_file(args):
             f"(delta {result['face_area_by_material']['total_delta_m2']:+.6f} m2)"
         )
         print(f"Bounds:     {'Changed' if s['bounds_changed'] else 'Unchanged'}")
+        print(f"Not compared: {'; '.join(result['not_compared'])}")
         return
 
     if subcmd == "scrub":

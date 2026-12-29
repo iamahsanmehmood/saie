@@ -25,7 +25,8 @@ Companion reference for `skills/takeoff-and-quantities/SKILL.md`.
 
 | Field in `file_compare(path_a, path_b)` | What It Catches in a Revision |
 |---|---|
-| `identical` | `true` only when definitions, instance counts, materials, tags, areas by material/tag, and bounds all match within tolerances |
+| `identical` | `true` only when every placed part, definitions, materials, tags, scenes, areas by material/tag, and bounds all match within tolerances. `not_compared` lists what it says nothing about |
+| `parts` | Every single part that was added, removed, moved, turned, renamed, hidden, or got another tag, material or attributes, even when no count or area changed |
 | `definitions.added` / `removed` / `changed` | New or deleted component types, AND existing definitions whose local geometry (`face_count`, `local_face_area_m2`, `local_bounds_mm`, `is_solid`) changed even if instance count stayed the same |
 | `instance_counts_by_definition` | Added/removed types plus exact `before`, `after`, `delta` counts per definition |
 | `materials` | Added/removed finishes plus `rgb`, `opacity`, or `texture_filename` changes on existing material names |

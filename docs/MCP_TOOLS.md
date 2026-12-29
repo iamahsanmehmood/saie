@@ -327,7 +327,7 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ## File mode (works without SketchUp) (11)
 
-These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
+These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.10.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -367,7 +367,7 @@ Compute builder takeoff totals over all placed geometry in world space: always r
 | `offset` | int | `0` | Starting row offset for paged tables |
 
 ### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0, allow_large=False)`
-Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
+Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.10.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
 
 | Format | Units | Up |
 |---|---|---|
@@ -455,15 +455,24 @@ A stair that is not in the list was not walked: one with fewer than three steps,
 | `ignore_tags` | list[str] \| None | `None` | Tags that are not there for the walk, such as doors that stand closed. `ignored` in the reply says what that hides |
 | `max_results` | int | `50` | Most stairs or walks returned, those with faults first |
 
-### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5)`
-Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, `definitions` (`added`, `removed`, `changed`, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).
+### `file_compare(path_a, path_b, tolerance_mm=0.01, area_tolerance_m2=1e-5, max_results=100)`
+Compare two `.skp` files on disk strictly by names and content (never internal IDs or GUIDs). Returns `identical` (bool), `summary`, `counts` deltas, and:
+
+- `parts`: every placed group and component, matched by what it is and where it stands. `added`, `removed` and `changed` with their complete counts, and `unchanged_count`. A changed part has `changed_fields` (`name`, `definition`, `kind`, `tag`, `material`, `hidden`, `attributes`, `position_mm`, `axes` for turn and scale) with the values `before` and `after`. A part inside a component is one entry: `inside` names the component, `placed_times` how often it is placed.
+- `outside_groups`: loose faces, edges, texts, dimensions, section planes and guides that are in no group.
+- `scenes`: added, removed and changed (camera, hidden tags and objects, section plane), and `order_changed`.
+- `units_shown`: `before` and `after`, `null` when a file does not say it. Another unit alone leaves `identical` true.
+- `not_compared`: what was not looked at, such as styles and shadows. `identical` says nothing about these.
+
+Also `definitions` (`added`, `removed`, `changed` down to single faces and edges, `unchanged_count`), `instance_counts_by_definition` (`added`, `removed`, `changed`, totals), `materials` (`added`, `removed`, `changed` for RGB/opacity/texture), `tags` (`added`, `removed`, `changed` for color/hidden), `face_area_by_material`, `face_area_by_tag`, and `bounds_mm` (`before`, `after`, `changed`, deltas).
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
 | `path_a` | str | *(required)* | Baseline ("before") `.skp` file path |
 | `path_b` | str | *(required)* | Updated ("after") `.skp` file path |
-| `tolerance_mm` | float | `0.01` | Linear tolerance in mm for bounds and local edge-length comparisons |
+| `tolerance_mm` | float | `0.01` | Linear tolerance in mm for places, bounds and edge lengths |
 | `area_tolerance_m2` | float | `1e-5` | Area tolerance in m² for face-area comparisons |
+| `max_results` | int | `100` | Most parts listed per kind of change; the counts are always complete |
 
 ### `file_scrub(path, out_path="", dry_run=False, remove=None, keep=None)`
 Scrub provenance metadata from a `.skp` file into a **new** output file via `openskp.scrub()`. Strictly refuses to overwrite the input file (`out_path` must differ from `path`, enforced even when `dry_run=True`).

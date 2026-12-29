@@ -69,7 +69,8 @@ Every placed component, group, material, and tag in the `.skp` model must also t
 
 ### Step B — Revision Comparison (`file_compare`)
 Whenever a revised `.skp` arrives, run **`file_compare(rev_a_path, rev_b_path)`** (which matches strictly by names and content, never internal IDs):
-- Check `identical`: if `true`, geometry/counts/materials/tags/bounds did not change.
+- Check `identical`: if `true`, parts, geometry, materials, tags, scenes and bounds did not change (`not_compared` names the rest).
+- Check `parts` (`added`, `removed`, `changed` with `before` and `after`) for single parts that were moved, renamed or changed; a count or an area does not show this.
 - Check `definitions` (`added`, `removed`, `changed`) to see if an existing repeated component changed size or geometry (which changes quantities even when its instance count stayed the same).
 - Check `instance_counts_by_definition` (`added`, `removed`, `changed` with exact `before`, `after`, `delta`).
 - Check `materials` (`added`, `removed`, `changed` RGB/opacity/texture) and `tags` (`added`, `removed`, `changed`).
