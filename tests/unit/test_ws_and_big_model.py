@@ -28,6 +28,14 @@ RUBY_TRANSPORT = REPO_ROOT / "ruby_plugin" / "su_mcp_bridge" / "transport.rb"
 RUBY_COMPONENT = REPO_ROOT / "ruby_plugin" / "su_mcp_bridge" / "ops" / "component.rb"
 
 
+def _hello(ws) -> None:
+    """Answer the question about the protocol that comes before the first command."""
+    msg = json.loads(ws.recv())
+    assert msg["method"] == "hello"
+    result = {"protocol_version": ws_client.PROTOCOL_VERSION}
+    ws.send(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}))
+
+
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -93,6 +101,7 @@ def test_ws_stale_port_file_fallback(tmp_path: pathlib.Path, monkeypatch: pytest
     port_file.write_text(str(dead_port), encoding="utf-8")
 
     def _handler(ws):
+        _hello(ws)
         for raw in ws:
             msg = json.loads(raw)
             ws.send(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"ok": True}}))
@@ -165,6 +174,7 @@ def test_ws_file_port_priority_and_sticky_lock_with_two_instances(
 
     def _make_handler(bucket: list[str], tag: str):
         def _handler(ws):
+            _hello(ws)
             for raw in ws:
                 msg = json.loads(raw)
                 bucket.append(msg["method"])
@@ -218,6 +228,7 @@ def test_ws_mid_command_disconnect_warns_execution_ambiguity():
     """Dropping mid-command raises BridgeConnectionError stating execution status is unknown."""
 
     def _drop_handler(ws):
+        _hello(ws)
         raw = ws.recv()
         _ = json.loads(raw)
         # Close abruptly without replying after receiving the command

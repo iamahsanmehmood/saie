@@ -133,13 +133,13 @@ def cmd_status(_args):
     """Show bridge status + scene summary."""
     try:
         client = _get_client()
-        hello = client.send_request("hello", {"client_version": "1.0.0"})
+        hello = client.send_request("hello")
         summary = client.send_request("query.scene_summary")
         client.disconnect()
 
         print("Bridge:     connected")
         print(f"Plugin:     v{hello.get('plugin_version', '?')}")
-        print(f"Protocol:   v{hello.get('protocol_version', '?')}")
+        print(f"Protocol:   {hello.get('protocol_version', '?')}")
         print(f"Methods:    {len(hello.get('capabilities', []))}")
         print(f"Model:      '{summary.get('title', 'Untitled')}'")
         print(f"Entities:   {summary.get('ai_entity_total', 0)} AI-tracked")
@@ -2610,7 +2610,13 @@ def main():
 
     handler = DISPATCH.get(args.command)
     if handler:
-        handler(args)
+        from su_mcp_bridge.transport.ws_client import BridgeVersionError
+
+        try:
+            handler(args)
+        except BridgeVersionError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
     else:
         parser.print_help()
         sys.exit(1)

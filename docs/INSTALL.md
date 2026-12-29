@@ -166,6 +166,7 @@ Then delete `su_mcp_bridge.rb` and `su_mcp_bridge/` from the SketchUp `Plugins` 
 | Symptom | Fix |
 |---|---|
 | `saie ping` fails with connection refused | SketchUp isn't running, or the plugin failed to load. Check SketchUp's Ruby Console. |
+| A live command says that the plugin is older (or newer) than the Python package | Both have to come from the same version of SAIE. Update the plugin with `scripts/install_plugin.ps1` (macOS: `scripts/install_plugin.sh`) and open SketchUp again; or update the package with `pip install`. No command was run. |
 | `saie agent` errors with `ANTHROPIC_API_KEY not set` | Set `ANTHROPIC_API_KEY` in your shell, or install `.[ollama]` and pass `--provider ollama`. |
 | Targeting a different SketchUp Plugins version folder | Pass `-Version <YYYY>` to `install_plugin.ps1` (`--version <YYYY>` to `install_plugin.sh`) or edit `[sketchup].version` in `saie.toml`. Note: only SketchUp 2025 has been tested. |
 | `execute_ruby` returns a disabled error | Raw Ruby execution is off by default. Set `[experimental] enable_raw_ruby_exec = true` in `saie.toml` or set `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`. |

@@ -23,6 +23,7 @@ This document records the planned release channels, pre-flight checks, and steps
 - [ ] `CHANGELOG.md` has a dated entry under `## [X.Y.Z] - YYYY-MM-DD`
 - [ ] `pyproject.toml` `version` bumped
 - [ ] `ruby_plugin/su_mcp_bridge.rb` and `ruby_plugin/su_mcp_bridge/main.rb` `PLUGIN_VERSION` bumped
+- [ ] `PROTOCOL_VERSION` counted up in `ruby_plugin/su_mcp_bridge/protocol.rb` and `src/su_mcp_bridge/transport/ws_client.py` if a live command changed its meaning (units, what a value stands for)
 - [ ] `src/su_mcp_bridge/__init__.py` `__version__` bumped (re-exported by `src/saie/__init__.py`)
 - [ ] `.mcp.json` `version` bumped
 - [ ] All unit tests pass: `pytest tests/unit -v`

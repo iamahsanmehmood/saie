@@ -23,6 +23,7 @@ Every action is a JSON-RPC 2.0 request over the persistent WebSocket (`ws://127.
 |-----------|--------|----------|-------|
 | `jsonrpc` | string | yes      | Must be `"2.0"`. |
 | `id`      | string\|int | yes | Caller-chosen; the response echoes it. The Python client uses it for synchronous correlation. |
+| `protocol_version` | int | yes | `2`. A command with another number, or without one, is refused with `-32005`. Not needed for `ping` and `hello`. |
 | `method`  | string | yes      | Dotted identifier from §3 (the Action Catalog). |
 | `params`  | object | yes      | May be `{}`. Never `null`. |
 
@@ -68,6 +69,7 @@ Code map (from [ruby_plugin/su_mcp_bridge/envelope.rb](../ruby_plugin/su_mcp_bri
 | `-32002` | `VALIDATION`        | Invalid geometry / params. |
 | `-32003` | `BOOLEAN_FAILED`    | Boolean subtract returned nil. |
 | `-32004` | `BUSY`              | Model is in another `start_operation`. |
+| `-32005` | `OTHER_PROTOCOL`    | The caller speaks another protocol; nothing was run. |
 
 ### 1.4 Domain error (carried inside `result`)
 
@@ -535,4 +537,4 @@ These are unresolved decisions from Phase 1 that need owner input before Phase 2
 2. **Idempotency keys (resolved).** `ops.wall.create`, `ops.slab.create`, `ops.roof.create`, and `ops.primitive.create` upsert when a named `ai_id` already exists (returning `"status": "upserted"`).
 3. **Batch isolation (resolved).** `mode: "atomic" | "best_effort"` is implemented in `ops.batch`. See §3.9.
 4. **Sub-batch nesting.** `ops.batch` as a sub-op is currently an error (`"Unknown method: ops.batch"` since the handler isn't self-referential). Options: silently flatten the nested ops array, or document it as an explicit constraint.
-5. **Versioning.** Add a `protocol_version` field to every request to enable schema evolution without breaking older clients? `hello` already returns the server's version; the open question is whether clients should echo it back on every call.
+5. **Versioning (resolved).** Every request carries `protocol_version`, and the plugin refuses a command with another number. See §1.1.

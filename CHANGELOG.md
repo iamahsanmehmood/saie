@@ -56,6 +56,10 @@ All notable changes to this project will be documented in this file.
 ### Added — A Warning When a Model Is Heavy to Draw
 - **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
 
+### Fixed — An Old Plugin With a New Package
+- **The plugin and the Python package compare a protocol number on every connection.** Both said 1.0.0, although an old plugin reads inches where the package sends millimetres. If the numbers differ, no command is sent, and the message says which of the two to update and how. The plugin checks too, so an old package cannot change a model through a new plugin.
+- **After this update, install the plugin again** (`scripts/install_plugin.ps1` or `.sh`) and open SketchUp again. A program of your own that talks to the plugin has to send `"protocol_version": 2` with every request.
+
 ### Added — Walk Through a Model (`file_walk`), and Storeys That Hover
 - **New MCP tool `file_walk`** (in the group `check`) and `saie file walk <path>`, without SketchUp: finds every stair of a `.skp` file, whatever made it, and walks it from the floor below to the floor above. It reports a hole where the stair arrives, a wall or a chimney in the way, too little headroom and unequal steps. Own lines, for example from the entrance to every room, go through `walks`.
 - **`file_check` lists walls that hover (`hovering`):** a storey 450 mm above the one below passed every check while a stair still joined the two.

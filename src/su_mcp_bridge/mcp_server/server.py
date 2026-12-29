@@ -38,6 +38,7 @@ _src = os.path.join(os.path.dirname(__file__), "..", "..")
 if _src not in sys.path:
     sys.path.insert(0, os.path.abspath(_src))
 
+from su_mcp_bridge import __version__  # noqa: E402
 from su_mcp_bridge.core.config import get_config  # noqa: E402
 from su_mcp_bridge.core.logger import get_logger  # noqa: E402
 from su_mcp_bridge.mcp_server.tool_groups import SaieServer  # noqa: E402
@@ -138,6 +139,10 @@ def _call(method: str, params: dict | None = None, timeout: float | None = None)
             "(file_build, file_view, file_check, ...), which work on .skp files.",
             "detail": str(e),
         }
+    except BridgeTimeout as e:
+        return {"error": f"SketchUp did not answer in time. {_DIALOG_HINT}", "detail": str(e)}
+    except BridgeError as e:
+        return {"error": str(e), "code": e.code}
     try:
         return client.send_request(method, params or {}, timeout=timeout)
     except BridgeConnectionError as e:
@@ -163,7 +168,7 @@ def ping() -> str:
 @mcp.tool()
 def hello() -> str:
     """Handshake with the SketchUp bridge. Returns plugin version and capabilities."""
-    result = _call("hello", {"client_version": "1.0.0"})
+    result = _call("hello", {"client_version": __version__})
     return json.dumps(result, indent=2)
 
 
