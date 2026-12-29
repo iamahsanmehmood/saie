@@ -189,21 +189,6 @@ class << Sketchup.active_model
   def commit_operation = $calls << :commit
   def abort_operation = $calls << :abort
 end
-undo = SUMCPBridge::Undo
-steps = lambda do |&block|
-  $calls = []
-  begin
-    undo.step('outer', &block)
-  rescue RuntimeError
-    nil
-  end
-  $calls
-end
-check 'one undo step', steps.call { undo.start('a'); undo.commit; undo.start('b'); undo.commit; {} }, %i[start commit]
-check 'an error undoes all', steps.call { undo.start('a'); undo.commit; { 'error' => 'no' } }, %i[start abort]
-check 'an exception undoes all', steps.call { undo.start('a'); raise 'x' }, %i[start abort]
-check 'the next command is clean', steps.call { {} }, %i[start commit]
-
 # Clearing is one undo step and never writes the user's file.
 load File.join(ops, 'capture.rb')
 $calls = []
@@ -225,6 +210,21 @@ module SUMCPBridge
 end
 check 'clear_model', SUMCPBridge::Ops::Capture.clear_model({}), { 'status' => 'cleared' }
 check 'clear_model does not save', $calls, %i[start clear commit]
+
+undo = SUMCPBridge::Undo
+steps = lambda do |&block|
+  $calls = []
+  begin
+    undo.step('outer', &block)
+  rescue RuntimeError
+    nil
+  end
+  $calls
+end
+check 'one undo step', steps.call { undo.start('a'); undo.commit; undo.start('b'); undo.commit; {} }, %i[start commit]
+check 'an error undoes all', steps.call { undo.start('a'); undo.commit; { 'error' => 'no' } }, %i[start abort]
+check 'an exception undoes all', steps.call { undo.start('a'); raise 'x' }, %i[start abort]
+check 'the next command is clean', steps.call { {} }, %i[start commit]
 
 puts $failed.zero? ? 'All plugin checks passed.' : "#{$failed} failed"
 exit($failed.zero? ? 0 : 1)
