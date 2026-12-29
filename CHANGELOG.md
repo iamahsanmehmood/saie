@@ -30,7 +30,7 @@ All notable changes to this project will be documented in this file.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.
 
 ### Changed — One List of Limits, One List of Work
-- `docs/LIMITATIONS.md` holds only what is true today. Planned work, and what still has to be tried again in SketchUp, is in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
+- `docs/LIMITATIONS.md` holds only what is true today. Planned work, known faults and what was tested in SketchUp are in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
 - The documents and help texts say "works without SketchUp" where they said that SketchUp is not needed: SAIE works live inside SketchUp, and it can also build models without it.
 
 ### Added — A Warning When a Model Is Heavy to Draw

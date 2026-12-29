@@ -280,7 +280,7 @@ Save the active model (auto-routes to active project's `model/` folder when `pat
 Save the active model to a new `.skp` path. Calls `lifecycle.save_as`.
 
 ### `clear_model()`
-Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(Very large models: see [ROADMAP.md](ROADMAP.md).)*
+Delete all entities from the active model and reset the `ai_id` cache. Calls `ops.clear_model`. *(It saves the open file first, see [ROADMAP.md](ROADMAP.md).)*
 
 ### `undo()`
 Undo the last operation in SketchUp (`Sketchup.undo`) via the declarative `ops.undo` handler (never routes through raw Ruby / `eval`).

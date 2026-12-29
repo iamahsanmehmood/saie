@@ -10,6 +10,7 @@ What SAIE cannot do today, and what to do instead. Work that is planned is in [R
 - **An opening needs a wall that is a closed solid.** Otherwise SketchUp cannot cut it, the reply is `Boolean subtract returned nil`, and the wall stays as it was. For several openings in one wall use `cut_openings`, which cuts once.
 - **Fewer shapes than in a file.** Live there are walls, openings, slabs, simple roofs, primitives and components. Stairs, railings, rounded walls and roofs with roof windows are made with `file_build`; bring the result into the open model with `place_component`.
 - **Built-in doors and windows are kept by name and size.** Once `Door 900 x 2100 x 40` is in the model, SketchUp uses it again, also when a newer SAIE would draw it better. Purge unused components to get the new one.
+- **One program at a time.** While one MCP client or `saie` command is connected to SketchUp, a second one gets no answer.
 - **Only on Windows:** `saie sketchup start|stop|restart` and `source="window"` in the live view. On a Mac the live view uses `source="view"` by itself.
 - **No password on the bridge.** `[security].auth_token` in `saie.toml` has no effect yet. Both servers listen on `127.0.0.1` only, so other computers cannot reach them, but every program on this computer can.
 

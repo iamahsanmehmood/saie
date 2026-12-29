@@ -2,15 +2,17 @@
 
 The one list of work that is planned for SAIE. What SAIE cannot do today is in [LIMITATIONS.md](LIMITATIONS.md); what is done is in the [CHANGELOG](../CHANGELOG.md). Remove a line here when its pull request is merged.
 
-## To test again in SketchUp 2025
+## Tested in SketchUp 2025
 
-These were fixed or reported, but have not been tried in a real SketchUp since. Until then they are not called fixed.
+A claim about the live mode is called tested only when it is listed here.
 
-- `generate_frame` in `cut_opening` and `cut_openings`: the frame stands in the hole, on walls in every direction.
-- `clear_model` on a very large model. During early development SketchUp froze or the connection broke. Until it is tested, start a new model instead.
-- `saie undo` on the command line. (The tool `undo` was tested on 26 December 2026.)
+29 December 2026: `cut_openings` with door and window frames on walls in five directions (every frame fills its hole, measured in the saved file), and `saie undo` on the command line.
 
-Tested on 26 December 2026 ([#53](https://github.com/iamahsanmehmood/saie/pull/53)): walls in both directions, on both axes and diagonal, doors and windows, several openings in one wall, changing and deleting an opening, one undo step per command, and saving.
+26 December 2026 ([#53](https://github.com/iamahsanmehmood/saie/pull/53)): walls in both directions, on both axes and diagonal, doors and windows, several openings in one wall, changing and deleting an opening, one undo step per command, and saving.
+
+## Known faults
+
+- `clear_model`, `new_model`, `open_file` and `saie sketchup stop` save the open model over its file without asking first. SketchUp can stop there with its question "Purge Unused?", and the command does not answer.
 
 ## New abilities, in this order
 
