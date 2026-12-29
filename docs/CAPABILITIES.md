@@ -10,7 +10,7 @@ Every tool group with its commands, the two ways of working, and a worked exampl
                          ┌──────────────────────────────┐
 Claude Desktop / Code ──▶│                              │───▶ Offline on disk (no SketchUp):
 Cursor / Cline (MCP)     │  saie-mcp / saie CLI         │     • .skp read/build/diff/scrub/export (openskp)
-saie CLI / Python API ──▶│  97 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
+saie CLI / Python API ──▶│  98 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
 Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .skp component library index & search
                          └──────────────┬───────────────┘     • CC0 asset fetch (Poly Haven, ambientCG)
                                         │                     • Jurisdiction standards & check_* rules
@@ -45,6 +45,7 @@ Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.
 | `file_check` | `saie file check <path>` | Overlapping objects (measured on the real solids), objects that float and walls that hover above their support |
 | `file_walk` | `saie file walk <path>` | Walks every stair, or your own lines: holes in the floor, walls in the way, headroom, unequal steps |
 | `file_compare` | `saie file compare <a> <b>` | Content-based diff: every placed part (name, place, turn, tag, material, hidden, attributes), definitions, materials, tags, scenes, face areas, world bounds; ignores internal IDs and names what it does not compare |
+| `file_edit` | `saie file edit <in> <out> <edits.json>` | Move, turn, rename, repaint, retag or delete parts of an existing `.skp` into a new file; everything else is copied as it is, and the result is compared with the original before it is kept |
 | `file_provenance` | `saie file provenance <path>` | OpenSKP provenance report (save versions, GUIDs, timestamps, embedded paths, geolocation, plugin dictionaries) |
 | `file_scrub` | `saie file scrub <in> <out> [--dry-run]` | Preview or strip provenance metadata into a new file without ever overwriting the input |
 | `file_export` | `saie file export <path> --format <fmt>` | Export to `glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, or `dxf` without modifying the input `.skp` (replaces any existing file at the output path) |

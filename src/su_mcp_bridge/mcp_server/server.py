@@ -1806,18 +1806,16 @@ def file_tree(
 ) -> str:
     """Return the paged hierarchy of groups and component instances in a .skp file.
 
-    Works offline without SketchUp. Returns summary totals and page info first,
-    defaulting to 100 nodes per page (pass ``limit=0`` for all nodes, or step with
-    ``offset`` / ``limit``). Set ``include_matrices=True`` if you need full 4x4 matrices.
+    Works offline without SketchUp. Returns summary totals and page info first.
 
     Args:
         path: Path to a .skp file on disk.
-        limit: Max nodes per page (default 100; pass 0 for all).
-        offset: Skip the first N nodes (default 0).
+        limit: Max nodes per page (0 for all).
+        offset: Skip the first N nodes.
         type_filter: Optional filter: "group" or "component".
         max_depth: Optional maximum nesting depth (0 = root-level instances only).
-        include_attrs: Include instance/definition attribute dictionaries (default False).
-        include_matrices: Include 4x4 world/local matrices on every node (default False).
+        include_attrs: Include instance/definition attribute dictionaries.
+        include_matrices: Include 4x4 world/local matrices on every node.
     """
     from su_mcp_bridge.core.file_mode import file_tree as _file_tree
 
@@ -1865,15 +1863,14 @@ def file_quantities(
 ) -> str:
     """Compute builder takeoff totals from a .skp file on disk without SketchUp.
 
-    Always returns full-model ``totals`` first, followed by paged rows (default 100)
-    for ``solid_volumes`` and ``instance_counts_by_definition`` plus material/tag
-    summaries. Step through rows with ``offset`` / ``limit`` or pass ``limit=0`` for all.
+    Always returns full-model ``totals`` first, followed by paged rows for ``solid_volumes``
+    and ``instance_counts_by_definition`` plus material/tag summaries.
 
     Args:
         path: Path to a .skp file on disk.
-        include_hidden: Include hidden entities and hidden tags (default True).
-        limit: Max rows per table page (default 100; pass 0 for all).
-        offset: Starting row offset for paged tables (default 0).
+        include_hidden: Include hidden entities and hidden tags.
+        limit: Max rows per table page (0 for all).
+        offset: Starting row offset for paged tables.
     """
     from su_mcp_bridge.core.file_mode import file_quantities as _file_quantities
 
@@ -1990,6 +1987,42 @@ def file_compare(
         area_tolerance_m2=area_tolerance_m2,
         max_results=max_results,
     )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def file_edit(
+    path: str,
+    out_path: str,
+    edits: list[dict[str, Any]],
+    overwrite: bool = False,
+    dry_run: bool = False,
+) -> str:
+    """Change parts of an existing .skp into a new file, without SketchUp.
+
+    Everything else is copied as it is, and the new file is kept only when a comparison finds
+    the wanted changes in it and no others. For files of SketchUp 2021 and later.
+
+    Each edit names a ``part`` (its name, or its path from file_tree such as "Bay 1 / Post")
+    and what to do with it, one or more of: ``move`` [x, y, z] by so many mm; ``move_to``
+    [x, y, z] puts its origin there; ``turn`` {"angle_deg", "axis"?, "about"?}, by default
+    around its middle and a vertical axis; ``rename``; ``material`` and ``tag``, by a name that
+    is in the file (null takes them away); or ``delete``: true. All in the axes of the model.
+
+    When a name fits several parts, nothing is changed and the answer lists them. Give the
+    path, ``near`` [x, y, z], or ``all``: true. A part inside a component that is placed more
+    than once changes in every copy, and needs ``in_all_copies``: true.
+
+    Args:
+        path: The .skp file to read. It is never changed.
+        out_path: The new .skp file.
+        edits: E.g. [{"part": "Post 3", "move": [500, 0, 0]}, {"part": "Shed", "delete": true}].
+        overwrite: Replace out_path when it exists.
+        dry_run: Do everything, comparison included, but keep no file.
+    """
+    from su_mcp_bridge.core.file_edit import file_edit as _file_edit
+
+    result = _file_edit(path, out_path, edits, overwrite=overwrite, dry_run=dry_run)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 

@@ -22,7 +22,7 @@ Usage:
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
-    sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view ...
+    sb file info|tree|inspect|quantities|export|provenance|compare|edit|scrub|build|import-mesh|view ...
                                        Offline .skp file mode (works without SketchUp)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
@@ -622,6 +622,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-results", type=int, default=100, help="Most parts listed per kind (default: 100)"
     )
     p_f_cmp.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_edit = file_sub.add_parser(
+        "edit", help="Move, turn, rename, repaint, retag or delete parts, into a new .skp"
+    )
+    p_f_edit.add_argument("path", help="Path to source .skp file (never changed)")
+    p_f_edit.add_argument("out_path", help="Path of the new .skp file")
+    p_f_edit.add_argument(
+        "edits",
+        help='JSON file with a list such as [{"part": "Post 3", "move": [500, 0, 0]}], '
+        "or - to read it from standard input",
+    )
+    p_f_edit.add_argument("--overwrite", action="store_true", help="Replace an existing out_path")
+    p_f_edit.add_argument("--dry-run", action="store_true", help="Check only, keep no file")
+    p_f_edit.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_scrub = file_sub.add_parser(
         "scrub", help="Scrub provenance metadata from a .skp into a new output file"
@@ -1641,6 +1655,32 @@ def _emit_file_result(result: dict, as_json: bool) -> None:
         _print_json(result)
 
 
+def _print_part_changes(parts):
+    """One line for every part that was added, removed or changed."""
+    for sign, kind in (("+", "added"), ("-", "removed"), ("~", "changed")):
+        for part in parts.get(kind, []):
+            name = part["name"] or f"({part['definition']})"
+            inside = f" in {part['inside']}" if part["inside"] else ""
+            what = "; ".join(
+                f"{field}: {part['before'][field]} -> {part['after'][field]}"
+                for field in part.get("changed_fields", [])
+            )
+            print(f"  {sign} {name}{inside} at {part['position_mm']}  {what}".rstrip())
+
+
+def _read_edits(source):
+    """The list of edits from a JSON file or standard input, or an error."""
+    try:
+        text = (
+            sys.stdin.read()
+            if source == "-"
+            else pathlib.Path(source).read_text(encoding="utf-8-sig")
+        )
+        return json.loads(text), None
+    except (OSError, ValueError) as exc:
+        return None, {"error": f"Cannot read the edits from {source}: {exc}"}
+
+
 def cmd_file(args):
     """Offline .skp file mode commands via OpenSKP (works without SketchUp)."""
     from su_mcp_bridge.core.file_mode import (
@@ -1660,7 +1700,7 @@ def cmd_file(args):
     subcmd = getattr(args, "file_command", None)
     if not subcmd:
         print(
-            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view> ...",
+            "Usage: saie file <info|tree|inspect|quantities|export|provenance|compare|edit|scrub|build|import-mesh|view> ...",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1913,15 +1953,7 @@ def cmd_file(args):
             f"Parts:      +{parts['added_count']} / -{parts['removed_count']} / "
             f"~{parts['changed_count']} ({parts['unchanged_count']} unchanged)"
         )
-        for sign, kind in (("+", "added"), ("-", "removed"), ("~", "changed")):
-            for part in parts[kind]:
-                name = part["name"] or f"({part['definition']})"
-                inside = f" in {part['inside']}" if part["inside"] else ""
-                what = "; ".join(
-                    f"{field}: {part['before'][field]} -> {part['after'][field]}"
-                    for field in part.get("changed_fields", [])
-                )
-                print(f"  {sign} {name}{inside} at {part['position_mm']}  {what}".rstrip())
+        _print_part_changes(parts)
         if parts.get("note"):
             print(f"  {parts['note']}")
         for name in result["outside_groups"]:
@@ -1947,6 +1979,28 @@ def cmd_file(args):
         )
         print(f"Bounds:     {'Changed' if s['bounds_changed'] else 'Unchanged'}")
         print(f"Not compared: {'; '.join(result['not_compared'])}")
+        return
+
+    if subcmd == "edit":
+        from su_mcp_bridge.core.file_edit import file_edit
+
+        edits, result = _read_edits(args.edits)
+        if result is None:
+            result = file_edit(
+                args.path, args.out_path, edits, overwrite=args.overwrite, dry_run=args.dry_run
+            )
+            if "overwrite=True" in result.get("error", ""):
+                result["error"] = result["error"].replace("overwrite=True", "--overwrite")
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        print(f"File:       {result['out_path'] or '(dry run, no file kept)'}")
+        print(f"Parts:      {result['parts_changed']} changed, {result['parts_deleted']} deleted")
+        _print_part_changes(result["changes"])
+        print(f"Everything else: {result['everything_else']}")
+        print(f"            {result['not_compared']}")
+        for note in result.get("notes", []):
+            print(f"Note:       {note}")
         return
 
     if subcmd == "scrub":

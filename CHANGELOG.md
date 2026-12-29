@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — `file_edit` Changes Parts of an Existing File
+- **Move, turn, rename, repaint, retag or delete parts of a `.skp` into a new file**, without SketchUp: `saie file edit house.skp new.skp edits.json`, or `file_edit`. The original is never changed.
+- **Everything else stays as it was**, also what SAIE cannot read, such as styles and shadows: only the records of the named parts are changed. The new file is kept only when a comparison finds the wanted changes in it and no others.
+- **It asks instead of guessing.** A name that fits several parts, or a part inside a component that is placed more than once, changes nothing until you say which one, or that all of them are meant.
+- Works on files of SketchUp 2021 and later, with materials and tags that the file already has. See [LIMITATIONS](docs/LIMITATIONS.md).
+
 ### Changed — `file_compare` Sees Every Part
 - **A part that was moved, turned, renamed, hidden or painted is found and named.** Before, `file_compare` looked at counts, areas and outer sizes, so it said "identical" when a post was moved between two others, or two parts changed names. `parts` now lists every placed part that was added, removed or changed, with the values before and after.
 - **Scenes, attributes, texts, dimensions, guides and single faces are compared too**, and `not_compared` names what is not, such as styles and shadows.

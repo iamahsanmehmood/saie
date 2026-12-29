@@ -16,7 +16,8 @@ What SAIE cannot do today, and what to do instead. Work that is planned is in [R
 
 ## With files
 
-- **`file_build` writes a new file.** It cannot change an existing model.
+- **`file_build` writes a new file.** To change a few parts of an existing one, use `file_edit`.
+- **`file_edit` changes whole parts, not shapes.** It works on groups and components in files of SketchUp 2021 and later. It cannot push a wall longer, change loose faces, or bring in a new material, tag or component. A part with a text or dimension attached can be moved but not deleted. Do these in SketchUp.
 - **`file_check` compares closed solids.** Bodies that are not closed are not checked for overlaps, and parts of one component are not checked against each other. The reply says how many were left out.
 - **`file_walk` walks stairs and the lines that you give it.** It does not find the rooms by itself.
 - **`check_*` compares sizes with published tables.** It does not calculate strength, and it does not replace an engineer or a building permit.

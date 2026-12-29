@@ -176,12 +176,12 @@ def test_setting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg = load_config(ROOT / "saie.toml")
     monkeypatch.setattr("su_mcp_bridge.mcp_server.tool_groups.get_config", lambda: cfg)
     monkeypatch.setattr(mcp, "tool_list", None)
-    assert len(_tools()) == 97
+    assert len(_tools()) == 98
     cfg.mcp.tools = "everything"
     assert len(_tools()) == 20
 
 
-@pytest.mark.parametrize(("flags", "count"), [([], 20), (["--tools", "all"], 97)])
+@pytest.mark.parametrize(("flags", "count"), [([], 20), (["--tools", "all"], 98)])
 def test_over_stdio(flags: list[str], count: int):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

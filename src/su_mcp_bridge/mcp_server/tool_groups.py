@@ -184,6 +184,9 @@ GROUPS: dict[str, Group] = {
     "file_more": Group(
         "Less used file and project tools, without SketchUp.",
         {
+            "file_edit": "changes parts of a .skp into a new file; edits e.g. "
+            '[{"part": "Post 3", "move": [500, 0, 0]}], or move_to, turn {angle_deg}, rename, '
+            "material, tag, delete",
             "file_provenance": "where a .skp file comes from: versions, dates, paths, GUIDs",
             "file_scrub": "removes such traces into a new file; without remove: contributor, "
             "paths, definition-load-times; remove replaces that list and also knows location, "
