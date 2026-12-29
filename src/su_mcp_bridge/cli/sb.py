@@ -60,6 +60,50 @@ def _get_client():
     return client
 
 
+def _add_check_options(parser) -> None:
+    """The options that `saie clash` and `saie file check` share."""
+    parser.add_argument(
+        "--tolerance-mm",
+        type=float,
+        default=5.0,
+        help="Accepted overlap depth and gap width in mm (default: 5)",
+    )
+    parser.add_argument(
+        "--ignore-tag",
+        action="append",
+        default=[],
+        help="Tag whose objects are not reported; the reply says what that hides (repeatable)",
+    )
+    parser.add_argument(
+        "--max-results", type=int, default=50, help="Longest list shown (default: 50)"
+    )
+    parser.add_argument("--json", action="store_true", help="Output raw JSON")
+
+
+def _print_check(result: dict) -> None:
+    """The result of `saie clash` and `saie file check` in words."""
+    ai_ids = result.get("ai_ids", {})
+
+    def name(path: str) -> str:
+        return f"{path} [{ai_ids[path]}]" if path in ai_ids else path
+
+    print(f"Status:    {result['status']}")
+    print(f"Objects:   {result['objects_checked']}")
+    print(f"Clashes:   {result['clash_count']}")
+    for c in result["clashes"]:
+        print(f"  {c['depth_mm']:>7} mm  {name(c['a'])}  <>  {name(c['b'])}")
+    print(f"Floating:  {result['floating_count']}")
+    for f in result["floating"]:
+        gap = f"{f['gap_below_mm']} mm" if f["gap_below_mm"] is not None else "nothing below"
+        more = f" and {f['object_count'] - 1} more" if f["object_count"] > 1 else ""
+        print(f"  {gap:>10}  {name(f['objects'][0])}{more}")
+    print(f"Hovering:  {result['hovering_count']}")
+    for h in result["hovering"]:
+        print(f"  {h['gap_mm']:>7} mm  {name(h['object'])}  above  {name(h['above'])}")
+    for note in result.get("notes", []):
+        print(f"Note:      {note}")
+
+
 def _print_json(data):
     """Print JSON with UTF-8 encoding."""
     print(json.dumps(data, indent=2, ensure_ascii=False))
@@ -341,7 +385,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_open.add_argument("path", help="Path to .skp file")
 
     # clash
-    sub.add_parser("clash", help="Run clash detection")
+    _add_check_options(
+        sub.add_parser("clash", help="Overlapping, floating and hovering objects in the open model")
+    )
 
     # project
     p_proj = sub.add_parser("project", help="Project management")
@@ -535,22 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_f_check = file_sub.add_parser("check", help="Find overlapping, floating and hovering objects")
     p_f_check.add_argument("path", help="Path to .skp file")
-    p_f_check.add_argument(
-        "--tolerance-mm",
-        type=float,
-        default=5.0,
-        help="Accepted overlap depth and gap width in mm (default: 5)",
-    )
-    p_f_check.add_argument(
-        "--ignore-tag",
-        action="append",
-        default=[],
-        help="Tag whose objects are not reported; the reply says what that hides (repeatable)",
-    )
-    p_f_check.add_argument(
-        "--max-results", type=int, default=50, help="Longest list shown (default: 50)"
-    )
-    p_f_check.add_argument("--json", action="store_true", help="Output raw JSON")
+    _add_check_options(p_f_check)
 
     p_f_walk = file_sub.add_parser("walk", help="Walk every stair: holes, obstacles, headroom")
     p_f_walk.add_argument("path", help="Path to .skp file")
@@ -1309,22 +1340,20 @@ def cmd_open(args):
     client.disconnect()
 
 
-def cmd_clash(_args):
-    """Run clash detection."""
-    client = _get_client()
-    result = client.send_request("query.clash_detect", {"tolerance_mm": 1.0})
-    client.disconnect()
+def cmd_clash(args):
+    """Find overlapping, floating and hovering objects in the open model."""
+    from su_mcp_bridge.core.live_check import detect_clashes
 
-    clashes = result.get("clashes", [])
-    total = result.get("total", 0)
-    checked = result.get("entities_checked", 0)
-    print(f"Clash Detection: {total} clashes found ({checked} entities checked)")
-    if clashes:
-        for c in clashes:
-            sev = c.get("severity", "?").upper()
-            print(f"  [{sev}] {c['entity_a']} ({c['type_a']}) <-> {c['entity_b']} ({c['type_b']})")
-    else:
-        print("  Model is clean!")
+    client = _get_client()
+    try:
+        result = detect_clashes(
+            client.send_request, args.tolerance_mm, args.ignore_tag, args.max_results
+        )
+    finally:
+        client.disconnect()
+    _emit_file_result(result, args.json)
+    if not args.json:
+        _print_check(result)
 
 
 def cmd_project(args):
@@ -1814,21 +1843,7 @@ def cmd_file(args):
         if as_json:
             return
         print(f"File:      {result['path']}")
-        print(f"Status:    {result['status']}")
-        print(f"Objects:   {result['objects_checked']}")
-        print(f"Clashes:   {result['clash_count']}")
-        for c in result["clashes"]:
-            print(f"  {c['depth_mm']:>7} mm  {c['a']}  <>  {c['b']}")
-        print(f"Floating:  {result['floating_count']}")
-        for f in result["floating"]:
-            gap = f"{f['gap_below_mm']} mm" if f["gap_below_mm"] is not None else "nothing below"
-            more = f" and {f['object_count'] - 1} more" if f["object_count"] > 1 else ""
-            print(f"  {gap:>10}  {f['objects'][0]}{more}")
-        print(f"Hovering:  {result['hovering_count']}")
-        for h in result["hovering"]:
-            print(f"  {h['gap_mm']:>7} mm  {h['object']}  above  {h['above']}")
-        for note in result.get("notes", []):
-            print(f"Note:      {note}")
+        _print_check(result)
         return
 
     if subcmd == "walk":

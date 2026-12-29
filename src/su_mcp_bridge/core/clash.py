@@ -1,7 +1,7 @@
 """core/clash.py — Python-side clash analysis with rule-based checks.
 
-Complements the Ruby AABB clash detection with higher-level rules
-that analyze the building model semantically.
+Rules on the result of query.deep_scan. No tool uses this module: detect_clashes
+and file_check compare the real solids, see file_check.py.
 """
 
 from __future__ import annotations

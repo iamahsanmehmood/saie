@@ -56,7 +56,7 @@ saie verify W1 W2 DOOR_1 SLAB_GF
 ```
 
 ### `saie clash`
-Run AABB clash detection (`query.clash_detect`, tolerance 1.0 mm) across all tracked entities.
+Find overlapping, floating and hovering objects in the open model. Saves a temporary copy, checks it like [`saie file check`](#file-mode-commands-no-sketchup-needed) with the same options and result, and deletes it. The open model is not changed.
 
 ---
 

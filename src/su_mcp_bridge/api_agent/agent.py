@@ -363,11 +363,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "detect_clashes",
-        "description": "Detect geometric clashes (AABB overlaps) between tracked entities.",
+        "description": "Find overlapping, floating and hovering objects in the open model. "
+        "Compares the real solids of all visible objects.",
         "input_schema": {
             "type": "object",
             "properties": {
-                "tolerance_mm": {"type": "number", "default": 1.0},
+                "tolerance_mm": {"type": "number", "default": 5.0},
+                "ignore_tags": {"type": "array", "items": {"type": "string"}},
             },
             "required": [],
         },
@@ -436,7 +438,7 @@ _TOOL_TO_METHOD: dict[str, str] = {
     "capture_canonical": "view.capture_canonical",
     "parse_dxf_plan": "local.parse_dxf_plan",
     "deep_scan": "query.deep_scan",
-    "detect_clashes": "query.clash_detect",
+    "detect_clashes": "local.detect_clashes",
     "save_file": "lifecycle.save",
     "model_info": "lifecycle.model_info",
     "generate_walkthrough": "view.walkthrough",
@@ -561,6 +563,11 @@ class BuilderAgent:
                     return json.dumps(
                         {"status": "parsed", "wall_count": len(walls), "walls": walls}, indent=2
                     )
+                if method == "local.detect_clashes":
+                    from su_mcp_bridge.core.live_check import detect_clashes
+
+                    result = detect_clashes(self._bridge.send_request, **tool_input)
+                    return json.dumps(result, indent=2)
                 return json.dumps({"error": f"Unknown local method {method}"})
 
             result = self._bridge.send_request(method, tool_input)

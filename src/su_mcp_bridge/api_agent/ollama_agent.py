@@ -272,7 +272,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "detect_clashes",
-            "description": "Detect geometric clashes between tracked entities.",
+            "description": "Find overlapping, floating and hovering objects in the open model.",
             "parameters": {
                 "type": "object",
                 "properties": {"tolerance_mm": {"type": "number"}},
@@ -337,7 +337,7 @@ _TOOL_TO_METHOD: dict[str, str] = {
     "parse_dxf_plan": "local.parse_dxf_plan",
     "list_layers": "query.list_layers",
     "deep_scan": "query.deep_scan",
-    "detect_clashes": "query.clash_detect",
+    "detect_clashes": "local.detect_clashes",
     "save_file": "lifecycle.save",
     "model_info": "lifecycle.model_info",
     "generate_walkthrough": "view.walkthrough",
@@ -420,6 +420,11 @@ class OllamaAgent:
                     return json.dumps(
                         {"status": "parsed", "wall_count": len(walls), "walls": walls}, indent=2
                     )
+                if method == "local.detect_clashes":
+                    from su_mcp_bridge.core.live_check import detect_clashes
+
+                    result = detect_clashes(self._bridge.send_request, **tool_input)
+                    return json.dumps(result, indent=2)
                 return json.dumps({"error": f"Unknown local method {method}"})
 
             result = self._bridge.send_request(method, tool_input)

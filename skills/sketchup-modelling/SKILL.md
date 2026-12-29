@@ -100,7 +100,7 @@ SAIE has **two operating modes**. Pick the right one before calling any tool:
 - **Creating, modifying, or deleting geometry** in SketchUp (`create_wall`, `cut_opening`, `cut_openings`, `create_slab`, `create_roof`, `place_component`, `create_primitive`, `batch_operations`, `upsert_material`, `upsert_layer`, `undo`).
 - **Controlling the camera, selection, or isolation** (`orbit_view`, `zoom_extents`, `set_camera`, `select_entity`, `isolate_entity`, `show_all`).
 - **Seeing the model visually** (`view_snapshot` for inline AI inspection, `capture_view`, `capture_canonical`, `capture_hq_render`, `start_live_view`, `generate_walkthrough`).
-- **Reading/writing live BIM attributes or running AABB clash detection** (`set_entity_attribute`, `set_entity_attributes_bulk`, `find_entities_by_attribute`, `detect_clashes`).
+- **Reading/writing live BIM attributes or checking the open model for clashes** (`set_entity_attribute`, `set_entity_attributes_bulk`, `find_entities_by_attribute`, `detect_clashes`).
 - **Verifying what you built directly from the saved `.skp` bytes** (`verify_saved`: saves a temporary `.skp` copy through the bridge, parses it with OpenSKP, and compares placed definition counts, materials, tags, and bounds within a tolerance).
 - **Saving or opening files inside SketchUp** (`new_file`, `open_file`, `save_file`, `save_as`).
 

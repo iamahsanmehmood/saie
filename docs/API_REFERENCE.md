@@ -113,7 +113,6 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `query.deep_scan` | `limit?, offset?, include_attrs?, type_filter?` | `{definitions[], entities[], summary{}, page{}}` |
 | `query.entity` | `ai_id` | `{ai_id, guid, type, layer, bounds, wall_spec, openings_spec, roof_spec, component_spec}` |
 | `query.verify` | `expected_ids[]` | `{found[], missing[], orphans[], divergences, status}` |
-| `query.clash_detect` | `tolerance_mm?, ignore_pairs?` | `{clashes[], total, status, entities_checked}` |
 | `query.cache_stats` | — | `{total_tracked, purged_orphans, ...}` |
 | `query.attr.get` | `ai_id, dict_name, key?` | `{ai_id, dict_name, key?, value? \| data?}` |
 | `query.attr.list` | `ai_id` | `{ai_id, dictionaries[]}` |
