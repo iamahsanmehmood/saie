@@ -96,7 +96,7 @@ https://github.com/user-attachments/assets/2b38c108-3a05-417a-89bd-c0db39dc8ae9
 | **Convert** | GLB, OBJ, STL, PLY, IFC, DAE, KMZ, DXF and JSON |
 | **Work live in SketchUp 2025** | Walls, openings, roofs, clash detection and views in an open SketchUp window |
 
-It registers **98** MCP tools and **27** commands. Every one is described in [What SAIE can do, in detail](docs/CAPABILITIES.md). File reading and writing is done by [OpenSKP](https://github.com/iamahsanmehmood/openskp).
+It registers **99** MCP tools and **27** commands. Every one is described in [What SAIE can do, in detail](docs/CAPABILITIES.md). File reading and writing is done by [OpenSKP](https://github.com/iamahsanmehmood/openskp).
 
 ---
 
@@ -170,17 +170,17 @@ The live mode was made and tested on SketchUp 2025. SketchUp 2024 and 2026 have 
 
 ---
 
-## MCP Tools (98)
+## MCP Tools (99)
 
-The MCP server registers **98** tools:
+The MCP server registers **99** tools:
 
-**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 98 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
+**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 99 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
 
 <details>
-<summary>All 98 tools by name</summary>
+<summary>All 99 tools by name</summary>
 
 **File mode (offline `.skp`, works without SketchUp)**
-`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_scrub` `file_build` `file_import_mesh` `file_view` `file_check` `file_walk`
+`file_info` `file_tree` `file_inspect` `file_quantities` `file_export` `file_provenance` `file_compare` `file_edit` `file_scrub` `file_build` `file_import_mesh` `file_view` `file_check` `file_walk`
 
 **Component library & CC0 public assets (works without SketchUp)**
 `library_index` `library_search` `asset_search` `asset_fetch`
@@ -232,7 +232,7 @@ Full tool reference with parameters and defaults: [docs/MCP_TOOLS.md](docs/MCP_T
 
 - **Localhost only:** both the Ruby WebSocket bridge (`127.0.0.1:9876`) and MJPEG live-view server (`127.0.0.1:9877`) bind to loopback only. Auth token enforcement is not implemented yet, so keep both ports local.
 - **Raw Ruby disabled by default:** `execute_ruby` / `ops.execute_ruby` refuse calls unless explicitly enabled via `saie.toml` or `SAIE_EXPERIMENTAL_ENABLE_RAW_RUBY_EXEC=true`.
-- **Offline overwrite behavior:** `file_build` and `file_import_mesh` refuse to overwrite an existing output file unless `overwrite=true` / `--overwrite` is passed. `file_scrub` and `file_export` never modify the input `.skp`, but both replace an existing file at the output path without prompting (`saie file export` has no `--overwrite` flag).
+- **Offline overwrite behavior:** `file_build`, `file_edit` and `file_import_mesh` refuse to overwrite an existing output file unless `overwrite=true` / `--overwrite` is passed. `file_scrub` and `file_export` never modify the input `.skp`, but both replace an existing file at the output path without prompting (`saie file export` has no `--overwrite` flag).
 
 </details>
 
@@ -247,7 +247,7 @@ Full tool reference with parameters and defaults: [docs/MCP_TOOLS.md](docs/MCP_T
 |---|---|
 | [docs/CAPABILITIES.md](docs/CAPABILITIES.md) | Everything SAIE can do, tool by tool, with a worked example |
 | [AGENTS.md](AGENTS.md) | 7-skill index and mandatory `project-intake` workflow |
-| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 98 MCP tools with parameters and defaults |
+| [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 99 MCP tools with parameters and defaults |
 | [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 27 `saie` / `sb` subcommands |
 | [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder and optional external generator licence boundaries (Sculta, `manifold3d`, `build123d`) |

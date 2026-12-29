@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **98** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **99** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `file_walk`, `drawing_read`, `drawing_view`, `drawing_compare`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_edit`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `file_walk`, `drawing_read`, `drawing_view`, `drawing_compare`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -13,7 +13,7 @@ All linear dimensions are in **millimeters**.
 
 ## The Short List
 
-By default an AI sees 20 tools instead of 98, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+By default an AI sees 20 tools instead of 99, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
 
 | Listed | For |
 |---|---|
@@ -25,7 +25,7 @@ By default an AI sees 20 tools instead of 98, which takes about 8,000 tokens ins
 | `sketchup_edit` (29) | `build_live`, `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
 | `check` (9) | `file_check`, `file_walk`, `drawing_compare`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
 | `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
-| `file_more` (6) | `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
+| `file_more` (7) | `file_edit`, `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
 
 A group takes the name of an `action` and its values in `args`:
 
@@ -35,7 +35,7 @@ A group takes the name of an `action` and its values in `args`:
 
 Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
 
-`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 98 tools instead of the groups. Each of the 98 also answers to its own name when it is not listed.
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 99 tools instead of the groups. Each of the 99 also answers to its own name when it is not listed.
 
 If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
@@ -473,6 +473,36 @@ Also `definitions` (`added`, `removed`, `changed` down to single faces and edges
 | `tolerance_mm` | float | `0.01` | Linear tolerance in mm for places, bounds and edge lengths |
 | `area_tolerance_m2` | float | `1e-5` | Area tolerance in m² for face-area comparisons |
 | `max_results` | int | `100` | Most parts listed per kind of change; the counts are always complete |
+
+### `file_edit(path, out_path, edits, overwrite=False, dry_run=False)`
+Change parts of an existing `.skp` into a **new** file. Everything else is copied as it is, also what SAIE cannot read. The new file is kept only when a comparison finds the wanted changes in it and no others; otherwise you get an error and no file.
+
+`edits` is a list. Each entry names a part and says what to do with it:
+
+| Key | Value |
+|---|---|
+| `part` | *(required)* The name of a part or its component, or its path from `file_tree`, such as `"Bay 1 / Post"` |
+| `near` | `[x, y, z]`: of several parts with this name, the one whose origin is nearest |
+| `all` | `true`: all parts with this name |
+| `in_all_copies` | `true`: needed for a part inside a component that is placed more than once, because every copy changes |
+| `move` | `[x, y, z]`: by so many mm |
+| `move_to` | `[x, y, z]`: its origin goes there |
+| `turn` | `{"angle_deg": 90, "axis": [0, 0, 1], "about": [x, y, z]}`; without `axis` around a vertical one, without `about` around the middle of the part |
+| `rename` | The new name; `""` takes it away |
+| `material`, `tag` | A name that is in the file; `null` takes it away |
+| `delete` | `true`; cannot be combined with other changes |
+
+Points and directions are in the axes of the model, in mm. A turn comes before a move. Several entries for one part add up. All parts are looked up in the file as it was, so a renamed part keeps its old name for the rest of the list.
+
+The answer has `changes` (every part that was changed or removed, with the values before and after), `everything_else`, `not_compared` and `notes`, for example when a new material does not show because the faces have their own. For files of SketchUp 2021 and later; older ones are refused. See [LIMITATIONS](LIMITATIONS.md).
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | The `.skp` file to read. It is never changed |
+| `out_path` | str | *(required)* | The new `.skp` file |
+| `edits` | list[dict] | *(required)* | See above |
+| `overwrite` | bool | `False` | Replace `out_path` when it exists |
+| `dry_run` | bool | `False` | Do everything, comparison included, but keep no file |
 
 ### `file_scrub(path, out_path="", dry_run=False, remove=None, keep=None)`
 Scrub provenance metadata from a `.skp` file into a **new** output file via `openskp.scrub()`. Strictly refuses to overwrite the input file (`out_path` must differ from `path`, enforced even when `dry_run=True`).

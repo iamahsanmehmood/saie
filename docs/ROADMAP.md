@@ -18,10 +18,14 @@ A claim about the live mode is called tested only when it is listed here.
 
 ## New abilities, in this order
 
-1. **Change an existing `.skp`** into a new file: move, delete, rename, and change material and tag, with the proof from `file_compare`.
-2. **Does the frame fit the building?** Compare a framing model with the walls and openings that it belongs to.
-3. **A faster `file_check`** on large models, without losing a finding.
-4. **One command for live tests** in SketchUp 2025, with a report and pictures, so that a claim about the live mode can be tried again at any time.
+1. **Does the frame fit the building?** Compare a framing model with the walls and openings that it belongs to.
+2. **A faster `file_check`** on large models, without losing a finding.
+3. **One command for live tests** in SketchUp 2025, with a report and pictures, so that a claim about the live mode can be tried again at any time.
+
+## Needed from OpenSKP
+
+- **A public function to change placed parts** in a SketchUp 2021+ file: name, place, material and tag, and deleting a part together with its place in the drawing order, in scenes that hide it and in glue pairs. `file_edit` does this now with parts of OpenSKP that are not meant for others (`_vff_writer.tlv`, `scrub`), so a new OpenSKP version can break it.
+- **The real id of Layer0.** `layers_by_id` lists it under 1 even when the file has another id for it. A file that refers to an id that is not there is refused by SketchUp as "Unexpected file format".
 
 ## Release
 

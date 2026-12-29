@@ -187,6 +187,9 @@ Find objects that overlap, objects that float and walls that hover, in a saved f
 ### `saie file compare <path_a> <path_b> [--tolerance-mm 0.01] [--area-tolerance-m2 1e-5] [--max-results 100] [--json]`
 Compare two `.skp` files by names and content (never internal IDs). Lists every placed part that was added, removed, moved, turned, renamed, hidden, or got another tag, material or attributes. Also scenes, definitions added/removed/changed, placed instance counts per definition, materials and colors, tags, total face area per material and per tag, and world bounds.
 
+### `saie file edit <path> <out_path> <edits.json> [--overwrite] [--dry-run] [--json]`
+Move, turn, rename, repaint, retag or delete parts of a `.skp`, always into a **new** file. `edits.json` holds a list such as `[{"part": "Post 3", "move": [500, 0, 0]}, {"part": "Shed", "delete": true}]`; `-` reads it from standard input. All keys are in [MCP_TOOLS](MCP_TOOLS.md). The new file is kept only when a comparison finds the wanted changes in it and no others.
+
 ### `saie file scrub <path> [out_path] [--dry-run] [--remove CAT ...] [--keep CAT ...] [--json]`
 Preview (`--dry-run`) or scrub provenance metadata into a **new** `.skp` file via `openskp.scrub()` without ever overwriting `<path>`. Default categories are `contributor`, `paths`, and `definition-load-times`; pass `--remove all` or specific optional categories (`location`, `history`, `guids`, `plugin-dictionaries`, `warehouse`) as needed.
 
