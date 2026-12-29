@@ -104,16 +104,18 @@ saie walkthrough orbit --frames 60 --fps 24 -r high -d ./out
 ### `saie save [path]`
 Save the active model (auto-routes to active project `model/` folder when `path` is omitted).
 
-### `saie new`
+### `saie new [--discard-changes]`
 Create a new empty SketchUp model.
 
-### `saie open <path>`
+### `saie open <path> [--discard-changes]`
 Open an existing `.skp` file in SketchUp.
+
+With unsaved changes in the open model, `new`, `open`, and `sketchup stop` and `restart` do nothing and end with exit code 1. Save first (`saie save`), or give the changes up with `--discard-changes`. SAIE never writes your file by itself.
 
 ### `saie clear`
 Delete all entities and reset the `ai_id` cache (`ops.clear_model`). One undo step; the file on disk is not touched.
 
-### `saie sketchup <start|stop|restart> [--file <path>]`
+### `saie sketchup <start|stop|restart> [--file <path>] [--discard-changes]`
 Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).
 
 ### `saie undo`

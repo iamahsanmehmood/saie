@@ -228,6 +228,65 @@ end
 check 'clear_model', SUMCPBridge::Ops::Capture.clear_model({}), { 'status' => 'cleared' }
 check 'clear_model does not save', $calls, %i[start clear commit]
 
+# --- Unsaved work is neither written nor lost without being told to -------------------
+SUMCPBridge::Logger = Class.new { def self.info(_text); end; def self.error(_text); end } unless defined?(SUMCPBridge::Logger)
+module Sketchup
+  class << self
+    attr_accessor :active_model, :platform
+    def open_file(path) = $calls << [:open, File.basename(path)]
+    def send_action(name) = $calls << name
+    def quit = $calls << :quit
+  end
+end
+module UI
+  def self.start_timer(_seconds, _repeat) = yield
+end
+source = File.read(File.join(ops, 'lifecycle.rb'), encoding: 'UTF-8').sub(/^require_relative.*$/, '')
+SUMCPBridge::Ops.send(:remove_const, :Lifecycle)
+eval(source)
+files = SUMCPBridge::Ops::Lifecycle
+# The new model of a SketchUp with an extension that changes every model at once
+class OpenModel
+  attr_reader :path, :entities
+  def initialize(path, parts, changed) = (@path, @entities, @changed = path, Array.new(parts), changed)
+  def modified? = @changed
+  def definitions = []
+  def pages = []
+  def materials = Class.new { def self.purge_unused = nil }
+  alias layers materials
+  alias styles materials
+  def close(ignore) = ($calls << [:close, ignore]; Sketchup.active_model = OpenModel.new('', 0, true))
+  def save(path = nil) = ($calls << [:save, path && File.basename(path)]; @changed = false; true)
+end
+before = Sketchup.active_model
+try = lambda do |platform, model, command, params = {}|
+  $calls = []
+  Sketchup.platform = platform
+  Sketchup.active_model = OpenModel.new(*model)
+  answer = files.send(command, params)
+  [answer['status'], $calls]
+end
+file = { 'path' => __FILE__ }
+drop = { 'discard_changes' => true }
+changed = ['house.skp', 3, true]
+empty = [[:close, true], [:save, 'saie_empty_model.skp']]
+check 'new with changes', try.call(:platform_win, changed, :new_file), ['unsaved_changes', []]
+check 'open with changes', try.call(:platform_win, changed, :open_file, file), ['unsaved_changes', []]
+check 'close with changes', try.call(:platform_win, changed, :close), ['unsaved_changes', []]
+check 'a drawing that was never saved', try.call(:platform_win, ['', 3, true], :open_file, file), ['unsaved_changes', []]
+check 'an empty new model holds nothing', try.call(:platform_win, ['', 0, true], :open_file, file),
+      ['opened', empty + [[:open, 'test_units.rb']]]
+check 'no changes', try.call(:platform_win, ['house.skp', 3, false], :open_file, file), ['opened', [[:open, 'test_units.rb']]]
+check 'new, changes given up', try.call(:platform_win, changed, :new_file, drop), ['new_file_created', [[:close, true]]]
+check 'open, changes given up', try.call(:platform_win, changed, :open_file, file.merge(drop)),
+      ['opened', empty + [[:open, 'test_units.rb']]]
+check 'close, changes given up', try.call(:platform_win, changed, :close, drop), ['closing', empty + [:quit]]
+check 'only true gives changes up', try.call(:platform_win, changed, :new_file, 'discard_changes' => 'no'), ['unsaved_changes', []]
+check 'the open file again', try.call(:platform_win, [__FILE__, 3, true], :open_file, file.merge(drop)), ['already_open', []]
+check 'a Mac opens a second window', try.call(:platform_osx, changed, :open_file, file), ['opened', [[:open, 'test_units.rb']]]
+check 'a Mac closes all windows', try.call(:platform_osx, changed, :close), ['unsaved_changes', []]
+Sketchup.active_model = before
+
 undo = SUMCPBridge::Undo
 steps = lambda do |&block|
   $calls = []

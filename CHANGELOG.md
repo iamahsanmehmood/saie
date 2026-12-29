@@ -37,6 +37,12 @@ All notable changes to this project will be documented in this file.
 ### Fixed — `clear_model` Hung, and Wrote Over Your File
 - **`clear_model` no longer saves first.** It wrote the open model over its file without being asked, and SketchUp could stop there with its question "Purge Unused?", so the command never answered. Clearing is one undo step: `undo` brings everything back.
 
+### Fixed — Opening, Starting and Closing Leave Unsaved Work Alone
+- **`new_file`, `open_file`, `saie sketchup stop` and `restart` no longer save the open model over its file** without asking, or lose a model that was never saved. With unsaved changes they do nothing and say so. `discard_changes` (`--discard-changes`) gives the changes up; the file on disk keeps its last saved state.
+- **SketchUp no longer stops with a question there.** Before, "Purge Unused?" or "Save changes?" kept the command waiting.
+- **`saie sketchup restart` starts nothing while the old SketchUp is still open.**
+- Some extensions change every model as it opens. SketchUp then reports unsaved changes in a file that nobody touched, and the message says that this can be the reason.
+
 ### Changed — "Check After Building" Means the Strongest Checks
 - `AGENTS.md` and the server's instructions name `file_check` (without left-out tags), `file_walk` for every building with a stair, `drawing_compare`, and pictures that were looked at. Before, an agent that read only `AGENTS.md` did not learn about them.
 

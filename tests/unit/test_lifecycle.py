@@ -113,3 +113,102 @@ def test_start_says_whether_sketchup_is_ready(
     assert "Welcome window" in said.out
     assert ("PID 7" in said.out) is answers
     assert ("does not answer yet" in said.err) is not answers
+
+
+UNSAVED = {
+    "status": "unsaved_changes",
+    "path": "house.skp",
+    "error": "house.skp ... discard_changes",
+}
+
+
+class Plugin:
+    """Stands in for the plugin: refuses while there are unsaved changes, as lifecycle.rb does."""
+
+    def __init__(self, **_kwargs: object):
+        self.asked: list[tuple[str, dict]] = []
+
+    def connect(self) -> None: ...
+
+    def disconnect(self) -> None: ...
+
+    def send_request(self, method: str, params: dict | None = None, **_kwargs: object) -> dict:
+        self.asked.append((method, params or {}))
+        return {"status": "done"} if (params or {}).get("discard_changes") is True else UNSAVED
+
+
+@pytest.fixture
+def plugin(programs: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Plugin:
+    from su_mcp_bridge.mcp_server import server
+    from su_mcp_bridge.transport import ws_client
+
+    _install(programs / "SketchUp" / "SketchUp 2025" / "SketchUp")
+    one = Plugin()
+    monkeypatch.setattr(ws_client, "SketchUpWSClient", lambda **_kwargs: one)
+    monkeypatch.setattr(server, "_get_client", lambda: one)
+    monkeypatch.setattr(lifecycle.time, "sleep", lambda _seconds: None)
+    return one
+
+
+COMMANDS = [
+    (["new"], "lifecycle.new"),
+    (["open", "b.skp"], "lifecycle.open"),
+    (["sketchup", "stop"], "lifecycle.close"),
+    (["sketchup", "restart"], "lifecycle.close"),
+]
+
+
+@pytest.mark.parametrize(("words", "method"), COMMANDS)
+def test_unsaved_changes_stop_the_command(
+    plugin: Plugin,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    words: list[str],
+    method: str,
+):
+    def never(*args: object, **kwargs: object):
+        raise AssertionError("nothing may be started")
+
+    monkeypatch.setattr(lifecycle.subprocess, "Popen", never)
+    monkeypatch.setattr("sys.argv", ["saie", *words])
+    with pytest.raises(SystemExit) as stop:
+        sb.main()
+    assert stop.value.code == 1
+    text = capsys.readouterr().err
+    assert "house.skp" in text and "--discard-changes" in text and "saie save" in text
+    assert [m for m, _ in plugin.asked] == [method]
+    assert plugin.asked[0][1]["discard_changes"] is False
+
+
+@pytest.mark.parametrize(("words", "method"), COMMANDS)
+def test_changes_are_given_up_only_when_asked(
+    plugin: Plugin, monkeypatch: pytest.MonkeyPatch, words: list[str], method: str
+):
+    monkeypatch.setattr(lifecycle, "start_sketchup", lambda *a, **k: None)
+    answers = iter([True, False, True])  # Still open, then gone, then the new one
+    monkeypatch.setattr(lifecycle, "bridge_is_up", lambda: next(answers))
+    monkeypatch.setattr("sys.argv", ["saie", *words, "--discard-changes"])
+    sb.main()
+    assert [(m, p["discard_changes"]) for m, p in plugin.asked] == [(method, True)]
+
+
+def test_restart_starts_nothing_while_sketchup_is_open(
+    plugin: Plugin, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(lifecycle, "start_sketchup", lambda *a, **k: pytest.fail("started"))
+    monkeypatch.setattr(lifecycle, "bridge_is_up", lambda: True)
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(lifecycle.time, "time", lambda: next(clock))
+    result = lifecycle.restart_sketchup(discard_changes=True)
+    assert result["restarted"] is False
+    assert "did not close" in result["close_result"]["error"]
+
+
+def test_the_mcp_tools_pass_the_refusal_on(plugin: Plugin):
+    from su_mcp_bridge.mcp_server import server
+
+    assert "unsaved_changes" in server.new_file()
+    assert "unsaved_changes" in server.open_file("b.skp")
+    assert "done" in server.new_file(discard_changes=True)
+    assert "done" in server.open_file("b.skp", discard_changes=True)
+    assert [p.get("discard_changes") for _, p in plugin.asked] == [False, False, True, True]

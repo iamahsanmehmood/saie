@@ -1472,20 +1472,25 @@ def save_as(path: str) -> str:
 
 
 @mcp.tool()
-def new_file() -> str:
-    """Create a new empty SketchUp model."""
-    result = _call("lifecycle.new")
+def new_file(discard_changes: bool = False) -> str:
+    """Create a new empty SketchUp model. Refused while the open model has unsaved changes.
+
+    Args:
+        discard_changes: Lose those changes. Only when the user said so.
+    """
+    result = _call("lifecycle.new", {"discard_changes": discard_changes})
     return json.dumps(result, indent=2)
 
 
 @mcp.tool()
-def open_file(path: str) -> str:
-    """Open an existing .skp file in SketchUp.
+def open_file(path: str, discard_changes: bool = False) -> str:
+    """Open an existing .skp file in SketchUp. Refused while the open model has unsaved changes.
 
     Args:
         path: Absolute path to the .skp file
+        discard_changes: Lose those changes. Only when the user said so.
     """
-    result = _call("lifecycle.open", {"path": path})
+    result = _call("lifecycle.open", {"path": path, "discard_changes": discard_changes})
     return json.dumps(result, indent=2)
 
 

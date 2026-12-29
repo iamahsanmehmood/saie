@@ -277,11 +277,11 @@ Parse a local 2D `.dxf` file using `ezdxf` and return wall creation dicts (`LINE
 
 ## Lifecycle & Project Management (9)
 
-### `new_file()`
-Create a new empty SketchUp model. Calls `lifecycle.new`.
+### `new_file(discard_changes=False)`
+Create a new empty SketchUp model. When the open model has changes that are not saved, nothing happens and the reply says so; `discard_changes` gives them up. Its file is never written. Calls `lifecycle.new`.
 
-### `open_file(path)`
-Open an existing `.skp` file in SketchUp. Calls `lifecycle.open`.
+### `open_file(path, discard_changes=False)`
+Open an existing `.skp` file in SketchUp. Unsaved changes are treated as in `new_file`. When the file is open already, the reply is `already_open` with `unsaved_changes`, and the file is not read again. Calls `lifecycle.open`.
 
 ### `save_file(path="")`
 Save the active model (auto-routes to active project's `model/` folder when `path` is empty). Calls `lifecycle.save`.
