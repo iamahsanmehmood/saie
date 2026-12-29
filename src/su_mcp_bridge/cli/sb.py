@@ -23,11 +23,11 @@ Usage:
     sb model-info                      Get model metadata
     sb project create|list|open|info   Project management
     sb file info|tree|inspect|quantities|export|provenance|compare|scrub|build|import-mesh|view ...
-                                       Offline .skp file mode (no SketchUp needed)
+                                       Offline .skp file mode (works without SketchUp)
     sb library index|search ...        Offline .skp component library index & search
     sb asset search|fetch ...          CC0 asset search & fetch (Poly Haven, ambientCG)
     sb check rules|stud-spacing|opening-clearances|framing-members|concrete|masonry ...
-                                       Offline construction rule checks (no SketchUp needed)
+                                       Offline construction rule checks (works without SketchUp)
     sb agent "Build a house"           Start the AI agent with a prompt
     sb agent                           Start interactive agent REPL
     sb mcp                             Start the MCP server (stdio)
@@ -198,14 +198,15 @@ def cmd_agent(args):
         model = args.model or "qwen2.5:7b"
         print(f"Using Ollama ({model}) — no API key needed")
         agent = OllamaAgent(model=model, verbose=True)
+        failures = ()
     else:
-        from su_mcp_bridge.api_agent.agent import BuilderAgent
+        from su_mcp_bridge.api_agent.agent import AgentError, BuilderAgent
 
+        failures = (AgentError,)
         try:
-            agent = BuilderAgent(
-                model=args.model or "claude-sonnet-4-20250514",
-                verbose=True,
-            )
+            agent = BuilderAgent(model=args.model, verbose=True)
+            model = agent.model
+            print(f"Using Anthropic ({model})")
         except OSError as e:
             print(f"ERROR: {e}")
             print("Tip: Use --provider ollama to use a local model instead.")
@@ -214,11 +215,18 @@ def cmd_agent(args):
     if args.prompt:
         # Single-shot mode
         prompt = " ".join(args.prompt)
-        agent.chat(prompt)
-        agent.disconnect()
+        try:
+            agent.chat(prompt)
+        except failures as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        finally:
+            agent.disconnect()
     else:
         # Interactive REPL
-        label = f"Ollama/{args.model or 'qwen2.5:7b'}" if provider == "ollama" else "Claude"
+        label = (
+            f"Ollama/{args.model or 'qwen2.5:7b'}" if provider == "ollama" else f"Claude/{model}"
+        )
         print(f"SketchUp AI Agent [{label}] (type 'quit' to exit)")
         print("-" * 40)
         try:
@@ -236,6 +244,9 @@ def cmd_agent(args):
                     print("[agent] Conversation reset.")
                     continue
                 agent.chat(user_input)
+        except failures as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
         except KeyboardInterrupt:
             print("\n[agent] Interrupted.")
         finally:
@@ -399,10 +410,10 @@ def build_parser() -> argparse.ArgumentParser:
     # undo
     sub.add_parser("undo", help="Trigger SketchUp undo")
 
-    # file (offline .skp file mode via OpenSKP — no SketchUp needed)
+    # file (offline .skp file mode via OpenSKP — works without SketchUp)
     p_file = sub.add_parser(
         "file",
-        help="Offline .skp inspection, takeoff, export, and provenance (no SketchUp needed)",
+        help="Offline .skp inspection, takeoff, export, and provenance (works without SketchUp)",
     )
     file_sub = p_file.add_subparsers(dest="file_command")
 
@@ -812,7 +823,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_f_view.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_lib = sub.add_parser(
-        "library", help="Offline .skp component library index and search (no SketchUp needed)"
+        "library", help="Offline .skp component library index and search (works without SketchUp)"
     )
     lib_sub = p_lib.add_subparsers(dest="library_command")
 
@@ -926,7 +937,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_chk = sub.add_parser(
         "check",
-        help="Offline construction rule checks against sourced public tables (no SketchUp needed)",
+        help="Offline construction rule checks against sourced public tables (works without SketchUp)",
     )
     chk_sub = p_chk.add_subparsers(dest="check_command")
 
@@ -1153,7 +1164,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_drw = sub.add_parser(
         "drawing",
-        help="Offline PDF and DXF drawing file reader (no SketchUp needed)",
+        help="Offline PDF and DXF drawing file reader (works without SketchUp)",
     )
     drw_sub = p_drw.add_subparsers(dest="drawing_command")
 
@@ -1432,17 +1443,38 @@ def cmd_render(args):
 
 def cmd_sketchup(args):
     """SketchUp lifecycle management."""
-    from su_mcp_bridge.core.lifecycle import close_sketchup, restart_sketchup, start_sketchup
+    from su_mcp_bridge.core.lifecycle import (
+        SketchUpNotFound,
+        bridge_is_up,
+        close_sketchup,
+        restart_sketchup,
+        start_sketchup,
+    )
+
+    def say_when_not_ready():
+        if bridge_is_up():
+            return
+        print(
+            "ERROR: SketchUp was started, but its SAIE plugin does not answer yet. SketchUp may be "
+            "waiting in a window of its own: choose a template in its Welcome window, or answer its "
+            "question about the file. Then try: saie ping",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     action = args.action
+    if action in ("start", "restart") and not args.file:
+        print("SketchUp opens its Welcome window. Choose a template there; SAIE waits for it.")
     if action == "start":
         filepath = args.file or ""
         print("Starting SketchUp...")
-        proc = start_sketchup(filepath, wait_for_bridge=True, timeout=30)
-        if proc:
-            print(f"SketchUp started (PID {proc.pid})")
-        else:
-            print("Failed to start SketchUp (executable not found)")
+        try:
+            proc = start_sketchup(filepath, wait_for_bridge=True)
+        except SketchUpNotFound as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+        say_when_not_ready()
+        print(f"SketchUp started (PID {proc.pid})")
     elif action == "stop":
         print("Stopping SketchUp...")
         result = close_sketchup()
@@ -1450,8 +1482,13 @@ def cmd_sketchup(args):
     elif action == "restart":
         filepath = args.file or ""
         print("Restarting SketchUp...")
-        result = restart_sketchup(filepath, timeout=30)
+        try:
+            result = restart_sketchup(filepath)
+        except SketchUpNotFound as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
         print(f"Close: {result.get('close_result', {}).get('status', '?')}")
+        say_when_not_ready()
         print(f"Restarted: {result.get('restarted', False)}")
 
 
@@ -1573,7 +1610,7 @@ def _emit_file_result(result: dict, as_json: bool) -> None:
 
 
 def cmd_file(args):
-    """Offline .skp file mode commands via OpenSKP (no SketchUp needed)."""
+    """Offline .skp file mode commands via OpenSKP (works without SketchUp)."""
     from su_mcp_bridge.core.file_mode import (
         file_build,
         file_compare,
@@ -2067,7 +2104,7 @@ def cmd_file(args):
 
 
 def cmd_library(args):
-    """Offline .skp component library index and search (no SketchUp needed)."""
+    """Offline .skp component library index and search (works without SketchUp)."""
     from su_mcp_bridge.core.library import library_index, library_search
 
     subcmd = getattr(args, "library_command", None)
@@ -2457,7 +2494,7 @@ def _cmd_drawing_picture(args, as_json: bool) -> None:
 
 
 def cmd_drawing(args):
-    """Offline PDF and DXF drawing file reader (no SketchUp needed)."""
+    """Offline PDF and DXF drawing file reader (works without SketchUp)."""
     from su_mcp_bridge.core.drawing_read import drawing_read
 
     subcmd = getattr(args, "drawing_command", None)
