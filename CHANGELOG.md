@@ -6,9 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
-### Fixed — An Old Plugin With a New Package
-- **The plugin and the Python package compare a protocol number on every connection.** Both said 1.0.0, although an old plugin reads inches where the package sends millimetres. If the numbers differ, no command is sent, and the message says which of the two to update and how. The plugin checks too, so an old package cannot change a model through a new plugin.
-- **After this update, install the plugin again** (`scripts/install_plugin.ps1` or `.sh`) and open SketchUp again. A program of your own that talks to the plugin has to send `"protocol_version": 2` with every request.
+### Fixed — The Checks Say What They Left Out
+- **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.
+- **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
+- **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
 
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
@@ -30,6 +31,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added — A Warning When a Model Is Heavy to Draw
 - **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
+
+### Fixed — An Old Plugin With a New Package
+- **The plugin and the Python package compare a protocol number on every connection.** Both said 1.0.0, although an old plugin reads inches where the package sends millimetres. If the numbers differ, no command is sent, and the message says which of the two to update and how. The plugin checks too, so an old package cannot change a model through a new plugin.
+- **After this update, install the plugin again** (`scripts/install_plugin.ps1` or `.sh`) and open SketchUp again. A program of your own that talks to the plugin has to send `"protocol_version": 2` with every request.
 
 ### Added — Walk Through a Model (`file_walk`), and Storeys That Hover
 - **New MCP tool `file_walk`** (in the group `check`) and `saie file walk <path>`, without SketchUp: finds every stair of a `.skp` file, whatever made it, and walks it from the floor below to the floor above. It reports a hole where the stair arrives, a wall or a chimney in the way, too little headroom and unequal steps. Own lines, for example from the entrance to every room, go through `walks`.

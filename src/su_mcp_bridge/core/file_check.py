@@ -82,7 +82,8 @@ class _Object:
         self.hi = np.max([b.hi for b in bodies], axis=0)
 
 
-def _collect_objects(model: Any) -> list[_Object]:
+def _collect_objects(model: Any, hidden: set[str] | None = None) -> list[_Object]:
+    """The visible objects of a model. The paths of hidden ones are added to *hidden*."""
     meshes: dict[int, tuple[np.ndarray, bool] | None] = {}
 
     def local_mesh(defn: Any) -> tuple[np.ndarray, bool] | None:
@@ -106,20 +107,23 @@ def _collect_objects(model: Any) -> list[_Object]:
 
     def children(defn: Any, matrix: tuple[float, ...], tag: str, path: str):
         for inst, child, child_path in _build_unique_child_paths(defn.instances, model, path):
-            if not getattr(inst, "hidden", False):
-                yield (
-                    inst,
-                    child,
-                    _multiply_matrices(matrix, _normalize_matrix(inst.matrix)),
-                    _effective_tag(_entity_tag_str(inst), tag),
-                    child_path,
-                )
+            if getattr(inst, "hidden", False):
+                if hidden is not None:
+                    hidden.add(child_path)
+                continue
+            yield (
+                inst,
+                child,
+                _multiply_matrices(matrix, _normalize_matrix(inst.matrix)),
+                _effective_tag(_entity_tag_str(inst), tag),
+                child_path,
+            )
 
-    def all_bodies(defn: Any, matrix: tuple[float, ...]) -> list[_Body]:
+    def all_bodies(defn: Any, matrix: tuple[float, ...], path: str) -> list[_Body]:
         own = body(defn, matrix)
         found = [own] if own is not None else []
-        for _inst, child, child_matrix, _tag, _path in children(defn, matrix, "", ""):
-            found.extend(all_bodies(child, child_matrix))
+        for _inst, child, child_matrix, _tag, child_path in children(defn, matrix, "", path):
+            found.extend(all_bodies(child, child_matrix, child_path))
         return found
 
     objects: list[_Object] = []
@@ -130,7 +134,7 @@ def _collect_objects(model: Any) -> list[_Object]:
             objects.append(_Object(path or "(loose geometry)", tag, [own]))
         for inst, child, child_matrix, child_tag, child_path in children(defn, matrix, tag, path):
             if _instance_kind(inst, child) == "component":
-                bodies = all_bodies(child, child_matrix)
+                bodies = all_bodies(child, child_matrix, child_path)
                 if not bodies:
                     continue
                 whole = _Object(child_path, child_tag, bodies)
@@ -486,12 +490,40 @@ def _gap_below(
     return (None if best is None else round(best, 1)), below
 
 
-def _hovering(objects: list[_Object], skip: list[bool], tol: float) -> list[dict[str, Any]]:
+def _ignored_objects(
+    model: Any, objects: list[_Object], ignore_tags: list[str] | None
+) -> tuple[list[bool], dict[str, int], list[str]]:
+    """Which objects have an ignored tag, how many each of these tags has, and notes about them."""
+    wanted = {t.strip().lower() for t in ignore_tags or []}
+    names = {layer.name.strip().lower(): layer.name for layer in model.layers}
+    ignored = [o.tag.strip().lower() in wanted for o in objects]
+    tags = dict(Counter(o.tag for o, out in zip(objects, ignored, strict=True) if out))
+    notes = []
+    if unknown := sorted(wanted - set(names)):
+        notes.append(f"No such tag: {', '.join(unknown)}")
+    used = {t.strip().lower() for t in tags}
+    if unused := sorted(names[t] for t in (wanted & set(names)) - used):
+        notes.append(
+            f"No object has the tag {', '.join(unused)}, so nothing was ignored for it. "
+            "A tag on a part inside an object does not count."
+        )
+    return ignored, tags, notes
+
+
+def _count(number: int, one: str, more: str = "") -> str:
+    return f"{number} {one if number == 1 else more or one + 's'}"
+
+
+def _tags(tags: dict[str, int]) -> str:
+    return f"{'tag' if len(tags) == 1 else 'tags'} {', '.join(sorted(tags))}"
+
+
+def _hovering(objects: list[_Object], tol: float) -> list[dict[str, Any]]:
     """Tall, heavy objects with nothing under them but a gap."""
     places, owner = [], []
     random = np.random.default_rng(1)
     for i, item in enumerate(objects):
-        if skip[i] or item.hi[2] - item.lo[2] < _HOVER_HEIGHT_MM:
+        if item.hi[2] - item.lo[2] < _HOVER_HEIGHT_MM:
             continue
         tris = np.concatenate([b.tris for b in item.bodies])
         cross = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
@@ -537,6 +569,7 @@ def _hovering(objects: list[_Object], skip: list[bool], tol: float) -> list[dict
             continue
         found.append(
             {
+                "index": int(i),
                 "object": item.path,
                 "tag": item.tag,
                 "gap_mm": round(float(np.median(gap[mine][near])), 1),
@@ -565,9 +598,15 @@ def file_check(
         Overlaps up to this depth and gaps up to this width are accepted (default 5 mm). The
         depth of a thin part that goes through another one is how far it has to move to be clear.
     ignore_tags:
-        Tags whose objects are not reported. They still support other objects.
+        Tags whose objects are not reported. They still support other objects. The reply names
+        these tags under ``ignored``, with the number of objects and of findings left out.
     max_results:
         Longest list returned, worst first (default 50). The counts are always complete.
+
+    ``status`` is ``ok`` only when everything was checked and nothing was found. Otherwise it is
+    ``issues_found``, ``issues_ignored`` (the only findings are at ignored tags),
+    ``partly_checked`` (nothing found, but hidden objects or open bodies were not checked) or
+    ``nothing_checked`` (no object in the file).
     """
     import shapely
 
@@ -582,10 +621,9 @@ def file_check(
         return err or {"error": f"Failed to parse {path}"}
 
     tol = float(tolerance_mm)
-    ignored = {t.strip().lower() for t in ignore_tags or []}
-    unknown = ignored - {layer.name.strip().lower() for layer in model.layers}
-    objects = _collect_objects(model)
-    skip = [o.tag.strip().lower() in ignored for o in objects]
+    hidden: set[str] = set()
+    objects = _collect_objects(model, hidden)
+    ignored, tags, tag_notes = _ignored_objects(model, objects, ignore_tags)
     boxes = shapely.box(
         [o.lo[0] - tol for o in objects],
         [o.lo[1] - tol for o in objects],
@@ -600,21 +638,22 @@ def file_check(
             i = parent[i]
         return i
 
+    # Objects with an ignored tag are checked too, so that the reply can say what it leaves out
     clashes: list[dict[str, Any]] = []
+    clashes_ignored: list[dict[str, Any]] = []
     touching: list[tuple[int, int]] = []
     first, second = shapely.STRtree(boxes).query(boxes) if objects else ([], [])
     for i, j in zip(first, second, strict=True):
         a, b = objects[i], objects[j]
         if i >= j or a.lo[2] > b.hi[2] + tol or b.lo[2] > a.hi[2] + tol:
             continue
-        found = None
-        if not (skip[i] or skip[j]):
-            found = _clash(a, b, tol)
+        found = _clash(a, b, tol)
         if found is None:
             touching.append((i, j))
             continue
         parent[find(i)] = find(j)
-        clashes.append({"a": a.path, "tag_a": a.tag, "b": b.path, "tag_b": b.tag, **found})
+        clash = {"a": a.path, "tag_a": a.tag, "b": b.path, "tag_b": b.tag, **found}
+        (clashes_ignored if ignored[i] or ignored[j] else clashes).append(clash)
     for i, j in touching:
         if find(i) != find(j) and _touch(objects[i], objects[j], tol):
             parent[find(i)] = find(j)
@@ -623,12 +662,16 @@ def file_check(
     for i in range(len(objects)):
         groups.setdefault(find(i), []).append(i)
     floating: list[dict[str, Any]] = []
+    floating_ignored = 0
     if groups:
         main = max(groups.values(), key=len)
         ground = min(objects[i].lo[2] for i in main)
         for group in groups.values():
             bottom = min(float(objects[i].lo[2]) for i in group)
-            if group is main or bottom <= ground + tol or all(skip[i] for i in group):
+            if group is main or bottom <= ground + tol:
+                continue
+            if all(ignored[i] for i in group):
+                floating_ignored += 1
                 continue
             gap, below = _gap_below(group, objects, bottom)
             lo = np.min([objects[i].lo for i in group], axis=0)
@@ -646,16 +689,34 @@ def file_check(
 
     clashes.sort(key=lambda c: -c["depth_mm"])
     floating.sort(key=lambda f: -(f["gap_below_mm"] or 0))
-    hovering = _hovering(objects, skip, tol)
-    by_tags = Counter(" / ".join(sorted((c["tag_a"], c["tag_b"]))) for c in clashes)
+    hovering, hovering_ignored = [], 0
+    for item in _hovering(objects, tol):
+        if ignored[item.pop("index")]:
+            hovering_ignored += 1
+        else:
+            hovering.append(item)
+
+    def by_tags(items: list[dict[str, Any]]) -> dict[str, int]:
+        pairs = Counter(" / ".join(sorted((c["tag_a"], c["tag_b"]))) for c in items)
+        return dict(pairs.most_common())
+
+    left_out = len(clashes_ignored) + floating_ignored + hovering_ignored
     open_bodies = sum(any(not b.closed for b in o.bodies) for o in objects)
+    if clashes or floating or hovering:
+        status = "issues_found"
+    elif left_out:
+        status = "issues_ignored"
+    elif not objects:
+        status = "nothing_checked"
+    else:
+        status = "partly_checked" if open_bodies or hidden else "ok"
     result: dict[str, Any] = {
-        "status": "ok" if not (clashes or floating or hovering) else "issues_found",
+        "status": status,
         "path": str(resolved),
         "tolerance_mm": tol,
-        "objects_checked": len(objects),
+        "objects_checked": len(objects) - sum(ignored),
         "clash_count": len(clashes),
-        "clashes_by_tags": dict(by_tags.most_common()),
+        "clashes_by_tags": by_tags(clashes),
         "clashes": clashes[:max_results],
         "floating_count": len(floating),
         "floating": floating[:max_results],
@@ -663,13 +724,33 @@ def file_check(
         "hovering": hovering[:max_results],
     }
     notes = []
+    if tags:
+        result["ignored"] = {
+            "tags": tags,
+            "objects": sum(ignored),
+            "findings": left_out,
+            "clash_count": len(clashes_ignored),
+            "clashes_by_tags": by_tags(clashes_ignored),
+            "floating_count": floating_ignored,
+            "hovering_count": hovering_ignored,
+        }
+        notes.append(
+            f"Ignored: {_count(sum(ignored), 'object')} with the {_tags(tags)}. "
+            f"Left out of this result: {_count(len(clashes_ignored), 'clash', 'clashes')}, "
+            f"{floating_ignored} floating, {hovering_ignored} hovering."
+        )
+    if not objects:
+        notes.append("There is no visible object with faces in this file.")
     if open_bodies:
         notes.append(
-            f"{open_bodies} objects have a body that is not a closed solid. "
-            "Such bodies are not checked for overlaps."
+            f"{_count(open_bodies, 'object has', 'objects have')} a body that is not a closed "
+            "solid. Such bodies are not checked for overlaps."
         )
-    if unknown:
-        notes.append(f"No such tag: {', '.join(sorted(unknown))}")
+    if hidden:
+        notes.append(
+            f"{_count(len(hidden), 'hidden object was', 'hidden objects were')} not checked."
+        )
+    notes += tag_notes
     if notes:
         result["notes"] = notes
     return result
