@@ -63,5 +63,5 @@ Use these **only as stated defaults** when a user prompt does not specify dimens
 - **Materials / Layers:** `MAT_WALL`, `MAT_ROOF`, `MAT_FLOOR`, `MAT_GLASS`; layers by storey/discipline (`GF_Walls`, `Roof`, `Openings`)
 
 ### Known Live-Bridge Caveats
-- **Sequential boolean cuts on one wall:** Cutting a second or third opening into the same wall group can occasionally fail in SketchUp's boolean engine (see `docs/LIMITATIONS.md`). Check each cut with `verify_model` and `view_snapshot`, or keep long multi-opening elevations segmented cleanly.
+- **Several openings in one wall:** use `cut_openings`, which cuts them all at once. The wall has to be a closed solid (see `docs/LIMITATIONS.md`). Look at the result with `verify_model` and `view_snapshot`.
 - **Large models:** Always pass `limit` and `offset` on `deep_scan` and `file_tree` (e.g., `limit=50`) instead of fetching thousands of entities in one response.

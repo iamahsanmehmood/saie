@@ -47,7 +47,7 @@ pip install -e ".[dev,all]"  # everything
 pip install git+https://github.com/iamahsanmehmood/saie.git
 ```
 
-### Verify (no SketchUp needed)
+### Verify (works without SketchUp)
 
 ```bash
 saie --help

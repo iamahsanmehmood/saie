@@ -2,7 +2,7 @@
 
 SAIE includes a per-project folder management system (`src/su_mcp_bridge/core/project.py`) for organizing models, captures, reports, scan snapshots, and rendered assets.
 
-## Quick Start (no SketchUp required)
+## Quick Start (works without SketchUp)
 
 ```bash
 # Create a project (also sets it active via ~/.su_mcp_active_project)

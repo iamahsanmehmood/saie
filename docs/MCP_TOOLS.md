@@ -315,7 +315,7 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ---
 
-## File mode (no SketchUp needed) (11)
+## File mode (works without SketchUp) (11)
 
 These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
@@ -357,7 +357,18 @@ Compute builder takeoff totals over all placed geometry in world space: always r
 | `offset` | int | `0` | Starting row offset for paged tables |
 
 ### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0)`
-Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
+Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
+
+| Format | Units | Up |
+|---|---|---|
+| `glb` | `m` (default), `mm` | Y, as glTF defines it |
+| `obj` | m | Y |
+| `stl`, `dxf` | `mm` (default), `m`, `in` | Z |
+| `ply` | `m` (default), `mm`, `in` | Z |
+| `ifc` | mm | Z |
+| `dae`, `kmz` | m | Z |
+
+A DXF states its units in the header (`$INSUNITS`). STL, PLY and OBJ cannot, so pass `units` and `up_axis` on with the file.
 
 | Param | Type | Default | Notes |
 |---|---|---|---|
@@ -366,7 +377,7 @@ Export a `.skp` file through OpenSKP's public exporters without SketchUp. Suppor
 | `out_path` | str | `""` | Explicit output file path (relative paths resolve under `exports/`; must differ from `path`) |
 | `output_path` | str | `""` | Alias for `out_path` (backward compatibility) |
 | `output_dir` | str | `""` | Explicit output directory (uses `<stem>.<format>`) |
-| `units` | str | `""` | Coordinate units for GLB/STL, `"m"` or `"mm"`. By default a GLB is in metres, the unit glTF defines, and an STL in millimetres |
+| `units` | str | `""` | Units of a GLB, STL, PLY or DXF, see the table above. For the other formats they are fixed |
 | `textures` | bool | `False` | Embed textures in GLB export |
 | `instanced` | bool | `False` | Preserve component instancing in GLB export |
 | `binary_stl` | bool | `True` | Binary STL (`True`) or ASCII STL (`False`) |
@@ -511,7 +522,7 @@ Render an offline PNG of a `.skp` file directly from `openskp.SkpFile.parse()` u
 
 ---
 
-## Component Library (no SketchUp needed) (2)
+## Component Library (works without SketchUp) (2)
 
 Offline component library tools backed by `openskp` (`core/library.py`). Never index or search a default directory — callers always supply `folder` (or `index_path`).
 
@@ -542,7 +553,7 @@ Search an existing library index by space-separated keywords (matching all words
 
 ---
 
-## CC0 Public Assets (no SketchUp needed) (2)
+## CC0 Public Assets (works without SketchUp) (2)
 
 CC0-only public asset search and download tools (`core/asset_fetch.py`) backed by the official public REST JSON APIs of **Poly Haven** (`https://api.polyhaven.com`, *"Powered by Poly Haven"*) and **ambientCG** API v3 (`https://ambientcg.com/api/v3/assets`). Never scrapes HTML, strictly refuses 3D Warehouse and any non-CC0 asset, caps JSON API metadata responses at 50 MB, streams downloads in chunks under a configurable `max_mb` cap (default 500 MB), and never downloads into a default directory.
 
@@ -574,7 +585,7 @@ Download a verified CC0 asset from Poly Haven or ambientCG into `<folder>/<asset
 
 ---
 
-## Drawings (no SketchUp needed) (3)
+## Drawings (works without SketchUp) (3)
 
 Offline architectural and structural drawing reader (`core/drawing_read.py`, powered by `pypdf` and `ezdxf`). Read-only extraction; never modifies files or generates geometry.
 
@@ -632,7 +643,7 @@ Lay a `.skp` model over a sheet and measure how far each of its edges is from a 
 
 ---
 
-## Construction Rule Checks & Jurisdiction Standards (no SketchUp needed) (7)
+## Construction Rule Checks & Jurisdiction Standards (works without SketchUp) (7)
 
 Offline jurisdiction lookup (`core/jurisdictions.py`, `rules/jurisdictions.json`) and advisory construction checks (`core/construction_checks.py`) reading `.skp` files via OpenSKP and comparing them against SAIE's sourced free-to-read public rule tables under `rules/*.json` (**AISI S230-19**, **AISI S240-20**, **HUD Residential Structural Design Guide 2017 Edition**, **CMHC Canadian Wood-Frame House Construction 2014 Revised Metric Edition**, **ICC 2021 International Residential Code (IRC)**, **UK Building Regulations Approved Document A: Structure**, and **Australia NCC 2022 ABCB Housing Provisions Standard**). Every rule row carries a `jurisdiction` field so checks select rows for the project's location (and state clearly when no location was provided instead of guessing). Checks and vocabulary only: never modifies files, never generates framing or sizes members, and reports every broken rule row as an advisory `warning` with its exact `rule_id`, `jurisdiction`, `source`, `edition`, and `section`.
 

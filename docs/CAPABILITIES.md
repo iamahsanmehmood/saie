@@ -21,7 +21,7 @@ Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .sk
                          └──────────────────────────────┘
 ```
 
-| Mode | Requires SketchUp? | What it covers today |
+| Mode | Needs SketchUp open? | What it covers today |
 |---|---|---|
 | **Offline file mode** | **No** (Python 3.10+ only) | `.skp` inspection, offline parallel PNG rendering (`file_view` with depth buffer, materials, transparency, edges, and section cuts), quantities, declarative `file_build`, GLB/glTF/OBJ import, diff, provenance/scrub, 9 export formats (`glb`, `obj`, `stl`, `ply`, `ifc`, `dae`, `kmz`, `json`, `dxf`); PDF/DXF `drawing_read`; local `.skp` library index & search; CC0 Poly Haven/ambientCG fetch; jurisdiction `standards_lookup`; offline `check_*` construction rule audits. |
 | **Live SketchUp 2025 mode** | **Yes** (SketchUp 2025 + Ruby plugin) | Interactive walls (butt/T/cross joints), boolean door/window openings, slabs, roofs, primitives, component placement, materials & tags, BIM attribute dictionaries, camera/selection/isolate controls, inline `view_snapshot` JPEGs, HQ renders (up to 3840×2880), walkthroughs, clash detection, reports, live MJPEG stream, undo, and batch operations. |
@@ -101,13 +101,13 @@ Every skill lives under `skills/` (bundled inside the Python wheel and indexed i
 ### 6. Live SketchUp 2025 Modeling & Inspection
 
 When SketchUp 2025 is running with SAIE's Ruby plugin installed:
-- **Geometry & openings:** walls from centerlines with butt/T/cross joint resolution, boolean door/window cuts (see [docs/LIMITATIONS.md](LIMITATIONS.md) for sequential-cut caveats), polygon slabs, flat/shed/gable/hip roofs, primitives, and `.skp` component placement.
+- **Geometry & openings:** walls from centerlines with butt/T/cross joint resolution, boolean door/window cuts (the wall has to be a closed solid, see [LIMITATIONS.md](LIMITATIONS.md)), polygon slabs, flat/shed/gable/hip roofs, primitives, and `.skp` component placement.
 - **Inspection, clashes & BIM metadata:** token-efficient `scene_summary`, recursive `deep_scan`, AABB clash detection, Markdown/CSV/JSON model reports, persistent SketchUp attribute dictionaries, and `verify_model` / `verify_saved`.
 - **Views, renders & live stream:** orbit/zoom/pan/camera/selection/isolate controls, inline base64 JPEG `view_snapshot`, canonical & HQ renders (up to 3840×2880), orbital/flythrough/cinematic walkthroughs, and local MJPEG viewport streaming at `http://127.0.0.1:9877/` (Win32 GDI window capture on Windows; `view.write_image` on macOS or when `source="view"`).
 
 ---
 
-## Short Worked Example (Offline — Zero SketchUp Needed)
+## Short Worked Example (With Files Only)
 
 Every command below runs locally with Python alone using the LGS wall panel plan shipped in [evals/lgs_wall_panel/reference_plan.json](../evals/lgs_wall_panel/reference_plan.json):
 
