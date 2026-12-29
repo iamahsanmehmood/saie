@@ -11,9 +11,21 @@ All notable changes to this project will be documented in this file.
 - **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
 - **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
 
+### Fixed — `saie sketchup start` Finds SketchUp 2025
+- **SketchUp 2025 is found where its installer puts it**, in `SketchUp 2025\SketchUp\SketchUp.exe`, one folder deeper than before. The older place still works.
+- **`SKETCHUP_EXE` goes before the automatic search.** When it points to a file that is not there, the command says so instead of starting another version.
+- **`start` says when SketchUp is not ready.** Without a file it stops at its Welcome window until you choose a template; before, the command said "started" although no live tool could work. It waits 60 seconds instead of 30.
+- **When SketchUp is not found, the message names every place that was looked in**, and the exit code is 1. `saie sketchup restart` no longer closes a SketchUp that it cannot start again.
+
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
 - **`set_camera` gives a level view.** Without `up` it kept the tilt of the last view, so pictures came out crooked. Now a new `eye` or `target` stands level, and a view straight down has north at the top. A parallel view or a field of view that is not given stays as it was.
+
+### Fixed — STL, PLY and DXF Exports Stand Upright
+- **STL, PLY and DXF now have Z up**, as CAD programs and 3D printing expect. They were written with the height in Y, so a building lay on its side. GLB and OBJ keep Y up; IFC, DAE and KMZ already had Z up.
+- **DXF is in millimetres by default** and can be written in metres or inches (`units`), with the matching `$INSUNITS` and `$MEASUREMENT` in the header. It was always in inches, with a header that said metric. STL and PLY take `in` too, and PLY now takes `units`.
+- **`file_export` names the `units` and the `up_axis`** of every format except JSON, and refuses units that a format cannot have instead of ignoring them.
+- **Binary PLY files have the right faces.** With several materials, faces pointed at vertices of other parts.
 
 ### Fixed — Openings, Undo and Errors in the Live Mode
 - **Doors and windows are where they were asked for.** An offset counts from the wall's start point, whichever way the wall was drawn and also after a door is cut. A single door down to the floor is cut (it was reported as cut, but was not), and openings cut together have their exact height, not 50 mm more.
@@ -22,12 +34,24 @@ All notable changes to this project will be documented in this file.
 - **With SketchUp closed, a live tool says so** and names the `file_*` tools that work without it. If SketchUp does not answer, the reply says that a window such as "Purge Unused?" may be waiting there.
 - **`install_plugin.ps1` installs over an existing plugin** instead of stopping with an error.
 
+### Changed — "Check After Building" Means the Strongest Checks
+- `AGENTS.md` and the server's instructions name `file_check` (without left-out tags), `file_walk` for every building with a stair, `drawing_compare`, and pictures that were looked at. Before, an agent that read only `AGENTS.md` did not learn about them.
+
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
+
+### Fixed — `saie agent` Used Models That No Longer Exist
+- **The default model is `claude-sonnet-5-6`, and it is a setting:** `default_anthropic_model` under `[agents]` in `saie.toml`, or `--model`. The names in the code were switched off by Anthropic, so every request failed, and the setting was never read.
+- A model that does not exist gives a message that says where to change it. The old name that our installer copied into `~/.saie/saie.toml` is replaced by the new default, with a note.
+- An answer that was cut off or declined says so instead of ending without a word, and there is room for the thinking of current models.
 
 ### Added — Scenes with a Section Cut
 - **`cut` in a scene of a `file_build` plan:** a height for a floor plan, or any plane for a section. The other scenes show the whole model. Needs an openskp newer than 1.11.0; with an older one the plan is refused with that reason.
 - **`file_view` shows a scene with its own section cut**, also in files made in SketchUp. `cut_z_mm` or `cut_plane` replaces it.
+
+### Changed — One List of Limits, One List of Work
+- `docs/LIMITATIONS.md` holds only what is true today. Planned work, known faults and what was tested in SketchUp are in the new `docs/ROADMAP.md`. `docs/ISSUES.md` is gone: it described problems of an old house generator as if they were open.
+- The documents and help texts say "works without SketchUp" where they said that SketchUp is not needed: SAIE works live inside SketchUp, and it can also build models without it.
 
 ### Added — A Warning When a Model Is Heavy to Draw
 - **`file_build` (also with `dry_run`) and `file_info` report `weight`:** the triangles SketchUp has to draw, with every copy counted, and the components that cause them. From 500,000 on they warn. A file under 3 MB could need more than a million triangles, because a leaded window was stored once and used 108 times, and nothing said so. No model is refused or changed.
@@ -56,7 +80,7 @@ All notable changes to this project will be documented in this file.
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
 
 ### Changed — A Shorter Tool List
-- **An AI now sees 20 tools instead of 96 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 82 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 93. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- **An AI now sees 20 tools instead of 97 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 83 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 97. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
 
@@ -236,7 +260,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added — Offline Component Library Index & Search (`library_index`, `library_search`)
 - **Two new offline MCP tools (`library_index`, `library_search`, bringing server total to 81 tools) and `saie library index|search` CLI commands (24 subcommands)**:
-  - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (no SketchUp needed; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.
+  - `core/library.py` scans every `.skp` under an explicit user-supplied folder via OpenSKP (works without SketchUp; never indexes any default folder) and records name, file path, world bounds in mm, face/edge/instance counts, definitions, tags, materials, origin position relative to bounds (`bottom_center`, `bottom_min_corner`, etc.), and a small resized PNG thumbnail (`<= 128 px`) when a non-placeholder VFF preview image (`meta/preview_thumbnail.png` / `meta/model_thumbnail.png`) is present.
   - Saves a JSON index (`<folder>/.saie_library_index.json` by default) with per-file cache keys `(path, size_bytes, mtime_ns)` so subsequent runs only re-parse new or changed files.
   - `library_search` matches space-separated keywords across names, file stems, definitions, tags, and materials and supports X/Y/Z bounding-box size range filters (`min_width_mm`/`max_width_mm`, `min_depth_mm`/`max_depth_mm`, `min_height_mm`/`max_height_mm`), plus explicit `tag` and `material` filters.
 - **Skill & test updates**: Added the reuse-first rule (*"Before modelling an object, search the library"*) to `skills/sketchup-modelling/SKILL.md` and `AGENTS.md`, and added `tests/unit/test_library.py` covering OpenSKP metadata extraction, incremental caching (verifying 0 re-parses on unchanged files and single-file re-parse on edit), search + size filters, thumbnail extraction, offline MCP/stdio & CLI execution, and `SketchUpAPI.dll` ctypes verification.
@@ -296,7 +320,7 @@ All notable changes to this project will be documented in this file.
   - `construction-basics`: Build order and load paths, load-bearing vs non-load-bearing walls, opening framing, floors and roofs (rafters, trusses, pitch, hip slope, eaves), typical residential dimensions, and general light gauge steel (LGS) framing vocabulary and panelised workflow.
 - **MCP prompts, MCP resources & `AGENTS.md`**: Added `src/su_mcp_bridge/core/skills.py` to discover skills (from `skills/` in source checkouts or bundled in wheels), exposed every skill as an MCP prompt and as `saie://skills/<name>` (plus companion reference resources) in `mcp_server/server.py`, pointed `mcp.instructions` at them, added `AGENTS.md` at the repo root, and added `tests/unit/test_skills.py`.
 
-### Added — File Mode (Offline `.skp` via OpenSKP, No SketchUp Needed)
+### Added — File Mode (Offline `.skp` via OpenSKP, works without SketchUp)
 - **OpenSKP dependency (`openskp>=1.8.0`) & core module (`src/su_mcp_bridge/core/file_mode.py`)**: Reads, inspects, quantifies, exports, and reports provenance on `.skp` files (both VFF 2021+ and classic pre-2021) directly on disk using OpenSKP's public API only, with no SketchUp running and without touching the WebSocket bridge.
 - **Six offline MCP tools (`file_*`, bringing the server total to 73)**:
   - `file_info`: SketchUp version, container format, units, counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries.

@@ -15,7 +15,7 @@ The first file that exists wins:
 | 3 | `~/.saie/saie.toml` | Recommended for end users (seeded by the plugin installer) |
 | 4 | `<repo-root>/saie.toml` | Bundled defaults |
 
-To inspect the resolved Python config from a terminal (no SketchUp needed):
+To inspect the resolved Python config from a terminal (works without SketchUp):
 
 ```bash
 python -c "from saie import get_config; print(get_config())"
@@ -52,7 +52,7 @@ Several Python modules also read dedicated environment variables directly:
 |---|---|---|
 | `SKETCHUP_HOST` | `mcp_server/server.py`, `cli/sb.py`, `core/lifecycle.py` | `localhost` |
 | `SKETCHUP_PORT` | `mcp_server/server.py` (9876), `cli/sb.py` (reads `~/.su_mcp_port` if unset), `core/lifecycle.py` (9876) | `9876` |
-| `SKETCHUP_EXE` | `core/lifecycle.py` (Windows SketchUp auto-detect fallback) | Auto-detected |
+| `SKETCHUP_EXE` | `core/lifecycle.py` (full path of `SketchUp.exe`, used before the automatic search) | Auto-detected |
 | `ANTHROPIC_API_KEY` | `api_agent/agent.py` | — |
 | `OLLAMA_HOST` | `api_agent/ollama_agent.py`, `cli/sb.py` | `http://localhost:11434` |
 | `SU_MCP_BRIDGE_LOG` | `core/logger.py` (falls back to `SKETCHUP_AI_LOG`) | `INFO` |
@@ -134,11 +134,11 @@ All nine sections below are parsed and exposed by `saie.get_config()` (Python) a
 | Key | Type | Default |
 |---|---|---|
 | `default_provider` | string | `"anthropic"` |
-| `default_anthropic_model` | string | `"claude-sonnet-4-5-20250929"` |
+| `default_anthropic_model` | string | `"claude-sonnet-5-6"` |
 | `default_ollama_model` | string | `"gemma3:4b"` |
 | `ollama_host` | string | `"http://localhost:11434"` |
 
-*(Note: `saie agent` currently defaults to `claude-sonnet-4-20250514` for Anthropic and `qwen2.5:7b` for Ollama unless `--model` is supplied.)*
+`saie agent` uses `default_anthropic_model` unless you pass `--model`. The environment variable is `SAIE_AGENTS_DEFAULT_ANTHROPIC_MODEL`. Anthropic switches old models off after a while; the [current names](https://platform.claude.com/docs/en/about-claude/models/overview) are in its documentation. With `--provider ollama` the default is still `qwen2.5:7b`; `default_provider`, `default_ollama_model` and `ollama_host` are not read yet.
 
 ### `[logging]`
 
