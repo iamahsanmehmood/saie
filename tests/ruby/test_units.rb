@@ -204,5 +204,22 @@ check 'an error undoes all', steps.call { undo.start('a'); undo.commit; { 'error
 check 'an exception undoes all', steps.call { undo.start('a'); raise 'x' }, %i[start abort]
 check 'the next command is clean', steps.call { {} }, %i[start commit]
 
+# build_live: replaced where it is, never over work done by hand.
+load File.join(ops, 'live_build.rb')
+Copy = Struct.new(:definition, :notes, :locked) do
+  def get_attribute(_dict, key) = notes[key]
+  def locked? = locked
+end
+Part = Struct.new(:guid)
+live = SUMCPBridge::Ops::LiveBuild
+built = ->(guid, type = 'live_build', locked = false) { Copy.new(Part.new(guid), { 'type' => type, 'built_guid' => 'A' }, locked) }
+check 'a first build', live._problem([], 'House', false), nil
+check 'an untouched build', live._problem([built.call('A')], 'House', false), nil
+check 'changed by hand', live._problem([built.call('A'), built.call('B')], 'House', false)['changed_by_hand'], 1
+check 'changed by hand, but asked for', live._problem([built.call('B')], 'House', true), nil
+check 'something else has the name', live._problem([built.call('A', 'wall')], 'House', true)['error'].include?('something else'), true
+check 'locked', live._problem([built.call('A', 'live_build', true)], 'House', true)['error'].include?('locked'), true
+check 'no file', live.put('name' => 'House', 'path' => 'gone.skp')['error'], 'File not found: gone.skp'
+
 puts $failed.zero? ? 'All plugin checks passed.' : "#{$failed} failed"
 exit($failed.zero? ? 0 : 1)

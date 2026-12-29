@@ -13,7 +13,7 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 ├─────────────────────────────────────────────────────────┤
 │  Python Layer (src/saie/ + src/su_mcp_bridge/)          │
 │  ├── saie/         — Public re-exports + saie-mcp CLI   │
-│  ├── mcp_server/   — MCP server (97 registered tools)   │
+│  ├── mcp_server/   — MCP server (98 registered tools)   │
 │  ├── cli/          — saie / sb CLI (27 subcommands)     │
 │  ├── api_agent/    — Standalone Claude + Ollama loops   │
 │  ├── core/         — Config, model, diff, apply, geom,  │
@@ -26,7 +26,7 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 │    ↓ JSON-RPC 2.0 over WebSocket (ws://127.0.0.1:9876)  │
 ├─────────────────────────────────────────────────────────┤
 │  Ruby Layer (ruby_plugin/su_mcp_bridge/)                │
-│  ├── main.rb          — Server + 67 JSON-RPC handlers   │
+│  ├── main.rb          — Server + 68 JSON-RPC handlers   │
 │  ├── config.rb        — saie.toml loader                │
 │  ├── envelope.rb      — JSON-RPC 2.0 envelope helpers   │
 │  ├── transport.rb     — WebSocket server (127.0.0.1)    │
@@ -43,7 +43,7 @@ SAIE separates AI reasoning from SketchUp geometry execution using a **declarati
 
 ## JSON-RPC Method Registry (Protocol `1.0`, 67 methods)
 
-All 67 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.rb`):
+All 68 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.rb`):
 
 ### System (2)
 | Method | Handler | Description |
@@ -77,6 +77,7 @@ All 67 methods registered in `build_handlers` (`ruby_plugin/su_mcp_bridge/main.r
 |---|---|---|
 | `ops.component.place` | `Ops::Component.place` | Place `.skp` definition or built-in `door`/`window` recipe |
 | `ops.component.delete` | `Ops::Component.delete` | Delete component instance |
+| `ops.live_build.put` | `Ops::LiveBuild.put` | Put a `.skp` file in as one component, or replace its earlier version |
 | `ops.material.upsert` | `Ops::Material.upsert` | Create/update material |
 | `ops.material.assign` | `Ops::Material.assign` | Assign material to entities |
 | `ops.layer.upsert` | `Ops::Layer.upsert` | Create/update layer (tag) |

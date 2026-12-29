@@ -2093,8 +2093,7 @@ def file_build(
 ) -> str:
     """Write a new .skp file from a declarative JSON geometry plan without SketchUp.
 
-    Pass either an inline ``plan`` dict or ``plan_path`` pointing to a JSON plan file
-    on disk (recommended for large models). Supports building ``parts`` (a ``wall`` with
+    Supports building ``parts`` (a ``wall`` with
     ``path``, ``thickness``, ``height`` and ``openings`` of kind ``door``, ``window`` or
     ``opening``; a ``floor``; a ``roof`` of any form; a ``stair`` with ``direction`` and
     ``start`` or ``end``; a ``railing`` along a ``path``), ready-made ``shapes`` (``box``,
@@ -2110,7 +2109,7 @@ def file_build(
         plan: Inline JSON geometry plan dict (omit if using ``plan_path``).
         out_path: Destination ``.skp`` file path (optional when ``dry_run=True``).
         overwrite: Allow replacing an existing ``out_path`` (default False).
-        plan_path: Path to a JSON geometry plan file on disk (omit if using ``plan``).
+        plan_path: Path to a JSON geometry plan file on disk, better for large models (omit if using ``plan``).
         dry_run: Validate geometry, shapes, textures, and references without writing ``out_path``.
     """
     from su_mcp_bridge.core.file_mode import file_build as _file_build

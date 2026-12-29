@@ -76,6 +76,7 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 |---|---|---|
 | `ops.component.place` | `ai_id?, position_mm?, recipe?, definition_path?, rotation_deg?, scale?, width_mm?, height_mm?, thickness_mm?, attached_to?, tags?` | `{ai_id, guid, definition, status}` |
 | `ops.component.delete` | `ai_id` | `{ai_id, status}` |
+| `ops.live_build.put` | `name, path, position_mm?, rotation_deg?, replace_changed?` | `{status, name, copies, definition, renamed_materials?}` |
 | `ops.material.upsert` | `id, color_hex, alpha?` | `{id, status, rgb}` |
 | `ops.material.assign` | `material_id, target_ids[]` | `{applied[], missing[], status}` |
 | `ops.layer.upsert` | `id (or name), color?, visible?` | `{id, status}` |

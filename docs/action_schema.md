@@ -315,6 +315,7 @@ Required: `ai_id`.
 |--------|---------|--------|
 | `ops.component.place`  | Insert a component instance | `ai_id?`, `definition_path` or `recipe` (`"door"` \| `"window"`), `position_mm`, `rotation_deg?`, `scale?`, `width_mm?`, `height_mm?`, `thickness_mm?`, `attached_to?` |
 | `ops.component.delete` | Remove an instance         | `ai_id` |
+| `ops.live_build.put`   | Put a `.skp` file in as one component, or replace its earlier version | `name`, `path`, `position_mm?`, `rotation_deg?`, `replace_changed?` |
 
 ### 3.8 Materials & Layers — `ops.material.*`, `ops.layer.*`
 
