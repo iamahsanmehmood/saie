@@ -111,7 +111,7 @@ Create a new empty SketchUp model.
 Open an existing `.skp` file in SketchUp.
 
 ### `saie clear`
-Delete all entities and reset the `ai_id` cache (`ops.clear_model`). *(See [docs/LIMITATIONS.md](LIMITATIONS.md) for caveats on heavy scenes.)*
+Delete all entities and reset the `ai_id` cache (`ops.clear_model`). One undo step; the file on disk is not touched.
 
 ### `saie sketchup <start|stop|restart> [--file <path>]`
 Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).

@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
 - **With SketchUp closed, a live tool says so** and names the `file_*` tools that work without it. If SketchUp does not answer, the reply says that a window such as "Purge Unused?" may be waiting there.
 - **`install_plugin.ps1` installs over an existing plugin** instead of stopping with an error.
 
+### Fixed — `clear_model` Hung, and Wrote Over Your File
+- **`clear_model` no longer saves first.** It wrote the open model over its file without being asked, and SketchUp could stop there with its question "Purge Unused?", so the command never answered. Clearing is one undo step: `undo` brings everything back.
+
 ### Added — Textures in Pictures
 - **`file_view` draws materials with their texture**, at its real size, direction and position, as SketchUp does. Bricks that are too big or boards that run the wrong way can now be seen. `textures=False` (`--no-textures`) gives one colour per material as before. An image that cannot be read is named in the reply.
 
