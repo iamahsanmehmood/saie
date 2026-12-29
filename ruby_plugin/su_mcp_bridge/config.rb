@@ -56,7 +56,7 @@ module SUMCPBridge
       },
       agents: {
         default_provider:        'anthropic',
-        default_anthropic_model: 'claude-sonnet-4-5-20250929',
+        default_anthropic_model: 'claude-sonnet-5-6',
         default_ollama_model:    'gemma3:4b',
         ollama_host:             'http://localhost:11434'
       },
