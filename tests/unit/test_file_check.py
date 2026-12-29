@@ -173,10 +173,127 @@ def test_ignored_tags_still_support(tmp_path: pathlib.Path):
     )
     assert file_check(path)["clashes_by_tags"] == {"Decor / Joinery": 1}
     for tag in ("Joinery", "decor"):
-        assert file_check(path, ignore_tags=[tag])["status"] == "ok"
+        result = file_check(path, ignore_tags=[tag])
+        assert (result["status"], result["clash_count"]) == ("issues_ignored", 0)
+        assert result["floating_count"] == 0
     result = file_check(path, ignore_tags=["Joinry"])
     assert result["clash_count"] == 1
     assert "No such tag: joinry" in result["notes"]
+
+
+def _villa(tmp_path: pathlib.Path) -> str:
+    """A pool that cuts the floor and a lamp in the air, both with the same tag."""
+    return _model(
+        tmp_path,
+        {
+            "floor": [FLOOR],
+            "wall": [WALL],
+            "pool": [_box(1000, 1000, -150, 3000, 3000, -10)],
+            "lamp": [_box(5000, 1000, 2000, 5200, 1200, 2300)],
+        },
+        pool={"tag": "Pool_Resort"},
+        lamp={"tag": "Pool_Resort"},
+    )
+
+
+def test_the_reply_says_what_an_ignored_tag_hides(tmp_path: pathlib.Path):
+    path = _villa(tmp_path)
+    everything = file_check(path)
+    assert (everything["status"], everything["objects_checked"]) == ("issues_found", 4)
+    assert (everything["clash_count"], everything["floating_count"]) == (1, 1)
+    assert "ignored" not in everything
+    result = file_check(path, ignore_tags=["pool_resort"])
+    assert (result["status"], result["objects_checked"]) == ("issues_ignored", 2)
+    assert (result["clash_count"], result["floating_count"]) == (0, 0)
+    assert result["ignored"] == {
+        "tags": {"Pool_Resort": 2},
+        "objects": 2,
+        "findings": 2,
+        "clash_count": 1,
+        "clashes_by_tags": {"Layer0 / Pool_Resort": 1},
+        "floating_count": 1,
+        "hovering_count": 0,
+    }
+    (note,) = result["notes"]
+    assert note == (
+        "Ignored: 2 objects with the tag Pool_Resort. "
+        "Left out of this result: 1 clash, 1 floating, 0 hovering."
+    )
+
+
+def test_other_findings_are_still_reported_beside_an_ignored_tag(tmp_path: pathlib.Path):
+    path = _model(
+        tmp_path,
+        {
+            "floor": [FLOOR],
+            "wall": [WALL],
+            "pool": [_box(1000, 1000, -150, 3000, 3000, -10)],
+            "cupboard": [_box(1000, 70, 0, 1600, 700, 2000)],
+        },
+        pool={"tag": "Pool"},
+    )
+    result = file_check(path, ignore_tags=["Pool"])
+    assert (result["status"], result["clash_count"]) == ("issues_found", 1)
+    assert result["ignored"]["findings"] == 1
+
+
+def test_an_ignored_tag_that_hides_nothing_is_still_named(tmp_path: pathlib.Path):
+    path = _model(tmp_path, {"floor": [FLOOR], "wall": [WALL]}, wall={"tag": "Walls"})
+    result = file_check(path, ignore_tags=["Walls"])
+    # The wall was checked: nothing is wrong with it
+    assert (result["status"], result["objects_checked"]) == ("ok", 1)
+    assert (result["ignored"]["tags"], result["ignored"]["findings"]) == ({"Walls": 1}, 0)
+
+
+def test_a_tag_that_no_object_has(tmp_path: pathlib.Path):
+    """It is in the file, but only on a part inside an object."""
+    plan = {
+        "units": "mm",
+        "tags": [{"name": "Handles"}],
+        "definitions": [
+            {"name": "handle", "shapes": [_box(0, 0, 0, 20, 20, 100)]},
+            {
+                "name": "door",
+                "shapes": [_box(0, 0, 0, 900, 40, 2000)],
+                "instances": [
+                    {"definition": "handle", "tag": "Handles", "translation": [800, 40, 1000]}
+                ],
+            },
+        ],
+        "instances": [{"definition": "door", "name": "door"}],
+    }
+    out = tmp_path / "door.skp"
+    assert "error" not in file_build(plan, str(out))
+    result = file_check(str(out), ignore_tags=["Handles"])
+    assert "ignored" not in result
+    assert any("No object has the tag Handles" in n for n in result["notes"])
+
+
+def test_what_was_not_looked_at_is_not_ok(tmp_path: pathlib.Path):
+    path = _model(tmp_path, {"floor": [FLOOR], "wall": [WALL]}, wall={"hidden": True})
+    result = file_check(path)
+    assert (result["status"], result["objects_checked"]) == ("partly_checked", 1)
+    assert result["notes"] == ["1 hidden object was not checked."]
+    path = _model(tmp_path, {"floor": [FLOOR]}, floor={"hidden": True})
+    assert file_check(path)["status"] == "nothing_checked"
+
+
+def test_printed_and_mcp_replies_name_the_ignored_tag(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from su_mcp_bridge.cli.sb import main
+    from su_mcp_bridge.mcp_server import server
+
+    path = _villa(tmp_path)
+    reply = json.loads(server.file_check(path, ignore_tags=["Pool_Resort"]))
+    assert (reply["status"], reply["ignored"]["findings"]) == ("issues_ignored", 2)
+    monkeypatch.setattr("sys.argv", ["saie", "file", "check", path, "--ignore-tag", "Pool_Resort"])
+    main()
+    text = capsys.readouterr().out
+    assert "Status:    issues_ignored" in text
+    assert "Ignored: 2 objects with the tag Pool_Resort" in text
 
 
 def test_counts_stay_complete_when_the_list_is_cut(tmp_path: pathlib.Path):
@@ -258,7 +375,9 @@ def test_what_hangs_on_purpose_does_not_hover(tmp_path: pathlib.Path):
     ignored = {"floor": [FLOOR], "walls": WALLS, "upper": _upper(3150)}
     path = _model(tmp_path, ignored, upper={"tag": "Later"})
     assert file_check(path)["hovering_count"] == 1
-    assert file_check(path, ignore_tags=["later"])["hovering_count"] == 0
+    result = file_check(path, ignore_tags=["later"])
+    assert (result["status"], result["hovering_count"]) == ("issues_ignored", 0)
+    assert result["ignored"]["hovering_count"] == 1
 
 
 SHEET_ROOF = {
