@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - **A part that was moved, turned, renamed, hidden or painted is found and named.** Before, `file_compare` looked at counts, areas and outer sizes, so it said "identical" when a post was moved between two others, or two parts changed names. `parts` now lists every placed part that was added, removed or changed, with the values before and after.
 - **Scenes, attributes, texts, dimensions, guides and single faces are compared too**, and `not_compared` names what is not, such as styles and shadows.
 - Two files that were called identical before can now differ.
+- SAIE now needs OpenSKP 1.10 or newer, which reads what a scene hides.
 
 ### Fixed — The Checks Say What They Left Out
 - **`file_check` with `ignore_tags` no longer answers `ok` for findings it hides.** A villa with 7 clashes, all at the pool, came back as "0 clashes, 256 objects checked". Objects with an ignored tag are now checked as well, and `ignored` gives the tags, the number of objects and the findings left out. When these are the only findings, the status is `issues_ignored`. `objects_checked` no longer counts ignored objects.

@@ -32,7 +32,7 @@ Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .sk
 
 ### 1. Offline `.skp` File Mode (via OpenSKP)
 
-Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.8.0`), supporting both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files without opening SketchUp or the WebSocket bridge:
+Powered by [OpenSKP](https://github.com/iamahsanmehmood/openskp) (`openskp>=1.10.0`), supporting both modern VFF (SketchUp 2021+) and classic (pre-2021) `.skp` files without opening SketchUp or the WebSocket bridge:
 
 | MCP Tool | CLI Command | What it does |
 |---|---|---|
