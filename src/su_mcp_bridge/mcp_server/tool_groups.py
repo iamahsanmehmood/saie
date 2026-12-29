@@ -115,7 +115,7 @@ GROUPS: dict[str, Group] = {
             "delete_wall": "",
             "cut_openings": "all openings of a wall at once: openings [{ai_id, offset_mm (from "
             "the start of the wall), width_mm, height_mm, sill_mm, generate_frame: door|window}]",
-            "cut_opening": "a single one; generate_frame door|window",
+            "cut_opening": "a single one",
             "modify_opening": "",
             "delete_opening": "",
             "create_slab": "polygon [[x, y], ...]; top_or_bottom top|bottom",
@@ -124,19 +124,21 @@ GROUPS: dict[str, Group] = {
             "place_component": "position_mm [x, y, z]; recipe door|window, or definition_path "
             "of a .skp; attached_to: ai_id of an opening",
             "delete_component": "",
+            "build_live": "a file_build plan (stairs, any roof, any shape) as one component; the same "
+            "name again replaces it",
             "create_primitive": "kind box|pyramid with dimensions {width_mm, depth_mm, height_mm}, "
             "cylinder|cone {radius_mm, height_mm}, sphere {radius_mm}; position_mm [x, y, z]",
             "create_dimension": "points [x, y, z]; offset_vector: how far the line stands off",
             "delete_entity": "anything with an ai_id",
             "upsert_material": 'color_hex "RRGGBB" without #; alpha 0-1',
-            "assign_material": "target_ids: list of ai_id",
+            "assign_material": "target_ids [ai_id]",
             "upsert_layer": "a tag; color [r, g, b]",
-            "assign_layer": "target_ids: list of ai_id",
+            "assign_layer": "target_ids [ai_id]",
             "set_entity_attribute": "",
             "set_entity_attributes_bulk": "operations [{ai_id, dict_name, key, value}]",
             "batch_operations": 'one undo step; ops [{"method": "ops.wall.create", "params": {}}]',
             "undo": "",
-            "clear_model": "deletes everything",
+            "clear_model": "",
             "new_file": "",
             "open_file": "",
             "save_file": "without path: where it is",

@@ -169,6 +169,23 @@ check 'openings are kept', spec.openings(wall), [{ 'ai_id' => 'DOOR' }, { 'ai_id
 wall.set_attribute('su_mcp_bridge', 'openings_spec', [{ 'ai_id' => 'OLD' }])
 check 'openings of an older plugin', spec.openings(wall), []
 
+# build_live: replaced where it is, never over work done by hand.
+load File.join(ops, 'live_build.rb')
+Copy = Struct.new(:definition, :notes, :locked) do
+  def get_attribute(_dict, key) = notes[key]
+  def locked? = locked
+end
+Part = Struct.new(:guid)
+live = SUMCPBridge::Ops::LiveBuild
+built = ->(guid, type = 'live_build', locked = false) { Copy.new(Part.new(guid), { 'type' => type, 'built_guid' => 'A' }, locked) }
+check 'a first build', live._problem([], 'House', false), nil
+check 'an untouched build', live._problem([built.call('A')], 'House', false), nil
+check 'changed by hand', live._problem([built.call('A'), built.call('B')], 'House', false)['changed_by_hand'], 1
+check 'changed by hand, but asked for', live._problem([built.call('B')], 'House', true), nil
+check 'something else has the name', live._problem([built.call('A', 'wall')], 'House', true)['error'].include?('something else'), true
+check 'locked', live._problem([built.call('A', 'live_build', true)], 'House', true)['error'].include?('locked'), true
+check 'no file', live.put('name' => 'House', 'path' => 'gone.skp')['error'], 'File not found: gone.skp'
+
 # Drawn from right to left: offsets count from x = 8000 mm, also after a door is cut.
 spec.write(wall, 'wall_spec', 'centerline' => [[8000, 0], [0, 0]], 'thickness_mm' => 200, 'height_mm' => 2800)
 wall.bounds = Wall::Box.new(Wall::Corner.new(0, -100 / 25.4, 0), Wall::Corner.new(8000 / 25.4, 100 / 25.4, 2800 / 25.4))
