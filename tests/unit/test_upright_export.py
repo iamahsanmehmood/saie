@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 import ezdxf
 import numpy as np
 import pytest
+from ezdxf.disassemble import recursive_decompose
 
 from su_mcp_bridge.core.file_mode import file_build, file_export
 
@@ -61,11 +62,13 @@ def _export(model: str, folder: pathlib.Path, fmt: str, **options) -> tuple[dict
 def _triangles(path: pathlib.Path, binary: bool) -> np.ndarray:
     """(n, 3, 3) corners of an STL, a PLY or a DXF."""
     if path.suffix == ".dxf":
-        found = []
-        for mesh in ezdxf.readfile(path).modelspace().query("POLYLINE"):
-            for face in mesh.faces():
-                found.append([tuple(v.dxf.location) for v in face[:3]])
-        return np.array(found)
+        return np.array(
+            [
+                [tuple(v.dxf.location) for v in face[:3]]
+                for mesh in recursive_decompose(ezdxf.readfile(path).modelspace())
+                for face in mesh.faces()
+            ]
+        )
     if path.suffix == ".stl":
         if not binary:
             corners = re.findall(r"vertex (\S+) (\S+) (\S+)", path.read_text())
@@ -118,12 +121,12 @@ def test_z_is_up(model: str, tmp_path: pathlib.Path, fmt: str, options: dict, un
     points, scale = triangles.reshape(-1, 3), MM[units]
     assert points.min(0) == pytest.approx(np.array(LOW) * scale, rel=1e-5)
     assert points.max(0) == pytest.approx(np.array(HIGH) * scale, rel=1e-5)
-    if fmt == "stl":
+    if fmt != "ply":
         # Turned, not mirrored: the volume inside the outward faces is right
         solids = 8300 * 5250 * 300 + 8300 * 812 / 2 * 900 + 600 * 600 * 300
         assert _volume(triangles) == pytest.approx(solids * scale**3, rel=1e-4)
         return
-    # These two also hold the back sides of painted faces. The same faces as in the OBJ, turned
+    # A PLY also holds the back sides of painted faces. The same faces as in the OBJ, turned
     lines = _export(model, tmp_path, "obj")[1].read_text().splitlines()
     points = np.array([ln.split()[1:4] for ln in lines if ln.startswith("v ")], dtype=float)
     points = points[:, [0, 2, 1]] * (1000, -1000, 1000)
