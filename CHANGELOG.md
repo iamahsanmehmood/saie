@@ -11,6 +11,12 @@ All notable changes to this project will be documented in this file.
 - **`file_walk` does the same** for the faults that ignored objects cause, such as a closed door in the way, and names the stairs that could not be found without them.
 - **`ok` now means that everything was checked.** Hidden objects, and in `file_check` bodies that are not closed solids, give `partly_checked`; a file without a visible object gives `nothing_checked`. Both commands print the status.
 
+### Fixed — `saie sketchup start` Finds SketchUp 2025
+- **SketchUp 2025 is found where its installer puts it**, in `SketchUp 2025\SketchUp\SketchUp.exe`, one folder deeper than before. The older place still works.
+- **`SKETCHUP_EXE` goes before the automatic search.** When it points to a file that is not there, the command says so instead of starting another version.
+- **`start` says when SketchUp is not ready.** Without a file it stops at its Welcome window until you choose a template; before, the command said "started" although no live tool could work. It waits 60 seconds instead of 30.
+- **When SketchUp is not found, the message names every place that was looked in**, and the exit code is 1. `saie sketchup restart` no longer closes a SketchUp that it cannot start again.
+
 ### Fixed — Thin Steel in `file_check`, and Level Pictures
 - **`file_check` finds thin parts that go through others.** A 1.4 mm steel truss that came out through the roof was not reported, because the overlap was never wider than the steel itself and so stayed under the 5 mm tolerance. For such parts the depth is now how far they have to move to be clear. Parts that only touch, a frame drawn inside a solid wall, and screws are still not reported. A post or sheet that crosses a sloping roof between the heights that are looked at first is found too.
 - **`set_camera` gives a level view.** Without `up` it kept the tilt of the last view, so pictures came out crooked. Now a new `eye` or `target` stands level, and a view straight down has north at the top. A parallel view or a field of view that is not given stays as it was.
