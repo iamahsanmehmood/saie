@@ -174,7 +174,7 @@ The live mode was made and tested on SketchUp 2025. SketchUp 2024 and 2026 have 
 
 The MCP server registers **98** tools:
 
-**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 97 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
+**Short list (the default).** An AI reads every listed tool before it starts. So it sees 20: the most used tools, and six groups (`sketchup_query`, `sketchup_view`, `sketchup_edit`, `check`, `library`, `file_more`) that take the name of any other tool as `action` and its values in `args`. `saie-mcp --tools all` lists all 98 on their own, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#mcp).
 
 <details>
 <summary>All 98 tools by name</summary>

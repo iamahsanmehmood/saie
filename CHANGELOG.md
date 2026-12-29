@@ -99,7 +99,7 @@ All notable changes to this project will be documented in this file.
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
 
 ### Changed — A Shorter Tool List
-- **An AI now sees 20 tools instead of 97 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 83 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 97. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- **An AI now sees 20 tools instead of 98 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 83 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 97. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
 
