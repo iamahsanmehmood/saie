@@ -107,9 +107,9 @@ Reference for all **67** JSON-RPC 2.0 methods registered in `ruby_plugin/su_mcp_
 | `lifecycle.save` | `path?` | `{status, path}` |
 | `lifecycle.save_as` | `path` | `{status, path}` |
 | `lifecycle.save_copy` | `path` | `{status, path}` *(writes a copy via `model.save_copy` without changing the active document path, title, or modified state)* |
-| `lifecycle.new` | — | `{status}` |
-| `lifecycle.open` | `path` | `{status, path}` |
-| `lifecycle.close` | — | `{status}` |
+| `lifecycle.new` | `discard_changes?` | `{status}`, or `{status: "unsaved_changes", path, error}` and nothing done |
+| `lifecycle.open` | `path`, `discard_changes?` | `{status, path}`, with `unsaved_changes` when it is `already_open`; refused like `lifecycle.new` |
+| `lifecycle.close` | `discard_changes?` | `{status}`; refused like `lifecycle.new` |
 | `lifecycle.model_info` | — | `{title, path, modified, description, geo_location, units, entity_count, component_definitions, materials_count, layers_count}` |
 
 ## Query & Attribute DB Methods (12)

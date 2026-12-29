@@ -191,9 +191,17 @@ def _wait_for_bridge_connection(timeout: int = 60) -> bool:
     return False
 
 
-def close_sketchup() -> dict:
-    """Send close command to SketchUp via the bridge."""
-    from su_mcp_bridge.transport.ws_client import SketchUpWSClient, resolve_bridge_port
+def close_sketchup(discard_changes: bool = False) -> dict:
+    """Ask SketchUp to close.
+
+    With unsaved changes SketchUp stays open and the answer has an ``error``, unless
+    ``discard_changes`` gives them up.
+    """
+    from su_mcp_bridge.transport.ws_client import (
+        BridgeConnectionError,
+        SketchUpWSClient,
+        resolve_bridge_port,
+    )
 
     host = os.environ.get("SKETCHUP_HOST", "localhost")
     port = resolve_bridge_port()
@@ -201,18 +209,33 @@ def close_sketchup() -> dict:
     try:
         client = SketchUpWSClient(host=host, port=port, timeout=10)
         client.connect()
-        result = client.send_request("lifecycle.close")
-        client.disconnect()
-        return result
+        try:
+            return client.send_request("lifecycle.close", {"discard_changes": discard_changes})
+        finally:
+            client.disconnect()
+    except BridgeConnectionError as e:
+        return {"status": "not_running", "detail": str(e)}
     except Exception as e:
         log.error(f"Failed to close SketchUp: {e}")
         return {"error": str(e)}
 
 
-def restart_sketchup(filepath: str = "", timeout: int = 60) -> dict:
-    """Close SketchUp, wait for exit, then restart."""
+def restart_sketchup(filepath: str = "", timeout: int = 60, discard_changes: bool = False) -> dict:
+    """Close SketchUp, wait until it is gone, then start it again.
+
+    When it does not close, nothing is started and ``restarted`` is False.
+    """
     find_sketchup_exe()  # Do not close what cannot be started again
-    close_result = close_sketchup()
-    time.sleep(3)  # Give SketchUp time to close
+    close_result = close_sketchup(discard_changes)
+    if close_result.get("error"):
+        return {"close_result": close_result, "restarted": False}
+    if close_result.get("status") != "not_running":
+        end = time.time() + 30
+        while bridge_is_up():
+            if time.time() > end:
+                error = "SketchUp did not close. It may be waiting for an answer in a window."
+                return {"close_result": {"error": error}, "restarted": False}
+            time.sleep(1)
+        time.sleep(2)  # The plugin stops answering a moment before SketchUp is gone
     start_sketchup(filepath, wait_for_bridge=True, timeout=timeout)
     return {"close_result": close_result, "restarted": True}

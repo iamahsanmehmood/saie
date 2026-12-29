@@ -6,13 +6,15 @@ The one list of work that is planned for SAIE. What SAIE cannot do today is in [
 
 A claim about the live mode is called tested only when it is listed here.
 
+29 December 2026: `new_file`, `open_file`, `saie new`, `saie open`, `saie sketchup stop` and `restart` with unsaved changes, with and without `discard_changes`.
+
 29 December 2026: `cut_openings` with door and window frames on walls in five directions (every frame fills its hole, measured in the saved file), and `saie undo` on the command line.
 
 26 December 2026 ([#53](https://github.com/iamahsanmehmood/saie/pull/53)): walls in both directions, on both axes and diagonal, doors and windows, several openings in one wall, changing and deleting an opening, one undo step per command, and saving.
 
 ## Known faults
 
-- `new_file`, `open_file` and `saie sketchup stop` save the open model over its file without asking first. SketchUp can stop there with its question "Purge Unused?", and the command does not answer.
+- When the open model has unused materials or tags, SketchUp asks "Purge Unused?" as `save_file` and `save_as` save it, and the command does not answer before somebody has.
 
 ## New abilities, in this order
 

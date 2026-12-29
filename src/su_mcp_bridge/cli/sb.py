@@ -378,11 +378,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_save.add_argument("path", nargs="?", default="", help="Optional save path")
 
     # new
-    sub.add_parser("new", help="Create a new SketchUp file")
+    discard = "Lose the unsaved changes of the open model"
+    p_new = sub.add_parser("new", help="Create a new SketchUp file")
+    p_new.add_argument("--discard-changes", action="store_true", help=discard)
 
     # open
     p_open = sub.add_parser("open", help="Open a .skp file")
     p_open.add_argument("path", help="Path to .skp file")
+    p_open.add_argument("--discard-changes", action="store_true", help=discard)
 
     # clash
     _add_check_options(
@@ -435,6 +438,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_su = sub.add_parser("sketchup", help="SketchUp lifecycle (start/stop/restart)")
     p_su.add_argument("action", choices=["start", "stop", "restart"])
     p_su.add_argument("--file", "-f", default="", help=".skp file to open on start")
+    p_su.add_argument("--discard-changes", action="store_true", help=f"stop, restart: {discard}")
 
     # house
     p_house = sub.add_parser("house", help="Generate a house from a prompt or config")
@@ -1324,20 +1328,40 @@ def cmd_save(args):
     client.disconnect()
 
 
-def cmd_new(_args):
-    """Create a new file."""
+def _replace_model(args, method, params):
+    """Send a command that closes the open model. Exit code 1 when the plugin refuses it."""
+    from su_mcp_bridge.transport.ws_client import BridgeError
+
     client = _get_client()
-    result = client.send_request("lifecycle.new")
+    try:
+        result = client.send_request(method, {**params, "discard_changes": args.discard_changes})
+    except BridgeError as exc:
+        result = {"error": str(exc)}
+    finally:
+        client.disconnect()
+    if result.get("error"):
+        _refused(result["error"])
+    return result
+
+
+def _refused(error):
+    """Print why the open model was left alone, and how to go on from the command line."""
+    print(f"ERROR: {error}", file=sys.stderr)
+    if "discard_changes" in str(error):
+        print("Use saie save [file], or this command with --discard-changes.", file=sys.stderr)
+    sys.exit(1)
+
+
+def cmd_new(args):
+    """Create a new file."""
+    result = _replace_model(args, "lifecycle.new", {})
     print(f"New file: {result.get('status', '?')}")
-    client.disconnect()
 
 
 def cmd_open(args):
     """Open a file."""
-    client = _get_client()
-    result = client.send_request("lifecycle.open", {"path": args.path})
+    result = _replace_model(args, "lifecycle.open", {"path": args.path})
     print(f"Open: {result.get('status', '?')} -> {result.get('path', '?')}")
-    client.disconnect()
 
 
 def cmd_clash(args):
@@ -1506,17 +1530,22 @@ def cmd_sketchup(args):
         print(f"SketchUp started (PID {proc.pid})")
     elif action == "stop":
         print("Stopping SketchUp...")
-        result = close_sketchup()
+        result = close_sketchup(args.discard_changes)
+        if result.get("error"):
+            _refused(result["error"])
         print(f"Result: {result.get('status', '?')}")
     elif action == "restart":
         filepath = args.file or ""
         print("Restarting SketchUp...")
         try:
-            result = restart_sketchup(filepath)
+            result = restart_sketchup(filepath, discard_changes=args.discard_changes)
         except SketchUpNotFound as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
-        print(f"Close: {result.get('close_result', {}).get('status', '?')}")
+        closed = result.get("close_result", {})
+        if closed.get("error"):
+            _refused(closed["error"])
+        print(f"Close: {closed.get('status', '?')}")
         say_when_not_ready()
         print(f"Restarted: {result.get('restarted', False)}")
 
