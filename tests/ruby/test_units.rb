@@ -189,6 +189,28 @@ class << Sketchup.active_model
   def commit_operation = $calls << :commit
   def abort_operation = $calls << :abort
 end
+# Clearing is one undo step and never writes the user's file.
+load File.join(ops, 'capture.rb')
+$calls = []
+class << Sketchup.active_model
+  def modified? = true
+  def path = 'house.skp'
+  def save = $calls << :save
+  def entities = Struct.new(:x) { def clear! = $calls << :clear }.new
+end
+class << SUMCPBridge::AI_ID
+  def reset; end
+end
+module SUMCPBridge
+  module Ops
+    module Lifecycle
+      def self.auto_save = Sketchup.active_model.save
+    end
+  end
+end
+check 'clear_model', SUMCPBridge::Ops::Capture.clear_model({}), { 'status' => 'cleared' }
+check 'clear_model does not save', $calls, %i[start clear commit]
+
 undo = SUMCPBridge::Undo
 steps = lambda do |&block|
   $calls = []

@@ -12,7 +12,7 @@ A claim about the live mode is called tested only when it is listed here.
 
 ## Known faults
 
-- `clear_model`, `new_file`, `open_file` and `saie sketchup stop` save the open model over its file without asking first. SketchUp can stop there with its question "Purge Unused?", and the command does not answer.
+- `new_file`, `open_file` and `saie sketchup stop` save the open model over its file without asking first. SketchUp can stop there with its question "Purge Unused?", and the command does not answer.
 
 ## New abilities, in this order
 

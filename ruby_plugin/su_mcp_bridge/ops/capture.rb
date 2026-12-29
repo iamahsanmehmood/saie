@@ -156,12 +156,9 @@ module SUMCPBridge
         { "captures" => captures, "save_dir" => save_dir, "status" => "ok" }
       end
 
+      # Does not save first: that would write over the user's file without being asked, and
+      # SketchUp can stop there with its question "Purge Unused?". Undo brings the model back.
       def self.clear_model(_params)
-        begin
-          SUMCPBridge::Ops::Lifecycle.auto_save
-        rescue NameError
-          # Ignore
-        end
         model = Sketchup.active_model
         SUMCPBridge::Undo.start("Clear Model")
         model.entities.clear!
