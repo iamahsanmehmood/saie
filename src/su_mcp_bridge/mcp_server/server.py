@@ -2176,7 +2176,8 @@ def file_check(
     Args:
         path: Path to a ``.skp`` file on disk.
         tolerance_mm: Overlaps up to this depth and gaps up to this width are accepted.
-        ignore_tags: Tags whose objects are not reported; they still support others.
+        ignore_tags: Tags whose objects are not reported; they still support others. ``ignored``
+            says what that hides. Pass it on: the model is clean only when ``status`` is ``ok``.
         max_results: Longest list returned. The counts are always complete.
     """
     from su_mcp_bridge.core.file_check import file_check as _file_check
@@ -2211,7 +2212,8 @@ def file_walk(
         headroom_mm: Free height above the floor.
         step_mm: Highest step that is not a fault.
         width_mm: Free width along your own lines (``narrow``); not used for stairs.
-        ignore_tags: Tags that are not there for the walk, such as closed doors.
+        ignore_tags: Tags that are not there for the walk, such as closed doors. ``ignored`` says
+            which faults they cause; pass it on.
         max_results: Most stairs or walks returned, those with faults first.
     """
     from su_mcp_bridge.core.file_walk import file_walk as _file_walk
