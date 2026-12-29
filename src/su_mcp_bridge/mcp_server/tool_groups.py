@@ -135,7 +135,7 @@ GROUPS: dict[str, Group] = {
             "set_entity_attribute": "",
             "set_entity_attributes_bulk": "operations [{ai_id, dict_name, key, value}]",
             "batch_operations": 'one undo step; ops [{"method": "ops.wall.create", "params": {}}]',
-            "undo": "the last operation",
+            "undo": "",
             "clear_model": "deletes everything",
             "new_file": "",
             "open_file": "",
@@ -144,9 +144,8 @@ GROUPS: dict[str, Group] = {
         },
     ),
     "check": Group(
-        "Check a .skp file without SketchUp. After file_build run file_check (objects that overlap "
-        "or float) and file_walk (can a person use the stairs?). drawing_compare lays a model over a drawing and measures the "
-        "fit: use it when you build from drawings. The others compare with public construction rules, advisory "
+        "Check a .skp file without SketchUp. After file_build run file_check and file_walk (can a "
+        "person use the stairs?). drawing_compare lays a model over a drawing and measures the fit: use it when you build from drawings. The others compare with public construction rules, advisory "
         'only; location such as "US", "Canada", "UK" or "Australia" picks the rules.',
         {
             "file_check": "objects that overlap, touch nothing, or hover above their support; "
