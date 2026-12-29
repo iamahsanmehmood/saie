@@ -141,7 +141,7 @@ Display the currently active project.
 
 ## File Mode Commands (works without SketchUp)
 
-Offline `.skp` inspection, building, quantity takeoff, diffing, scrubbing, export, and provenance powered by OpenSKP (`openskp>=1.8.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
+Offline `.skp` inspection, building, quantity takeoff, diffing, scrubbing, export, and provenance powered by OpenSKP (`openskp>=1.10.0`). No SketchUp installation or WebSocket bridge is required. Add `--json` to any subcommand for machine-readable output.
 
 ### `saie file info <path> [--json]`
 Show SketchUp version, container format (`vff`/`classic`), units, entity counts (definitions, instances, faces, edges, materials, tags, scenes), world bounding box, and model attribute dictionaries.

@@ -317,7 +317,7 @@ Execute arbitrary Ruby code inside SketchUp (`ops.execute_ruby`).
 
 ## File mode (works without SketchUp) (11)
 
-These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.8.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
+These tools operate directly on `.skp` files (or GLB/OBJ meshes) on disk using OpenSKP's public API (`openskp>=1.10.0`). The MCP server starts and runs all eleven tools with no SketchUp instance running and without connecting to the WebSocket bridge. Every tool returns a structured `{"error": "..."}` JSON object for missing files, unsupported extensions, directories, empty files, damaged/truncated files, or invalid plans.
 
 ### `file_info(path)`
 Return file metadata and model summary: container format (`vff` or `classic`), SketchUp version, units (`"unknown"` on pre-2021 classic files where `SkpModel.units` is unset; SketchUp's internal geometry unit is always `"inches"`), file GUID, counts (`definitions`, `component_definitions`, `group_definitions`, `image_definitions`, `instances`, `component_instances`, `groups`, `root_instances`, `faces`, `edges`, `root_faces`, `root_edges`, `materials`, `tags`, `scenes`), world bounding box (`bounds_mm` and `bounds_in`), tag/material/scene name lists, and model-level `attribute_dictionaries`.
@@ -357,7 +357,7 @@ Compute builder takeoff totals over all placed geometry in world space: always r
 | `offset` | int | `0` | Starting row offset for paged tables |
 
 ### `file_export(path, format, out_path="", output_path="", output_dir="", units="", textures=False, instanced=False, binary_stl=True, binary_ply=False, latitude=None, longitude=None, heading=0.0, allow_large=False)`
-Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.8.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
+Export a `.skp` file through OpenSKP's public exporters without SketchUp. Supports all 9 formats released in `openskp>=1.10.0`: `"glb"`, `"obj"`, `"stl"`, `"ply"`, `"ifc"`, `"dae"`, `"kmz"`, `"json"`, and `"dxf"`. Strictly refuses to overwrite the input `.skp` file and rejects unknown formats with the list of supported formats (`supported_formats`). By default writes to `<active-project>/exports/<stem>.<format>` (or `<source-dir>/exports/<stem>.<format>` when no project is active). Returns `status`, `output_path`, `units`, `up_axis`, `size_bytes`, and any `sidecar_files` (such as `.mtl` or `_metadata.json`).
 
 | Format | Units | Up |
 |---|---|---|
