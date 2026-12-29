@@ -1611,6 +1611,38 @@ def detect_clashes(tolerance_mm: float = 1.0) -> str:
     return json.dumps(result, indent=2)
 
 
+@mcp.tool()
+def build_live(
+    name: str,
+    plan: dict[str, Any] | None = None,
+    plan_path: str | None = None,
+    position_mm: list[float] | None = None,
+    rotation_deg: float | None = None,
+    replace_changed: bool = False,
+) -> str:
+    """Build a ``file_build`` plan straight into the model that is open in SketchUp.
+
+    Takes the same plan as ``file_build``: walls, stairs, railings, roofs, shapes and anything
+    else. The result is one component with its parts, names, tags and materials, all editable in
+    SketchUp, and one undo step. Call it again with the same ``name`` to put a new version in
+    the same place, also when the user has moved or copied it. If somebody changed it by hand in
+    between, nothing happens and the reply says so: ask the user before ``replace_changed``.
+
+    Args:
+        name: Name of the component, and its ai_id.
+        plan: The plan, see docs/FILE_BUILD_SCHEMA.md (omit if using plan_path).
+        plan_path: Path to a JSON plan file on disk (omit if using plan).
+        position_mm: Where the plan's origin goes, [x, y, z]. Default: the model's origin, or
+            where the earlier version is now.
+        rotation_deg: Turn around the vertical axis.
+        replace_changed: Replace it although it was changed by hand.
+    """
+    from su_mcp_bridge.core.live_build import build_live as _build_live
+
+    result = _build_live(_call, name, plan, plan_path, position_mm, rotation_deg, replace_changed)
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
 # ===========================================================================
 # WALKTHROUGH & RENDER TOOLS
 # ===========================================================================

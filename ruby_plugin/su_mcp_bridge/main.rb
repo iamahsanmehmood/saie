@@ -19,6 +19,7 @@ require_relative 'ops/query'
 require_relative 'ops/dimension'
 require_relative 'ops/roof'
 require_relative 'ops/component'
+require_relative 'ops/live_build'
 require_relative 'ops/material'
 require_relative 'ops/lifecycle'
 require_relative 'ops/clash'
@@ -106,6 +107,9 @@ module SUMCPBridge
         # Components
         "ops.component.place"   => ->(p) { Ops::Component.place(p) },
         "ops.component.delete" => ->(p) { Ops::Component.delete(p) },
+
+        # A finished file, put in as one component that a later version can replace
+        "ops.live_build.put"    => ->(p) { Ops::LiveBuild.put(p) },
 
         # Materials & layers
         "ops.material.upsert"   => ->(p) { Ops::Material.upsert(p) },
