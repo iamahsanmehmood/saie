@@ -11,47 +11,60 @@ This document records the planned release channels, pre-flight checks, and steps
 | Channel | Planned Target | Planned Artifact |
 |---|---|---|
 | **PyPI** | `https://pypi.org/project/saie/` *(not published yet)* | Python wheel + sdist providing `saie` and `saie-mcp` |
-| **GitHub Releases** | `https://github.com/iamahsanmehmood/saie/releases` *(no releases yet)* | Tagged source, Python wheel/sdist, Ruby plugin zip, SHA-256 checksums |
+| **GitHub Releases** | `https://github.com/iamahsanmehmood/saie/releases` *(no releases yet)* | Tagged source, Python wheel/sdist, SketchUp plugin (`.rbz`), SHA-256 checksums |
 | **MCP Registry** | `https://github.com/modelcontextprotocol/registry` *(not submitted yet)* | Server manifest (`.mcp.json`) |
 | **Smithery** | `https://smithery.ai` *(not listed yet)* | Config manifest (`smithery.yaml`) |
 | **Community directories** | mcp.so, Cline marketplace *(not submitted yet)* | Directory submissions once a release exists |
 
 ---
 
+## Before the First Release
+
+Only the maintainer can do these, once:
+
+- [ ] **Publish an OpenSKP newer than 1.11.0.** The `cut` of a scene needs it. Then ask for it in `pyproject.toml` (`"openskp>=X.Y.Z"`), and replace "an openskp newer than 1.11.0" in `docs/FILE_BUILD_SCHEMA.md` and `CHANGELOG.md` with that version.
+- [ ] **Tell PyPI who may publish.** Sign in at <https://pypi.org/manage/account/publishing/> and add a pending publisher: project `saie`, owner `iamahsanmehmood`, repository `saie`, workflow `release.yml`, environment `pypi`. No password or token is stored anywhere.
+- [ ] **Make the environment on GitHub:** Settings, Environments, New environment, `pypi`. With yourself as required reviewer, nothing reaches PyPI before you press Approve.
+- [ ] The name `saie` is still free: <https://pypi.org/project/saie/> says "not found".
+
+---
+
 ## Pre-flight Checklist
 
 - [ ] `CHANGELOG.md` has a dated entry under `## [X.Y.Z] - YYYY-MM-DD`
-- [ ] `pyproject.toml` `version` bumped
-- [ ] `ruby_plugin/su_mcp_bridge.rb` and `ruby_plugin/su_mcp_bridge/main.rb` `PLUGIN_VERSION` bumped
+- [ ] Short release notes are in `docs/releases/X.Y.Z.md`. They become the text of the GitHub release
+- [ ] The version is the same in `pyproject.toml`, `src/su_mcp_bridge/__init__.py`, `.mcp.json`, `ruby_plugin/su_mcp_bridge.rb` and `ruby_plugin/su_mcp_bridge/main.rb` (a unit test compares them)
 - [ ] `PROTOCOL_VERSION` counted up in `ruby_plugin/su_mcp_bridge/protocol.rb` and `src/su_mcp_bridge/transport/ws_client.py` if a live command changed its meaning (units, what a value stands for)
-- [ ] `src/su_mcp_bridge/__init__.py` `__version__` bumped (re-exported by `src/saie/__init__.py`)
-- [ ] `.mcp.json` `version` bumped
-- [ ] All unit tests pass: `pytest tests/unit -v`
+- [ ] For the first release: `README.md`, `docs/INSTALL.md` and `smithery.yaml` say `pip install saie` and no longer "not on PyPI yet". **Do this before the tag:** the page on PyPI shows the readme of that moment and cannot be changed later
+- [ ] All checks on `main` are green
 - [ ] Integration tests pass against SketchUp 2025: `pytest tests/integration/test_bridge.py -v`
-- [ ] Lint and format clean: `ruff check src/` and `ruff format --check src/`
-- [ ] Ruby syntax clean: `find ruby_plugin/ -name "*.rb" -print0 | xargs -0 ruby -c`
-- [ ] Wheel builds and installs cleanly in a fresh venv (`python -m build`, `twine check dist/*`, `saie --help`, `saie-mcp --help`)
 - [ ] Live SketchUp 2025 smoke test: `saie ping`, wall/opening creation, live stream in browser
+- [ ] The trial below is green, and its packages work in an empty environment
 
 ---
 
-## 1. Building Distributions Locally
+## 1. Trial Without Publishing
+
+On GitHub: Actions, Release, Run workflow. It runs every check and builds the wheel, the sdist, the plugin and the checksums, and it publishes nothing. Download the results from the page of the run, and try the wheel in an empty environment and folder:
 
 ```bash
-pip install -U build twine
-python -m build           # produces dist/saie-X.Y.Z-py3-none-any.whl and .tar.gz
-twine check dist/*
+python -m venv empty
+empty/bin/pip install saie-X.Y.Z-py3-none-any.whl     # Windows: empty\Scripts\pip
+empty/bin/saie --help
+empty/bin/saie file info some.skp
 ```
+
+Install the `.rbz` in SketchUp with Extensions, Extension Manager, Install Extension, and try `saie ping`.
 
 ---
 
-## 2. GitHub Releases & PyPI (via `.github/workflows/release.yml`)
+## 2. Publish
 
-When the maintainer is ready to publish a release:
+**A version on PyPI can never be replaced**, only followed by a new one.
 
-1. Configure PyPI Trusted Publishing for `iamahsanmehmood/saie` (workflow `release.yml`, environment `pypi`) or upload manually with `twine upload dist/*`.
-2. Push a version tag (`vX.Y.Z`). `.github/workflows/release.yml` runs the CI workflow, builds the wheel, sdist, Ruby plugin zip (`saie-plugin-vX.Y.Z.zip`), and `checksums.sha256`, creates a GitHub Release, and publishes to PyPI on non-prerelease tags.
-3. Update `README.md`, `docs/INSTALL.md`, `.mcp.json`, and `smithery.yaml` to reference `pip install saie` once the package is live on PyPI.
+1. Push a version tag on `main`: `git tag vX.Y.Z` and `git push origin vX.Y.Z`. `.github/workflows/release.yml` runs the checks, builds everything, creates the GitHub release with the wheel, the sdist, `saie-plugin-vX.Y.Z.rbz` and `checksums.sha256`, and publishes to PyPI. It stops when the tag is not the version in `pyproject.toml`.
+2. A tag such as `vX.Y.Z-rc1` makes a GitHub pre-release and leaves PyPI alone.
+3. Install it once as everybody will: `pip install saie` in an empty environment.
 
 ---
 

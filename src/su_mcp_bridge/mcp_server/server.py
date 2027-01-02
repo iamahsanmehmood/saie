@@ -58,6 +58,7 @@ log = get_logger(__name__)
 
 mcp = SaieServer(
     "SAIE — SketchUp Automation & Intelligence Engine",
+    version=__version__,
     instructions=(
         "Control SketchUp 2025 for architectural modeling or inspect, build, and export "
         ".skp files directly on disk using file_* tools with no SketchUp running. "

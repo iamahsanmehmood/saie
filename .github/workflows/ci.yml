@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:       # release.yml runs these checks first
   push:
     branches: [main, develop]
     paths-ignore:
@@ -99,6 +100,30 @@ jobs:
 
       - name: Run the tests that start the server
         run: pytest tests/unit/ -v --tb=short -k "tool_groups or stdio"
+
+  # ─── The oldest packages that pyproject.toml allows ───────────────────────
+  oldest-packages:
+    name: Oldest allowed packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install them
+        run: |
+          pip install uv
+          uv pip compile --resolution lowest-direct pyproject.toml -o oldest.txt
+          pip install -r oldest.txt
+          pip install --no-deps -e .
+          pip install pytest
+
+      - name: Run unit tests
+        run: pytest tests/unit/ -q --tb=short
 
   # ─── Package build check ──────────────────────────────────────────────────
   build:

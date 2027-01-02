@@ -5,7 +5,7 @@ description = "SAIE — SketchUp Automation & Intelligence Engine. AI-powered ar
 authors = [
     {name = "Ahsan Mehmood", email = "mail.ahsanmehmood@gmail.com"}
 ]
-readme = "README.md"
+dynamic = ["readme"]
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
 keywords = [
@@ -31,7 +31,7 @@ classifiers = [
 ]
 dependencies = [
     "pydantic>=2.0.0",
-    "websockets>=12.0",
+    "websockets>=15.0",
     "mcp>=1.20.0",
     "pillow>=10.0.0",
     "ezdxf>=1.1.0",
@@ -39,8 +39,8 @@ dependencies = [
     "pypdfium2>=4.30",
     "openskp>=1.10.0",
     "numpy>=2.2.6",
-    "mapbox_earcut>=1.0",
-    "shapely>=2.0",
+    "mapbox_earcut>=1.0.2",
+    "shapely>=2.1",
     "tomli>=2.0.0; python_version < '3.11'",
 ]
 
@@ -78,8 +78,23 @@ sb            = "su_mcp_bridge.cli.sb:main"
 sketchup-mcp  = "saie.__main__:main"
 
 [build-system]
-requires = ["hatchling>=1.18"]
+requires = ["hatchling>=1.18", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
+
+# On PyPI the pictures and links of README.md need full addresses
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(!\[[^\]]*\]\(|<img[^>]*?src=")(?!https?://)'
+replacement = '\1https://raw.githubusercontent.com/iamahsanmehmood/saie/main/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(\]\(|href=")(?!https?://|#|mailto:)'
+replacement = '\1https://github.com/iamahsanmehmood/saie/blob/main/'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/saie", "src/su_mcp_bridge"]
@@ -105,6 +120,12 @@ include = [
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "pyproject.toml",
+]
+exclude = [
+    "docs/images/",
+    "docs/reference_images/",
+    "docs/*.png",
+    "examples/robie-house/",
 ]
 
 [tool.pytest.ini_options]
