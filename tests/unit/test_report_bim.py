@@ -59,6 +59,14 @@ def _bim_data() -> dict:
 # ---------------------------------------------------------------------------
 
 class TestGenerateModelReport:
+    def test_parts_with_and_without_a_material(self, tmp_path):
+        """SketchUp sends null for a part without a material."""
+        scan = _scan_data(2)
+        scan["entities"][1] |= {"material": None, "layer": None}
+        text = generate_model_report(scan, str(tmp_path / "r.md")).read_text(encoding="utf-8")
+        assert "| BRICK | 1 |" in text and "| None | 1 |" in text
+        assert "| GF | 1 |" in text and "| Default | 1 |" in text
+
     def test_creates_md_file(self, tmp_path):
         path = generate_model_report(_scan_data(), output_dir=str(tmp_path))
         assert path.exists()

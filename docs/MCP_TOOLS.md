@@ -155,7 +155,7 @@ Delete any AI-tracked entity by `ai_id`. Calls `ops.delete`.
 ## Materials & Layers (4)
 
 ### `upsert_material(id, color_hex, alpha=1.0)`
-Create or update a material (`color_hex` is `"RRGGBB"` without `#`, `alpha` in `0.0..1.0`). Calls `ops.material.upsert`.
+Create or update a material (`color_hex` is `"RRGGBB"`, a leading `#` is accepted, `alpha` in `0.0..1.0`). Calls `ops.material.upsert`.
 
 ### `assign_material(material_id, target_ids)`
 Assign a material to a list of entity `ai_id`s (`target_ids: list[str]`). Calls `ops.material.assign`.

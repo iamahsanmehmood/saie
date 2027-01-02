@@ -6,10 +6,20 @@ module SUMCPBridge
     # build scripts don't have to call `set_material` with hex strings every
     # time.
     module Material
+      # The three numbers of "RRGGBB" or "#RRGGBB", or nil when it is neither.
+      def self.rgb(text)
+        digits = text.to_s.strip.delete_prefix("#")
+        digits.scan(/../).map { |pair| pair.to_i(16) } if digits.match?(/\A\h{6}\z/)
+      end
+
+      def self.no_color(text)
+        { "error" => "color_hex has to be six hex digits such as C08040, got #{text.inspect}" }
+      end
+
       # Create or update a material by id.
       # Params:
       #   id          (str)  — material ai_id (also used as SketchUp material name)
-      #   color_hex   (str)  — "RRGGBB" without leading #
+      #   color_hex   (str)  — "RRGGBB", with or without a leading #
       #   alpha       (0..1) — optional, default 1.0
       def self.upsert(params)
         mat_id = params["id"] || params["ai_id"]
@@ -18,13 +28,12 @@ module SUMCPBridge
 
         return { "error" => "id is required" } unless mat_id
         return { "error" => "color_hex is required" } unless color_hex
+        r, g, b = rgb(color_hex)
+        return no_color(color_hex) unless b
 
         model = Sketchup.active_model
         mat = model.materials[mat_id] || model.materials.add(mat_id)
 
-        r = color_hex[0..1].to_i(16)
-        g = color_hex[2..3].to_i(16)
-        b = color_hex[4..5].to_i(16)
         mat.color = Sketchup::Color.new(r, g, b)
         mat.alpha = alpha if mat.respond_to?(:alpha=)
 

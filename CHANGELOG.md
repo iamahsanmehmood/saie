@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 - **It asks instead of guessing.** A name that fits several parts, or a part inside a component that is placed more than once, changes nothing until you say which one, or that all of them are meant.
 - Works on files of SketchUp 2021 and later, with materials and tags that the file already has. See [LIMITATIONS](docs/LIMITATIONS.md).
 
+### Fixed — Colours with a `#`, and the Report
+- **`upsert_material` understands `#C08040` as well as `C08040`.** Before, the `#` moved the digits, so brown became almost black, and the reply said "upserted". A text that is not a colour is refused now.
+- **`generate_report` works for models in which some parts have a material and some have none.** It stopped with an error before.
+
 ### Changed — `file_compare` Sees Every Part
 - **A part that was moved, turned, renamed, hidden or painted is found and named.** Before, `file_compare` looked at counts, areas and outer sizes, so it said "identical" when a post was moved between two others, or two parts changed names. `parts` now lists every placed part that was added, removed or changed, with the values before and after.
 - **Scenes, attributes, texts, dimensions, guides and single faces are compared too**, and `not_compared` names what is not, such as styles and shadows.

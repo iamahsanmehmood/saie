@@ -320,16 +320,15 @@ module SUMCPBridge
         color = params["color_hex"]
         return { "error" => "ai_id is required" } unless ai_id
         return { "error" => "color_hex is required" } unless color
+        r, g, b = Material.rgb(color)
+        return Material.no_color(color) unless b
 
         ent = SUMCPBridge::AI_ID.find(ai_id)
         return { "error" => "Entity not found: #{ai_id}" } unless ent
 
         model = Sketchup.active_model
-        mat_name = "AI_#{color}"
+        mat_name = "AI_#{color.to_s.strip.delete_prefix('#')}"
         mat = model.materials[mat_name] || model.materials.add(mat_name)
-        r = color[0..1].to_i(16)
-        g = color[2..3].to_i(16)
-        b = color[4..5].to_i(16)
         mat.color = Sketchup::Color.new(r, g, b)
         ent.material = mat
 

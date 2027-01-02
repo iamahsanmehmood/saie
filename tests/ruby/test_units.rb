@@ -287,6 +287,22 @@ check 'a Mac opens a second window', try.call(:platform_osx, changed, :open_file
 check 'a Mac closes all windows', try.call(:platform_osx, changed, :close), ['unsaved_changes', []]
 Sketchup.active_model = before
 
+# --- Colours, with and without the # -----------------------------------------------------
+load File.join(ops, 'material.rb')
+paint = Struct.new(:name, :color, :alpha)
+paints = Class.new(Hash) { define_method(:add) { |name| self[name] = paint.new(name) } }.new
+Sketchup.active_model = Struct.new(:materials).new(paints)
+Sketchup.const_set(:Color, Struct.new(:red, :green, :blue)) unless Sketchup.const_defined?(:Color)
+upsert = ->(hex) { SUMCPBridge::Ops::Material.upsert('id' => 'Oak', 'color_hex' => hex) }
+check 'a colour', upsert.call('C08040')['rgb'], [192, 128, 64]
+check 'a colour with #', upsert.call('#c08040')['rgb'], [192, 128, 64]
+check 'the material has it', paints['Oak'].color.to_a, [192, 128, 64]
+['#C0804', 'brown', 'C08040FF', 12].each do |bad|
+  check "#{bad.inspect} is refused", upsert.call(bad)['error'].to_s.include?('six hex digits'), true
+end
+check 'and changes nothing', paints['Oak'].color.to_a, [192, 128, 64]
+Sketchup.active_model = before
+
 undo = SUMCPBridge::Undo
 steps = lambda do |&block|
   $calls = []
