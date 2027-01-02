@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — Ready for a First Release
+- **SAIE asks for package versions that it works with.** `file_check` needs `shapely` 2.1 and wrong volumes came from `mapbox_earcut` 1.0.0, but older ones were allowed, so a computer that had them already kept them. The checks now also run with the oldest allowed versions.
+- **The release workflow works.** It could not start the checks it begins with. It can now be tried without publishing, makes an `.rbz` that SketchUp can install, and uses short release notes.
+- **The pictures and links of the readme work on PyPI**, and an AI program is told which version of SAIE it talks to.
+
 ### Added — `file_edit` Changes Parts of an Existing File
 - **Move, turn, rename, repaint, retag or delete parts of a `.skp` into a new file**, without SketchUp: `saie file edit house.skp new.skp edits.json`, or `file_edit`. The original is never changed.
 - **Everything else stays as it was**, also what SAIE cannot read, such as styles and shadows: only the records of the named parts are changed. The new file is kept only when a comparison finds the wanted changes in it and no others.

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from su_mcp_bridge import __version__
 from su_mcp_bridge.core.config import load_config
 from su_mcp_bridge.mcp_server import server
 from su_mcp_bridge.mcp_server.tool_groups import GROUP_OF, GROUPS, ToolError
@@ -192,7 +193,9 @@ def test_over_stdio(flags: list[str], count: int):
     async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=["-m", "saie", *flags], env=env)
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
-            await session.initialize()
+            about = await session.initialize()
+            about = getattr(about, "server_info", None) or about.serverInfo
+            assert about.version == __version__
             assert len((await session.list_tools()).tools) == count
             ask = {"action": "check_rules_list", "args": {"system": "masonry"}}
             result = await session.call_tool("check", ask)

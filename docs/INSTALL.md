@@ -86,6 +86,10 @@ The installer:
 
 For development, pass `-Symlink` (PowerShell) or `--symlink` (macOS) to link `su_mcp_bridge/` directly to the repo so edits take effect on the next SketchUp launch.
 
+### From a release (once there is one)
+
+Download `saie-plugin-vX.Y.Z.rbz` from the [releases page](https://github.com/iamahsanmehmood/saie/releases), then in SketchUp: **Extensions → Extension Manager → Install Extension**. The plugin and the Python package must have the same version.
+
 ### Manual install
 
 **Windows:**

@@ -250,6 +250,13 @@ class SaieServer(MCPServer):
     #: Overrides ``[mcp] tools`` of the configuration when set.
     tool_list: str | None = None
 
+    def __init__(self, *args: Any, version: str, **kwargs: Any) -> None:
+        if "version" in inspect.signature(MCPServer.__init__).parameters:
+            super().__init__(*args, version=version, **kwargs)
+        else:  # the older MCP library has no argument for it and would send its own version
+            super().__init__(*args, **kwargs)
+            self._mcp_server.version = version
+
     def tool(self, *args: Any, **kwargs: Any) -> Any:
         # Every tool replies with JSON text or a picture. Without this, the library also
         # sends that text a second time as {"result": "..."}, and a schema that says so.
