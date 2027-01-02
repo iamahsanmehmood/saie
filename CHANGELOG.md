@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Added — `frame_check` Compares a Building with Its Frame
+- **Lays a timber or steel frame over the building**, from one file with both or from two files: `saie file frame building.skp frame.skp`, or `frame_check`. It lists walls without a frame, frame parts outside the walls or above the roof, openings without a header or with a part standing in them, and sheets that cover a stair opening.
+- **It says what it could not judge**: walls that are not closed solids, hidden objects, a building without a roof, openings that do not cut the wall.
+- **Geometry only.** It does not say whether a part is strong enough and uses no building code.
+
 ### Added — `file_edit` Changes Parts of an Existing File
 - **Move, turn, rename, repaint, retag or delete parts of a `.skp` into a new file**, without SketchUp: `saie file edit house.skp new.skp edits.json`, or `file_edit`. The original is never changed.
 - **Everything else stays as it was**, also what SAIE cannot read, such as styles and shadows: only the records of the named parts are changed. The new file is kept only when a comparison finds the wanted changes in it and no others.
@@ -109,7 +114,7 @@ All notable changes to this project will be documented in this file.
 - With version 1.x of the `mcp` library on Windows, SAIE stopped answering at the first tool that loads numpy or another compiled module. It now answers (`private_stdin` in `src/su_mcp_bridge/mcp_server/tool_groups.py`).
 
 ### Changed — A Shorter Tool List
-- **An AI now sees 20 tools instead of 99 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 85 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 99. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
+- **An AI now sees 20 tools instead of 100 (`src/su_mcp_bridge/mcp_server/tool_groups.py`):** 14 tools and six groups that run the other 85 by name. That leaves it about 13,000 tokens more to work with. `saie-mcp --tools all`, `SAIE_MCP_TOOLS=all` or `[mcp] tools = "all"` lists all 100. Every tool still answers to its own name. An AI app that asks before it uses a tool asks again for each group.
 - Tools no longer send every reply twice (as text and as `structuredContent`).
 - **Millimetres everywhere:** `set_camera`, `get_camera`, `pan_view`, `orbit_view` (its reply) and `create_dimension` used inches, everything else millimetres. They now use millimetres too, also in `batch_operations`. Update the SketchUp plugin together with the Python package: an older plugin still reads inches.
 

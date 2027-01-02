@@ -80,6 +80,52 @@ def _add_check_options(parser) -> None:
     parser.add_argument("--json", action="store_true", help="Output raw JSON")
 
 
+def _print_frame_check(result: dict) -> None:
+    compared = result["compared"]
+    print(f"Building:  {result['building']}")
+    print(f"Frame:     {result['frame']}")
+    print(f"Status:    {result['status']}")
+    print(
+        f"Compared:  {compared['walls']} walls (found by {compared['walls_found_by']}), "
+        f"{compared.get('openings', 0)} openings, {compared['frame_members']} frame parts"
+    )
+    for title, key, line in (
+        (
+            "Walls without a frame",
+            "walls_without_frame",
+            lambda w: f"{w['object']}: {w['without_frame_mm']} of {w['length_mm']} mm",
+        ),
+        (
+            "Frame parts outside",
+            "frame_outside",
+            lambda p: f"{p['object']}: {p['kind']}, {p['distance_mm']} mm",
+        ),
+        (
+            "Openings without a header",
+            "openings_without_header",
+            lambda o: f"{o['wall']}: {o['width_mm']} mm wide at {o['line'][0]}",
+        ),
+        (
+            "Openings with a frame part in them",
+            "openings_with_frame_in_them",
+            lambda o: f"{o['wall']}: {', '.join(o['parts'])} at {o['line'][0]}",
+        ),
+        (
+            "Covered floor openings",
+            "covered_floor_openings",
+            lambda c: f"{c['kind']} at {c['bounds_mm'][0]}: {', '.join(c['parts'])}",
+        ),
+    ):
+        if result.get(f"{key}_count"):
+            print(f"{title}: {result[f'{key}_count']}")
+            for item in result[key]:
+                print(f"  {line(item)}")
+    for what, value in result.get("not_checked", {}).items():
+        print(f"Not checked: {what.replace('_', ' ')}: {value}")
+    for note in result.get("notes", []):
+        print(f"Note:      {note}")
+
+
 def _print_check(result: dict) -> None:
     """The result of `saie clash` and `saie file check` in words."""
     ai_ids = result.get("ai_ids", {})
@@ -604,6 +650,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_f_walk.add_argument("--max-results", type=int, default=50, help="Default: 50")
     p_f_walk.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_f_frame = file_sub.add_parser(
+        "frame", help="Does the timber or steel frame fit the building?"
+    )
+    p_f_frame.add_argument("path", help="Path to the .skp file of the building")
+    p_f_frame.add_argument(
+        "frame_path", nargs="?", help=".skp file of the frame, if it has its own"
+    )
+    p_f_frame.add_argument("--frame-tag", action="append", help="Tag of the frame (repeatable)")
+    p_f_frame.add_argument("--wall-tag", action="append", help="Tag of the walls (repeatable)")
+    p_f_frame.add_argument("--ignore-tag", action="append", help="Tag to leave out (repeatable)")
+    p_f_frame.add_argument(
+        "--stud-gap-mm", type=float, default=1300.0, help="Widest gap between studs (1300)"
+    )
+    p_f_frame.add_argument(
+        "--tolerance-mm", type=float, default=50.0, help="How far a part may stick out (50)"
+    )
+    p_f_frame.add_argument(
+        "--frame-offset-mm", type=float, nargs=3, metavar=("X", "Y", "Z"), help="Move the frame"
+    )
+    p_f_frame.add_argument("--max-results", type=int, default=50, help="Default: 50")
+    p_f_frame.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_f_cmp = file_sub.add_parser(
         "compare", help="Compare two .skp files by names and content (not internal IDs)"
@@ -1960,6 +2028,26 @@ def cmd_file(args):
                 print(f"           {f['kind']}{spot}{by}  {', '.join(more)}")
         for note in result.get("notes", []):
             print(f"Note:      {note}")
+        return
+
+    if subcmd == "frame":
+        from su_mcp_bridge.core.frame_check import frame_check
+
+        result = frame_check(
+            args.path,
+            args.frame_path,
+            frame_tags=args.frame_tag,
+            wall_tags=args.wall_tag,
+            ignore_tags=args.ignore_tag,
+            stud_gap_mm=args.stud_gap_mm,
+            tolerance_mm=args.tolerance_mm,
+            frame_offset_mm=args.frame_offset_mm,
+            max_results=args.max_results,
+        )
+        _emit_file_result(result, as_json)
+        if as_json:
+            return
+        _print_frame_check(result)
         return
 
     if subcmd == "compare":

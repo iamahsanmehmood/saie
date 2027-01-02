@@ -1,10 +1,10 @@
 # MCP Tools Reference
 
-Complete reference for all **99** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
+Complete reference for all **100** MCP tools registered by `src/su_mcp_bridge/mcp_server/server.py` (served by `saie-mcp` / `python -m saie`).
 
 All bridge-backed tools require a running SketchUp 2025 instance with the Ruby plugin loaded, except:
 
-- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_edit`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `file_walk`, `drawing_read`, `drawing_view`, `drawing_compare`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
+- `file_info`, `file_tree`, `file_inspect`, `file_quantities`, `file_export`, `file_provenance`, `file_compare`, `file_edit`, `file_scrub`, `file_build`, `file_import_mesh`, `file_check`, `file_walk`, `frame_check`, `drawing_read`, `drawing_view`, `drawing_compare`, `library_index`, `library_search`, `asset_search`, `asset_fetch`, `standards_lookup`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` (offline `.skp` file mode, PDF/DXF drawing reader, local component library, CC0 public asset, jurisdiction standards lookup, and sourced construction rule check tools — work without SketchUp running and without touching the WebSocket bridge)
 - `parse_dxf_plan` (parses local `.dxf` files via `ezdxf`)
 - `create_project`, `list_all_projects`, `set_active_project` (local project directories)
 - `execute_ruby` when disabled by default (immediately returns an opt-in error without connecting to SketchUp)
@@ -13,7 +13,7 @@ All linear dimensions are in **millimeters**.
 
 ## The Short List
 
-By default an AI sees 20 tools instead of 99, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
+By default an AI sees 20 tools instead of 100, which takes about 8,000 tokens instead of 19,000. Nothing is missing: six of them are groups that run the others.
 
 | Listed | For |
 |---|---|
@@ -23,7 +23,7 @@ By default an AI sees 20 tools instead of 99, which takes about 8,000 tokens ins
 | `sketchup_query` (17) | `scene_summary`, `deep_scan`, `inspect_entity`, `model_info`, `find_entities_by_attribute`, `get_entity_attribute`, `list_entity_dictionaries`, `get_selection`, `get_camera`, `verify_model`, `verify_saved`, `detect_clashes`, `generate_report`, `export_model_json`, `live_view_status`, `ping`, `hello` |
 | `sketchup_view` (19) | `capture_view`, `capture_canonical`, `capture_view_to_dir`, `capture_hq_render`, `generate_walkthrough`, `set_camera`, `orbit_view`, `pan_view`, `zoom_view`, `zoom_extents`, `zoom_selection`, `select_entity`, `deselect_entity`, `clear_selection`, `isolate_entity`, `show_all`, `start_live_view`, `stop_live_view`, `configure_live_view` |
 | `sketchup_edit` (29) | `build_live`, `create_wall`, `modify_wall`, `delete_wall`, `cut_openings`, `cut_opening`, `modify_opening`, `delete_opening`, `create_slab`, `create_roof`, `delete_roof`, `place_component`, `delete_component`, `create_primitive`, `create_dimension`, `delete_entity`, `upsert_material`, `assign_material`, `upsert_layer`, `assign_layer`, `set_entity_attribute`, `set_entity_attributes_bulk`, `batch_operations`, `undo`, `clear_model`, `new_file`, `open_file`, `save_file`, `save_as` |
-| `check` (9) | `file_check`, `file_walk`, `drawing_compare`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
+| `check` (10) | `file_check`, `file_walk`, `frame_check`, `drawing_compare`, `check_rules_list`, `check_stud_spacing`, `check_opening_clearances`, `check_framing_members`, `check_concrete_elements`, `check_masonry_elements` |
 | `library` (4) | `library_index`, `library_search`, `asset_search`, `file_import_mesh` |
 | `file_more` (7) | `file_edit`, `file_provenance`, `file_scrub`, `parse_dxf_plan`, `create_project`, `list_all_projects`, `set_active_project` |
 
@@ -35,7 +35,7 @@ A group takes the name of an `action` and its values in `args`:
 
 Wrong values are answered with what is wrong and the full description of the action. `{"action": "help", "args": {"action": "create_wall"}}` gives that description directly.
 
-`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 99 tools instead of the groups. Each of the 99 also answers to its own name when it is not listed.
+`[mcp] tools = "all"` in `saie.toml`, `SAIE_MCP_TOOLS=all` or `saie-mcp --tools all` lists all 100 tools instead of the groups. Each of the 100 also answers to its own name when it is not listed.
 
 If your AI app asks before it uses a tool, it asks once for each group. `sketchup_query` changes nothing in the model; `sketchup_edit` can change, overwrite and delete.
 
@@ -428,6 +428,31 @@ With `ignore_tags` the reply has a part `ignored`: the `tags` with the number of
 | `path` | str | *(required)* | Path to `.skp` file on disk |
 | `tolerance_mm` | float | `5.0` | Overlaps up to this depth and gaps up to this width are accepted |
 | `ignore_tags` | list[str] \| None | `None` | Tags whose objects are not reported; they still support others. `ignored` in the reply says what that hides |
+| `max_results` | int | `50` | Longest list returned; the counts are always complete |
+
+### `frame_check(path, frame_path=None, frame_tags=None, wall_tags=None, ignore_tags=None, stud_gap_mm=1300.0, tolerance_mm=50.0, frame_offset_mm=None, max_results=50)`
+Does the frame fit the building? Lays the timber or steel frame over the walls, floors and roof of the building, from one file with both or from two files, and lists:
+
+- `walls_without_frame`: a wall, or a stretch of it, with no stud, post or rail in it or within 150 mm beside it. `frame` is `none` or `partly`; `length_mm` adds up the storeys of the wall
+- `frame_outside`: parts `outside the walls`, `above the roof`, or upright `in a room, not in a wall`
+- `openings_without_header`: windows and doors that no frame part spans, within 300 mm above their top
+- `openings_with_frame_in_them`: a part that stands in an opening
+- `covered_floor_openings`: sheets or joists over a hole in the floor, or in the way on a stair
+
+**Geometry only.** It does not say whether a part is strong enough, and it uses no building code. The `check_*` tools compare sizes and distances with published tables.
+
+`compared` says what was found in both, and `walls_found_by` how the walls were recognised: by `wall_tags`, by the word wall in a tag or name, or by their shape. `not_checked` counts what could not be judged: walls that are not closed solids, hidden objects, openings in walls that have no frame at all, a building without a roof. Windows that do not cut the wall, and openings up to the top of a wall, cannot be seen. `status` is `ok` only when nothing was found and nothing was left out, otherwise `issues_found`, `partly_checked` or `nothing_checked`.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `path` | str | *(required)* | `.skp` file of the building, with the frame in it or not |
+| `frame_path` | str \| None | `None` | `.skp` file of the frame, when it has its own |
+| `frame_tags` | list[str] \| None | `None` | Tags of the frame. Needed in one file when no tag says frame, stud, LGS, joist, rafter or truss |
+| `wall_tags` | list[str] \| None | `None` | Tags of the walls |
+| `ignore_tags` | list[str] \| None | `None` | Tags that are left out, such as walls of brick or concrete that need no frame |
+| `stud_gap_mm` | float | `1300.0` | Widest distance between two studs that is not a fault. For a hall, the distance of its posts |
+| `tolerance_mm` | float | `50.0` | How far a part may stick out of the building |
+| `frame_offset_mm` | list[float] \| None | `None` | `[x, y, z]` to move the frame by, when the two files have different origins |
 | `max_results` | int | `50` | Longest list returned; the counts are always complete |
 
 ### `file_walk(path, walks=None, headroom_mm=2000.0, step_mm=260.0, width_mm=500.0, ignore_tags=None, max_results=50)`

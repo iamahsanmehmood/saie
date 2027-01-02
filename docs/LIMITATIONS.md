@@ -20,6 +20,7 @@ What SAIE cannot do today, and what to do instead. Work that is planned is in [R
 - **`file_edit` changes whole parts, not shapes.** It works on groups and components in files of SketchUp 2021 and later. It cannot push a wall longer, change loose faces, or bring in a new material, tag or component. A part with a text or dimension attached can be moved but not deleted. Do these in SketchUp.
 - **`file_check` compares closed solids.** Bodies that are not closed are not checked for overlaps, and parts of one component are not checked against each other. The reply says how many were left out.
 - **`file_walk` walks stairs and the lines that you give it.** It does not find the rooms by itself.
+- **`frame_check` compares shapes, not strength.** It sees openings only where the wall is cut, and walls only as closed solids between 40 and 700 mm thick. A wall of brick or concrete needs no frame: leave its tag out with `ignore_tags`.
 - **`check_*` compares sizes with published tables.** It does not calculate strength, and it does not replace an engineer or a building permit.
 - **`file_view` draws a clear picture, not a photo.** For that, export a `glb` and render it in another program.
 

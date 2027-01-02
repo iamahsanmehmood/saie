@@ -2278,6 +2278,51 @@ def file_walk(
 
 
 @mcp.tool()
+def frame_check(
+    path: str,
+    frame_path: str | None = None,
+    frame_tags: list[str] | None = None,
+    wall_tags: list[str] | None = None,
+    ignore_tags: list[str] | None = None,
+    stud_gap_mm: float = 1300.0,
+    tolerance_mm: float = 50.0,
+    frame_offset_mm: list[float] | None = None,
+    max_results: int = 50,
+) -> str:
+    """Does the timber or steel frame fit the building? Compare both, offline (no SketchUp).
+
+    Lists walls without a frame, frame parts outside the walls or above the roof, openings
+    without a header or with a part in them, and sheets over a stair opening. Geometry only:
+    not whether a part is strong enough. Read ``not_checked`` and ``notes`` and pass them on.
+
+    Args:
+        path: The ``.skp`` file of the building, with the frame in it or not.
+        frame_path: The ``.skp`` file of the frame, when it has its own.
+        frame_tags: Tags of the frame, when no tag says frame, stud, joist, rafter or truss.
+        wall_tags: Tags of the walls; without them found by the word wall, or by their shape.
+        ignore_tags: Tags to leave out, such as concrete walls that need no frame.
+        stud_gap_mm: Widest distance between studs; for a hall the distance of its posts.
+        tolerance_mm: How far a part may stick out.
+        frame_offset_mm: [x, y, z] to move the frame by, when the files have different origins.
+        max_results: Longest list returned; the counts are complete.
+    """
+    from su_mcp_bridge.core.frame_check import frame_check as _frame_check
+
+    result = _frame_check(
+        path,
+        frame_path,
+        frame_tags=frame_tags,
+        wall_tags=wall_tags,
+        ignore_tags=ignore_tags,
+        stud_gap_mm=stud_gap_mm,
+        tolerance_mm=tolerance_mm,
+        frame_offset_mm=frame_offset_mm,
+        max_results=max_results,
+    )
+    return json.dumps(result, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
 def file_view(
     path: str,
     view: str = "",

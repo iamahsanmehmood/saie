@@ -154,6 +154,7 @@ GROUPS: dict[str, Group] = {
             "tolerance_mm 5; ignore_tags [names]; max_results 50",
             "file_walk": "every stair: holes, walls in the way, headroom_mm 2000; ignore_tags "
             'e.g. doors; or own lines: walks [{"points": [[x, y], ...], "start_z": 0}]',
+            "frame_check": "steel or timber frame against the building; frame_path or frame_tags",
             "drawing_compare": "view top|front|back|left|right; cut_mm floor + 1200 for a plan; "
             'calibration {"points": [{"sheet": [x, y], "model": [u, v]}]} as in drawing_view',
             "check_rules_list": "the rules and their sources; system all|lgs|timber|concrete|"

@@ -83,9 +83,13 @@ class _Object:
 
 
 def _collect_objects(
-    model: Any, hidden: set[str] | None = None, ai_ids: dict[str, str] | None = None
+    model: Any,
+    hidden: set[str] | None = None,
+    ai_ids: dict[str, str] | None = None,
+    *,
+    every_part: bool = False,
 ) -> list[_Object]:
-    """The visible objects of a model.
+    """The visible objects of a model. With *every_part* each body on its own, also in components.
 
     The paths of hidden ones are added to *hidden*, and the ids that the live tools gave to
     objects to *ai_ids*, by path. A part inside such an object has the id of that object.
@@ -144,7 +148,7 @@ def _collect_objects(
         if own is not None:
             objects.append(_Object(path or "(loose geometry)", tag, [own]))
         for inst, child, child_matrix, child_tag, child_path in children(defn, matrix, tag, path):
-            if _instance_kind(inst, child) == "component":
+            if not every_part and _instance_kind(inst, child) == "component":
                 bodies = all_bodies(child, child_matrix, child_path)
                 if not bodies:
                     continue

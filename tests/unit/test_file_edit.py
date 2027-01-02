@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import openskp
@@ -262,7 +263,10 @@ def test_all_other_records_are_the_same_bytes(house):
     old, new = inside(house), inside(out)
     assert old.keys() == new.keys()
     assert [name for name in old if old[name] != new[name]] == ["model.dat"]
-    assert old["model.dat"].replace(b"P2", b"P7") == new["model.dat"]
+    # Only the name: the random ids in the file can have the same two bytes by chance
+    before, after = old["model.dat"], new["model.dat"]
+    places = [m.start() for m in re.finditer(b"P2", before)]
+    assert after in [before[:at] + b"P7" + before[at + 2 :] for at in places]
 
 
 def test_the_result_says_what_changed(house):
