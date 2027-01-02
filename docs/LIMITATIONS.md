@@ -6,6 +6,7 @@ What SAIE cannot do today, and what to do instead. Work that is planned is in [R
 
 - **Tested with SketchUp 2025 on Windows.** SketchUp 2024, SketchUp 2026 and the Mac have not been tested.
 - **SketchUp can wait for an answer in a window of its own**, for example "Purge Unused?" when it saves a model with unused parts. SAIE cannot see or close that window, so a command seems to hang. Look at SketchUp, answer it, and read the model again before you repeat the command.
+- **A dimension can be in the model and not show.** Many templates hide dimensions that are seen at a slant or are too small (in SketchUp: Model Info, Dimensions). Look at it from straight above or from the front.
 - **Openings that an older plugin cut cannot be changed or deleted.** The wall has no usable record of them. `modify_opening` says so and leaves the wall alone.
 - **An opening needs a wall that is a closed solid.** Otherwise SketchUp cannot cut it, the reply is `Boolean subtract returned nil`, and the wall stays as it was. For several openings in one wall use `cut_openings`, which cuts once.
 - **The simple live tools make simple shapes:** walls, openings, slabs, roofs and primitives. For stairs, railings, rounded walls and roofs with roof windows use `build_live`, which takes a whole `file_build` plan. Its scenes are left out, and it does not notice when a material got another colour by hand.

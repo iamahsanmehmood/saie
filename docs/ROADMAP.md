@@ -6,6 +6,8 @@ The one list of work that is planned for SAIE. What SAIE cannot do today is in [
 
 A claim about the live mode is called tested only when it is listed here.
 
+2 January 2027: all 67 live tools, with `saie livetest`. Run it again after every change to the plugin.
+
 29 December 2026: `new_file`, `open_file`, `saie new`, `saie open`, `saie sketchup stop` and `restart` with unsaved changes, with and without `discard_changes`.
 
 29 December 2026: `cut_openings` with door and window frames on walls in five directions (every frame fills its hole, measured in the saved file), `saie undo` on the command line, and `build_live` (a house with stair, railing and roof window; replacing it after it was moved, copied, changed by hand, saved and opened again).
@@ -15,12 +17,6 @@ A claim about the live mode is called tested only when it is listed here.
 ## Known faults
 
 - When the open model has unused materials or tags, SketchUp asks "Purge Unused?" as `save_file` and `save_as` save it, and the command does not answer before somebody has.
-
-## New abilities, in this order
-
-1. **Does the frame fit the building?** Compare a framing model with the walls and openings that it belongs to.
-2. **A faster `file_check`** on large models, without losing a finding.
-3. **One command for live tests** in SketchUp 2025, with a report and pictures, so that a claim about the live mode can be tried again at any time.
 
 ## Needed from OpenSKP
 

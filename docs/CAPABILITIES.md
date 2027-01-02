@@ -10,7 +10,7 @@ Every tool group with its commands, the two ways of working, and a worked exampl
                          ┌──────────────────────────────┐
 Claude Desktop / Code ──▶│                              │───▶ Offline on disk (no SketchUp):
 Cursor / Cline (MCP)     │  saie-mcp / saie CLI         │     • .skp read/build/diff/scrub/export (openskp)
-saie CLI / Python API ──▶│  99 MCP tools · 27 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
+saie CLI / Python API ──▶│  99 MCP tools · 28 CLI cmds  │     • .pdf / .dxf drawing_read (pypdf, ezdxf)
 Anthropic / Ollama    ──▶│  7 skills · 5 rule tables    │     • .skp component library index & search
                          └──────────────┬───────────────┘     • CC0 asset fetch (Poly Haven, ambientCG)
                                         │                     • Jurisdiction standards & check_* rules
@@ -143,7 +143,7 @@ saie file export wall_panel.skp --format glb
 
 ## CLI Quick Reference
 
-Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full reference in [docs/CLI_REFERENCE.md](CLI_REFERENCE.md)):
+Selected commands from the **28** `saie` subcommands (legacy alias `sb`; full reference in [docs/CLI_REFERENCE.md](CLI_REFERENCE.md)):
 
 | Command | Mode | Purpose |
 |---|---|---|
@@ -155,6 +155,7 @@ Selected commands from the **27** `saie` subcommands (legacy alias `sb`; full re
 | `saie mcp` | Offline / Live | Run the MCP server on stdio (same as `saie-mcp`) |
 | `saie ping` / `saie status` / `saie summary` / `saie scan` | Live | Bridge connectivity and scene inspection |
 | `saie capture` / `saie capture-all` / `saie render` / `saie walkthrough` | Live | Viewport captures, HQ renders, and walkthroughs |
+| `saie livetest` | Live | Try every live tool in a SketchUp of its own and write a report with pictures |
 | `saie report` / `saie clash` / `saie verify` | Live | Reports, clash detection, and entity verification |
 | `saie new` / `saie open` / `saie save` / `saie clear` / `saie project ...` | Live | Model and project lifecycle |
 | `saie house [prompt]` / `saie agent "<prompt>"` / `saie sketchup start\|stop\|restart` | Live | Template generator, Anthropic/Ollama agent, and Windows SketchUp process control |

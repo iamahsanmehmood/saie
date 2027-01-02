@@ -31,7 +31,7 @@ This document records the planned release channels, pre-flight checks, and steps
 - [ ] Lint and format clean: `ruff check src/` and `ruff format --check src/`
 - [ ] Ruby syntax clean: `find ruby_plugin/ -name "*.rb" -print0 | xargs -0 ruby -c`
 - [ ] Wheel builds and installs cleanly in a fresh venv (`python -m build`, `twine check dist/*`, `saie --help`, `saie-mcp --help`)
-- [ ] Live SketchUp 2025 smoke test: `saie ping`, wall/opening creation, live stream in browser
+- [ ] Every live tool passes in SketchUp 2025, with the plugin of this version installed: `saie livetest`. Look at the pictures in `report.html`, and keep the report
 
 ---
 

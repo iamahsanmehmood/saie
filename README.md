@@ -96,7 +96,7 @@ https://github.com/user-attachments/assets/2b38c108-3a05-417a-89bd-c0db39dc8ae9
 | **Convert** | GLB, OBJ, STL, PLY, IFC, DAE, KMZ, DXF and JSON |
 | **Work live in SketchUp 2025** | Walls, openings, roofs, clash detection and views in an open SketchUp window |
 
-It registers **99** MCP tools and **27** commands. Every one is described in [What SAIE can do, in detail](docs/CAPABILITIES.md). File reading and writing is done by [OpenSKP](https://github.com/iamahsanmehmood/openskp).
+It registers **99** MCP tools and **28** commands. Every one is described in [What SAIE can do, in detail](docs/CAPABILITIES.md). File reading and writing is done by [OpenSKP](https://github.com/iamahsanmehmood/openskp).
 
 ---
 
@@ -248,7 +248,7 @@ Full tool reference with parameters and defaults: [docs/MCP_TOOLS.md](docs/MCP_T
 | [docs/CAPABILITIES.md](docs/CAPABILITIES.md) | Everything SAIE can do, tool by tool, with a worked example |
 | [AGENTS.md](AGENTS.md) | 7-skill index and mandatory `project-intake` workflow |
 | [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) | All 99 MCP tools with parameters and defaults |
-| [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 27 `saie` / `sb` subcommands |
+| [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | All 28 `saie` / `sb` subcommands |
 | [docs/FILE_BUILD_SCHEMA.md](docs/FILE_BUILD_SCHEMA.md) | Declarative JSON geometry plan schema for `file_build` ([JSON Schema](docs/file_build_plan.schema.json)) |
 | [docs/OPTIONAL_GENERATORS.md](docs/OPTIONAL_GENERATORS.md) | Reuse ladder and optional external generator licence boundaries (Sculta, `manifold3d`, `build123d`) |
 | [evals/README.md](evals/README.md) | Offline model & intake evaluations (`lgs_wall_panel`, `single_room_house`, `intake_extension_gaps`, `intake_workshop_skp`) |
@@ -287,6 +287,9 @@ pytest tests/unit -v
 # Lint and format check (matches CI)
 ruff check src/
 ruff format --check src/
+
+# Every live tool in a real SketchUp 2025, with a report (close SketchUp first)
+saie livetest
 
 # Live integration tests (requires SketchUp 2025 running with plugin loaded)
 pytest tests/integration/test_bridge.py -v

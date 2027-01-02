@@ -21,6 +21,7 @@ Usage:
     sb new                             Create a new file
     sb open <path>                     Open a .skp file
     sb model-info                      Get model metadata
+    sb livetest                        Try every live tool in a SketchUp of its own
     sb project create|list|open|info   Project management
     sb file info|tree|inspect|quantities|export|provenance|compare|edit|scrub|build|import-mesh|view ...
                                        Offline .skp file mode (works without SketchUp)
@@ -439,6 +440,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_su.add_argument("action", choices=["start", "stop", "restart"])
     p_su.add_argument("--file", "-f", default="", help=".skp file to open on start")
     p_su.add_argument("--discard-changes", action="store_true", help=f"stop, restart: {discard}")
+
+    # live test
+    p_live = sub.add_parser(
+        "livetest", help="Try every live tool in a SketchUp of its own, with a report"
+    )
+    p_live.add_argument(
+        "--out", default="", help="Folder for the report (default: livetest_<date>)"
+    )
+    p_live.add_argument(
+        "--version", choices=["2025", "2026"], help="Only this SketchUp (default: all installed)"
+    )
+    p_live.add_argument("--keep-open", action="store_true", help="Leave SketchUp open at the end")
+    p_live.add_argument("--json", action="store_true", help="Output raw JSON")
 
     # house
     p_house = sub.add_parser("house", help="Generate a house from a prompt or config")
@@ -1565,6 +1579,52 @@ def cmd_sketchup(args):
         print(f"Close: {closed.get('status', '?')}")
         say_when_not_ready()
         print(f"Restarted: {result.get('restarted', False)}")
+
+
+def cmd_livetest(args):
+    """Try every live tool in a real SketchUp. Exit code 1 when anything did not pass."""
+    from su_mcp_bridge.core.lifecycle import SketchUpNotFound, installed_sketchup
+    from su_mcp_bridge.core.live_test import VERSIONS, SketchUpIsOpen, live_test
+
+    out = pathlib.Path(args.out or time.strftime("livetest_%Y%m%d_%H%M%S"))
+    wanted = [args.version] if args.version else [v for v in VERSIONS if installed_sketchup(v)]
+    if not wanted:
+        print(f"ERROR: No SketchUp {' or '.join(VERSIONS)} is installed.", file=sys.stderr)
+        sys.exit(1)
+    done = []
+    for version in wanted:
+        folder = out if len(wanted) == 1 else out / version
+        note = f"SketchUp {version} opens now and closes again. Please do not use it meanwhile."
+        try:
+            done.append(
+                live_test(
+                    folder,
+                    version,
+                    keep_open=args.keep_open,
+                    on_start=lambda note=note: args.json or print(note, flush=True),
+                )
+            )
+        except (SketchUpNotFound, SketchUpIsOpen, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+    not_tested = [v for v in VERSIONS if v not in wanted]
+    if args.json:
+        _print_json({"runs": done, "not_tested": not_tested})
+    else:
+        for result in done:
+            for step in result["results"]:
+                print(f"  {step['status']:8} {step['title']}: {step['detail']}")
+            for question in result["questions"]:
+                print(f"SketchUp asked: {question}")
+            if result["tools_missed"]:
+                print(f"Live tools that were not tried: {', '.join(result['tools_missed'])}")
+            print(f"Plugin:  {result['plugin']}")
+            print(f"Result:  {'passed' if result['passed'] else 'NOT PASSED'}")
+            print(f"Report:  {result['report']}")
+        for version in not_tested:
+            print(f"SketchUp {version} was not tested.")
+    if not all(result["passed"] for result in done):
+        sys.exit(1)
 
 
 def cmd_undo(_args):
@@ -2700,6 +2760,7 @@ DISPATCH = {
     "walkthrough": cmd_walkthrough,
     "render": cmd_render,
     "sketchup": cmd_sketchup,
+    "livetest": cmd_livetest,
     "undo": cmd_undo,
     "house": cmd_house,
     "file": cmd_file,
