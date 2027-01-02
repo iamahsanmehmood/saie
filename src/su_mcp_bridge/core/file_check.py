@@ -21,6 +21,7 @@ object are not checked against each other: a tap may well stick into its basin.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -58,12 +59,24 @@ _HOVER_CARRIED = 0.2
 _THIN_LEAST_MM = 0.2
 # Screws, nails and wires go through other parts on purpose: slim in two directions
 _FASTENER_MM = 15.0
+_NOT_MADE = object()
+
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """np.cross for rows of three numbers. It is called very often, for only a few rows."""
+    a0, a1, a2 = a[..., 0], a[..., 1], a[..., 2]
+    b0, b1, b2 = b[..., 0], b[..., 1], b[..., 2]
+    result = np.empty(np.broadcast_shapes(a.shape, b.shape))
+    result[..., 0] = a1 * b2 - a2 * b1
+    result[..., 1] = a2 * b0 - a0 * b2
+    result[..., 2] = a0 * b1 - a1 * b0
+    return result
 
 
 class _Body:
     """The triangles of one placed definition, in model millimetres."""
 
-    __slots__ = ("tris", "low", "high", "lo", "hi", "closed")
+    __slots__ = ("tris", "low", "high", "lo", "hi", "closed", "cuts", "_faces")
 
     def __init__(self, tris: np.ndarray, closed: bool) -> None:
         self.tris = tris
@@ -71,6 +84,51 @@ class _Body:
         points = tris.reshape(-1, 3)
         self.lo, self.hi = points.min(0), points.max(0)
         self.closed = closed
+        self.cuts: dict[float, _Cut] = {}
+        self._faces: tuple[np.ndarray, ...] | None = None
+
+    def faces(self) -> tuple[np.ndarray, ...]:
+        """Of every triangle the first corner, two edges, the direction it faces and its length."""
+        if self._faces is None:
+            a = self.tris[:, 0]
+            u, v = self.tris[:, 1] - a, self.tris[:, 2] - a
+            normal = _cross(u, v)
+            self._faces = a, u, v, normal, np.linalg.norm(normal, axis=1)
+        return self._faces
+
+
+class _Cut:
+    """Where a body crosses one height. Kept, because its neighbours ask for the same heights."""
+
+    __slots__ = ("outline", "low", "high", "lo", "hi", "_shape")
+
+    def __init__(self, outline: np.ndarray) -> None:
+        self.outline = outline
+        self._shape: Any = _NOT_MADE
+        if len(outline):
+            self.low, self.high = outline.min(1), outline.max(1)
+            self.lo, self.hi = self.low.min(0), self.high.max(0)
+
+    def in_box(self, lo: np.ndarray, hi: np.ndarray) -> bool | None:
+        """True when the box is inside the body, False when outside, None when a line crosses it."""
+        if ((self.low < hi) & (self.high > lo)).all(1).any():
+            return None
+        x, y = (lo + hi) / 2
+        return _is_inside(self.outline, x, y)
+
+    def shape(self) -> Any:
+        """The whole cross-section, as a shapely geometry or None."""
+        import shapely
+
+        if self._shape is _NOT_MADE:
+            lines = shapely.union_all(shapely.linestrings(self.outline))
+            inside = []
+            for face in shapely.get_parts(shapely.polygonize(shapely.get_parts(lines))):
+                point = shapely.point_on_surface(face)
+                if _is_inside(self.outline, point.x, point.y):
+                    inside.append(face)
+            self._shape = shapely.union_all(inside) if inside else None
+        return self._shape
 
 
 class _Object:
@@ -183,25 +241,36 @@ def _is_inside(outline: np.ndarray, x: float, y: float) -> bool:
     return bool((crossing > x).sum() % 2)
 
 
+def _cut(body: _Body, z: float) -> _Cut:
+    cut = body.cuts.get(z)
+    if cut is None:
+        cut = body.cuts[z] = _Cut(_outline(body, z))
+    return cut
+
+
 def _section(body: _Body, z: float, lo: np.ndarray, hi: np.ndarray) -> Any:
     """The cross-section of a closed body at *z* inside a box, as a shapely geometry or None."""
     import shapely
 
-    outline = _outline(body, z)
-    if not len(outline):
+    cut = _cut(body, z)
+    if not len(cut.outline):
         return None
-    low, high = outline.min(1), outline.max(1)
-    if not ((low < hi[:2]) & (high > lo[:2])).all(1).any():
-        # No line in the box: all of it is inside the body, or nothing
-        x, y = (lo[:2] + hi[:2]) / 2
-        return shapely.box(*lo[:2], *hi[:2]) if _is_inside(outline, x, y) else None
-    lines = shapely.union_all(shapely.linestrings(outline))
-    inside = []
-    for face in shapely.get_parts(shapely.polygonize(shapely.get_parts(lines))):
-        point = shapely.point_on_surface(face)
-        if _is_inside(outline, point.x, point.y):
-            inside.append(face)
-    return shapely.union_all(inside) if inside else None
+    inside = cut.in_box(lo[:2], hi[:2])
+    if inside is None:
+        return cut.shape()
+    # No line in the box: all of it is inside the body, or nothing
+    return shapely.box(*lo[:2], *hi[:2]) if inside else None
+
+
+def _apart(p: _Body, q: _Body, z: float, lo: np.ndarray, hi: np.ndarray) -> bool:
+    """Whether two bodies surely share nothing at a height, seen without making their shapes."""
+    a, b = _cut(p, z), _cut(q, z)
+    if not len(a.outline) or not len(b.outline):
+        return True
+    lo, hi = np.maximum(np.maximum(a.lo, b.lo), lo[:2]), np.minimum(np.minimum(a.hi, b.hi), hi[:2])
+    if (lo >= hi).any():
+        return True
+    return a.in_box(lo, hi) is False or b.in_box(lo, hi) is False
 
 
 def _cut_to_box(tris: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
@@ -228,59 +297,76 @@ def _cut_to_box(tris: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
     return np.concatenate(corners)
 
 
-def _way_out(body: _Body, point: np.ndarray, ways: np.ndarray, reach: float) -> np.ndarray:
-    """How far a body goes on from a point inside it along each direction, inf when far.
+class _WayOut:
+    """How far a body goes on from a point inside it along a direction, inf when far.
 
     Up to a face square to the direction, the distance along the line. A face at an angle goes on
     beside the line, so there it is the farthest corner within *reach* that counts.
     """
-    a, u, v = body.tris[:, 0], body.tris[:, 1] - body.tris[:, 0], body.tris[:, 2] - body.tris[:, 0]
-    normal, out = np.cross(u, v), point - a
-    side, size = np.cross(out, u), np.linalg.norm(normal, axis=1)
-    result = np.full(len(ways), np.inf)
-    corners: np.ndarray | None = None
-    for n, way in enumerate(ways):
-        facing = -(normal @ way)
+
+    def __init__(self, body: _Body, point: np.ndarray, reach: float) -> None:
+        self.body, self.point, self.reach = body, point, reach
+        a, u, self.v, self.normal, self.size = body.faces()
+        self.out = point - a
+        self.side, self.above = _cross(self.out, u), (self.out * self.normal).sum(1)
+        self.corners: np.ndarray | None = None
+
+    def along(self, way: np.ndarray) -> float:
+        facing = -(self.normal @ way)
         with np.errstate(divide="ignore", invalid="ignore"):
-            t = (out * normal).sum(1) / facing
+            t = self.above / facing
             # The crossing in shares of both edges, with a little more, so none slips between two
-            first = (out * np.cross(way, v)).sum(1) / facing
-            second = (side @ way) / facing
+            first = (self.out * _cross(way, self.v)).sum(1) / facing
+            second = (self.side @ way) / facing
             hit = (t > 0) & (first >= -1e-9) & (second >= -1e-9) & (first + second <= 1 + 1e-9)
         if not hit.any():
-            continue
+            return float("inf")
         nearest = t[hit].min()
-        if (np.abs(facing[hit]) > 0.999 * size[hit])[t[hit] <= nearest + 1e-3].any():
-            result[n] = nearest
-            continue
-        if corners is None:
-            corners = _cut_to_box(body.tris, point - reach, point + reach) - point
-        along = corners @ way
-        if len(along):
+        if (np.abs(facing[hit]) > 0.999 * self.size[hit])[t[hit] <= nearest + 1e-3].any():
+            return float(nearest)
+        point, reach = self.point, self.reach
+        if self.corners is None:
+            self.corners = _cut_to_box(self.body.tris, point - reach, point + reach) - point
+        far = self.corners @ way
+        if len(far):
             # Cut off by a side of the box that faces this way: the body goes on behind it
-            cut = corners[along >= along.max() - 1e-6] * np.sign(way) >= reach - 1e-6
+            cut = self.corners[far >= far.max() - 1e-6] * np.sign(way) >= reach - 1e-6
             if not (cut & (np.abs(way) > 1e-3)).any():
-                result[n] = along.max()
-    return result
+                return float(far.max())
+        return float("inf")
 
 
-def _distance_to_clear(p: _Body, q: _Body, point: np.ndarray, tol: float) -> float:
-    """How far one body has to move to be clear of the other around a point where both are."""
+def _distance_to_clear(
+    p: _Body, q: _Body, point: np.ndarray, tol: float, enough: float = 0.0
+) -> float:
+    """How far one body has to move to be clear of the other around a point where both are.
+
+    Stops at the first way that is not longer than *enough*: then the shortest is not either.
+    """
     ways = [np.array([[0.0, 0.0, 1.0]])]
     reach = 3 * tol
-    for tris in (p.tris, q.tris):
-        near = tris[((tris.min(1) <= point + reach) & (tris.max(1) >= point - reach)).all(1)]
-        normal = np.cross(near[:, 1] - near[:, 0], near[:, 2] - near[:, 0])
-        length = np.linalg.norm(normal, axis=1)
+    for body in (p, q):
+        tris, (*_rest, normal, length) = body.tris, body.faces()
+        near = ((tris.min(1) <= point + reach) & (tris.max(1) >= point - reach)).all(1)
+        normal, length = normal[near], length[near]
         order = np.argsort(-length)[:200]
         order = order[length[order] > 1e-6]
         ways.append(normal[order] / length[order, None])
     directions = np.concatenate(ways).round(4)
     first = directions[np.arange(len(directions)), np.abs(directions).argmax(1)]
-    directions = np.unique(directions * np.sign(first)[:, None], axis=0)  # there or back is one
-    there_p, there_q = (_way_out(x, point, directions, reach) for x in (p, q))
-    back_p, back_q = (_way_out(x, point, -directions, reach) for x in (p, q))
-    return float(np.minimum(there_p + back_q, there_q + back_p).min())
+    directions = directions * np.sign(first)[:, None]  # there or back is one
+    out_p, out_q = _WayOut(p, point, reach), _WayOut(q, point, reach)
+    shortest = float("inf")
+    # Large faces first: across them a thin part is soon clear
+    for x, y, z in dict.fromkeys(map(tuple, (directions + 0.0).tolist())):
+        way = np.array([x, y, z])
+        for one, other in ((out_p, out_q), (out_q, out_p)):
+            there = one.along(way)
+            if there < shortest:
+                shortest = min(shortest, there + other.along(-way))
+        if shortest <= enough:
+            break
+    return shortest
 
 
 def _is_fastener(body: _Body) -> bool:
@@ -288,6 +374,33 @@ def _is_fastener(body: _Body) -> bool:
     points = points - points.mean(0)
     axes = np.linalg.eigh(points.T @ points)[1]
     return bool(np.sort(np.ptp(points @ axes, axis=0))[1] <= _FASTENER_MM)
+
+
+class _Places:
+    """Where to measure how deep a common part is. Without any when it is too thin to count."""
+
+    def __init__(self, part: Any) -> None:
+        import shapely
+
+        # Not only the widest place: in an angle that is its corner, where no way leads out
+        pieces = shapely.get_parts(shapely.delaunay_triangles(part))
+        middles = shapely.centroid(pieces[np.argsort(-shapely.area(pieces))][:3])
+        self.part = part
+        self.middles = [m.coords[0] for m in middles if part.contains(m)]
+        self._widest: list[Any] | None = None
+
+    def __iter__(self) -> Iterator[Any]:
+        yield from self.middles
+        yield from self.widest()
+
+    def widest(self) -> list[Any]:
+        """The middle of the largest circle in the part. Slow to find, so only when needed."""
+        import shapely
+
+        if self._widest is None:
+            circle = shapely.maximum_inscribed_circle(self.part)
+            self._widest = [circle.coords[0]] if 2 * circle.length >= _THIN_LEAST_MM else []
+        return self._widest
 
 
 def _goes_through(
@@ -307,19 +420,23 @@ def _goes_through(
     if not (p_out and q_out) or _is_fastener(p) or _is_fastener(q):
         return 0.0
     deepest = 0.0
+    known: dict[bytes, _Places] = {}  # an upright part has the same shape at every height
     for z, common, _of_p, _of_q in sections:
         parts = shapely.get_parts(common)
         for part in parts[np.argsort(-shapely.area(parts))][:6]:
-            circle = shapely.maximum_inscribed_circle(part)
-            if 2 * circle.length < _THIN_LEAST_MM:
-                continue
-            # Not only the widest place: in an angle that is its corner, where no way leads out
-            pieces = shapely.get_parts(shapely.delaunay_triangles(part))
-            middles = shapely.centroid(pieces[np.argsort(-shapely.area(pieces))][:3])
-            places = [circle.coords[0]] + [m.coords[0] for m in middles if part.contains(m)]
-            depth = min(_distance_to_clear(p, q, np.array([*xy, z]), tol) for xy in places)
-            if np.isfinite(depth):
-                deepest = max(deepest, depth)
+            shape = part.wkb
+            places = known.get(shape)
+            if places is None:
+                places = known[shape] = _Places(part)
+            # The least of all places counts. At or below this one the part changes nothing
+            least = max(deepest, tol)
+            depth = float("inf")
+            for xy in places:
+                depth = min(depth, _distance_to_clear(p, q, np.array([*xy, z]), tol, least))
+                if depth <= least:
+                    break
+            if least < depth < float("inf") and places.widest():
+                deepest = depth
     return deepest if deepest > tol + 0.01 else 0.0
 
 
@@ -329,7 +446,7 @@ def _surface_heights(body: _Body, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
     tris = tris[((tris.min(1) <= hi) & (tris.max(1) >= lo)).all(1)]
     if not len(tris):
         return np.empty(0)
-    normal = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    normal = _cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     low, high = tris[:, :, 2].min(1), tris[:, :, 2].max(1)
     level = np.abs(normal[:, 2]) > 1e-6 * np.linalg.norm(normal, axis=1)
     n, corner = normal[level], tris[level, 0]
@@ -352,6 +469,8 @@ def _common_sections(
     for share in (0.5, 0.15, 0.85):
         z = float(lo[2] + share * (hi[2] - lo[2]))
         z += min(0.0137, 0.1 * (hi[2] - lo[2]))  # beside faces at a round height
+        if _apart(p, q, z, lo, hi):
+            continue
         small, large = sorted((p, q), key=lambda x: len(x.tris))
         first = _section(small, z, lo, hi)
         second = _section(large, z, lo, hi) if first is not None else None
@@ -434,7 +553,7 @@ def _edge_points(tris: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray
 
 def _any_point_on(points: np.ndarray, tris: np.ndarray, tol: float) -> bool:
     """Whether a point lies within *tol* of a triangle."""
-    normal = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    normal = _cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     length = np.linalg.norm(normal, axis=1)
     tris, normal = tris[length > 1e-6], normal[length > 1e-6] / length[length > 1e-6][:, None]
     if not len(tris) or not len(points):
@@ -448,7 +567,7 @@ def _any_point_on(points: np.ndarray, tris: np.ndarray, tol: float) -> bool:
         for i in range(3):
             corner = tris[cols, i]
             edge = tris[cols, (i + 1) % 3] - corner
-            inward = np.cross(normal[cols], edge)
+            inward = _cross(normal[cols], edge)
             inward /= np.linalg.norm(edge, axis=1)[:, None] + 1e-12
             inside &= ((p[rows] - corner) * inward).sum(1) >= -tol
         if inside.any():
@@ -537,7 +656,7 @@ def _hovering(objects: list[_Object], tol: float) -> list[dict[str, Any]]:
         if item.hi[2] - item.lo[2] < _HOVER_HEIGHT_MM:
             continue
         tris = np.concatenate([b.tris for b in item.bodies])
-        cross = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+        cross = _cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
         middle = (item.lo + item.hi) / 2
         volume = abs(((tris[:, 0] - middle) * cross).sum()) / 6e9
         if volume < _HOVER_VOLUME_M3:
