@@ -222,7 +222,8 @@ module SUMCPBridge
             "type"  => type,
             "bounds" => {
               "min" => eb.min.to_a, "max" => eb.max.to_a,
-              "width" => eb.width, "depth" => eb.depth, "height" => eb.height
+              # SketchUp calls the size along Y "height" and along Z "depth"
+              "width" => eb.width, "depth" => eb.height, "height" => eb.depth
             }
           }
         end
