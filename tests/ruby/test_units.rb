@@ -333,5 +333,36 @@ check 'and nothing ran', ran, []
 check 'the right package is served', send.call('protocol_version' => ours)['result'], { 'ok' => true }
 check 'and it ran once', ran.size, 1
 
+# --- Depth is along Y and height is up, although SketchUp names them the other way ---
+load File.join(ops, 'query.rb')
+Box = Struct.new(:min, :max) do
+  def width = max.to_a[0] - min.to_a[0]
+  def height = max.to_a[1] - min.to_a[1]
+  def depth = max.to_a[2] - min.to_a[2]
+end
+Named = Struct.new(:name) { def display_name = name }
+Wall = Struct.new(:bounds) do
+  def get_attribute(_dictionary, key) = { 'ai_id' => 'W1', 'type' => 'wall' }[key]
+  def valid? = true
+  def layer = Named.new('Walls')
+end
+House = Struct.new(:active_view, :bounds, :active_entities) do
+  def title = 'House'
+  def modified? = false
+  def entities = active_entities
+  def layers = [Named.new('Walls')]
+  def materials = []
+end
+# A wall 4000 long, 200 thick and 2700 high
+box = Box.new(Geom::Point3d.new(0, 0, 0), Geom::Point3d.new(4000, 200, 2700))
+house = House.new(model.active_view, box, [Wall.new(box)])
+Sketchup.define_singleton_method(:active_model) { house }
+size = ->(bounds, suffix = '') { %w[width depth height].map { |k| bounds[k + suffix] } }
+SUMCPBridge::Spec.define_singleton_method(:read) { |*_| nil }
+check 'scene_summary', size.call(SUMCPBridge::Ops::Query.scene_summary({})['bounds'], '_in'), [4000, 200, 2700]
+check 'export_json', size.call(SUMCPBridge::Ops::Query.export_json({})['entities'][0]['bounds']), [4000, 200, 2700]
+seen = SUMCPBridge::Ops::Capture._build_scene_at_view(house, box, 'iso', 800, 600)
+check 'capture', size.call(seen['visible_entities'][0]['bounds']), [4000, 200, 2700]
+
 puts $failed.zero? ? 'All plugin checks passed.' : "#{$failed} failed"
 exit($failed.zero? ? 0 : 1)

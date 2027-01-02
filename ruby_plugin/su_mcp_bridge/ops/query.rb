@@ -4,6 +4,8 @@ require_relative '../undo'
 
 module SUMCPBridge
   module Ops
+    # SketchUp's BoundingBox names the size along Y "height" and along Z "depth".
+    # The replies use the everyday words: depth is along Y, height is up.
     module Query
       # =====================================================================
       # export_json — walks the model and returns a BuildingJSON-shaped state.
@@ -30,7 +32,7 @@ module SUMCPBridge
             "layer" => (ent.respond_to?(:layer) && ent.layer ? ent.layer.name : nil),
             "bounds" => {
               "min" => bb.min.to_a, "max" => bb.max.to_a,
-              "width" => bb.width, "depth" => bb.depth, "height" => bb.height
+              "width" => bb.width, "depth" => bb.height, "height" => bb.depth
             },
             "volume" => begin; ent.respond_to?(:volume) ? ent.volume : 0; rescue; 0; end,
             "valid_solid" => begin; ent.respond_to?(:manifold?) ? ent.manifold? : false; rescue; false; end
@@ -227,7 +229,7 @@ module SUMCPBridge
           "modified" => model.modified?,
           "bounds" => {
             "min_in" => bb.min.to_a, "max_in" => bb.max.to_a,
-            "width_in" => bb.width, "depth_in" => bb.depth, "height_in" => bb.height
+            "width_in" => bb.width, "depth_in" => bb.height, "height_in" => bb.depth
           },
           "ai_entity_counts" => type_counts,
           "ai_entity_total"  => type_counts.values.sum,

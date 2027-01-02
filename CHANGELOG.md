@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - Unreleased
 
+### Fixed — Depth and Height of the Open Model
+- **`scene_summary`, `export_model_json` and the data of a capture gave depth and height the wrong way round.** A wall 2700 mm high and 200 mm thick was reported as 2700 deep and 200 high, because SketchUp uses these two words for the other axis. Depth is now along Y and height is up. Only these replies were wrong, not the models.
+
 ### Added — `file_edit` Changes Parts of an Existing File
 - **Move, turn, rename, repaint, retag or delete parts of a `.skp` into a new file**, without SketchUp: `saie file edit house.skp new.skp edits.json`, or `file_edit`. The original is never changed.
 - **Everything else stays as it was**, also what SAIE cannot read, such as styles and shadows: only the records of the named parts are changed. The new file is kept only when a comparison finds the wanted changes in it and no others.
