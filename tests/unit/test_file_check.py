@@ -6,8 +6,11 @@ import json
 import pathlib
 from typing import Any
 
+import numpy as np
 import pytest
+import shapely
 
+from su_mcp_bridge.core import file_check as module
 from su_mcp_bridge.core.file_check import file_check
 from su_mcp_bridge.core.file_mode import file_build
 
@@ -466,3 +469,54 @@ def test_two_equal_angles_in_the_same_place(tmp_path: pathlib.Path):
         **{"track 2": {"translation": [2900, 0, 0]}},
     )
     assert file_check(path)["clashes"] == []
+
+
+def _count_calls(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str) -> list[int]:
+    calls, real = [0], getattr(owner, name)
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls[0] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
+def test_a_body_is_cut_once_at_each_height(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    """Forty posts of one height beside one wall ask for the same three cuts of it."""
+    wall = [[0, 0], [20000, 0], [20000, 5000], [19900, 5000], [19900, 100], [0, 100]]
+    posts = [_box(400 * n, 2000, 0, 400 * n + 90, 2090, 2700) for n in range(40)]
+    objects = {"wall": [{"type": "extrude", "points": wall, "height": 2700}]}
+    path = _model(tmp_path, objects | {f"post {n}": [post] for n, post in enumerate(posts)})
+    calls = _count_calls(monkeypatch, module, "_outline")
+    shapes = _count_calls(monkeypatch, shapely, "polygonize")
+    assert file_check(path)["clash_count"] == 0
+    assert calls[0] <= 3 * 41  # was 480
+    assert shapes[0] == 0  # nothing is near enough for an exact comparison
+
+
+def test_thin_steel_within_the_tolerance_is_soon_done(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A stud in its rail, 0.6 mm into it: the first way out is short enough."""
+    stud = [[0, 0], [40, 0], [40, 1.2], [1.2, 1.2], [1.2, 88.8], [40, 88.8], [40, 90], [0, 90]]
+    rail = [[-0.6, -3], [90.6, -3], [90.6, 40], [89.4, 40], [89.4, 0], [0.6, 0], [0.6, 40]]
+    rail = [[0, y, z] for y, z in [*rail, [-0.6, 40]]]
+    path = _model(
+        tmp_path,
+        {
+            "stud": [{"type": "extrude", "points": stud, "height": 2700}],
+            "rail": [{"type": "extrude", "points": rail, "vector": [3000, 0, 0]}],
+        },
+        stud={"translation": [1000, 0, 0]},
+    )
+    circles = _count_calls(monkeypatch, shapely, "maximum_inscribed_circle")
+    result = file_check(path)
+    assert result["clash_count"] == result["floating_count"] == 0
+    assert circles[0] == 0  # was 6
+
+
+def test_cross_products_are_those_of_numpy():
+    numbers = np.random.default_rng(1).normal(size=(2, 500, 3)) * 1e4
+    assert (module._cross(*numbers) == np.cross(*numbers)).all()
+    assert (module._cross(numbers[0, 0], numbers[1]) == np.cross(numbers[0, 0], numbers[1])).all()
