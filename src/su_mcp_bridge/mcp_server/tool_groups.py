@@ -130,7 +130,7 @@ GROUPS: dict[str, Group] = {
             "cylinder|cone {radius_mm, height_mm}, sphere {radius_mm}; position_mm [x, y, z]",
             "create_dimension": "points [x, y, z]; offset_vector: how far the line stands off",
             "delete_entity": "anything with an ai_id",
-            "upsert_material": 'color_hex "RRGGBB" without #; alpha 0-1',
+            "upsert_material": 'color_hex "RRGGBB"; alpha 0-1',
             "assign_material": "target_ids [ai_id]",
             "upsert_layer": "a tag; color [r, g, b]",
             "assign_layer": "target_ids [ai_id]",

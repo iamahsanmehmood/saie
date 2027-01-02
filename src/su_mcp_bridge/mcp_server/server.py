@@ -701,7 +701,7 @@ def upsert_material(
 
     Args:
         id: Material identifier (e.g. "MAT_BRICK")
-        color_hex: Color as "RRGGBB" hex string (no # prefix)
+        color_hex: Color as "RRGGBB" hex string
         alpha: Opacity 0.0-1.0 (default 1.0)
     """
     result = _call(

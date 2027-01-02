@@ -151,7 +151,7 @@ def generate_model_report(
     # Material Usage
     mat_usage: dict[str, int] = {}
     for e in entities:
-        mat = e.get("material", "None")
+        mat = e.get("material") or "None"
         mat_usage[mat] = mat_usage.get(mat, 0) + 1
     if mat_usage:
         lines.append("## Material Usage")
@@ -165,7 +165,7 @@ def generate_model_report(
     # Layer Summary
     layer_usage: dict[str, int] = {}
     for e in entities:
-        layer = e.get("layer", "Default")
+        layer = e.get("layer") or "Default"
         layer_usage[layer] = layer_usage.get(layer, 0) + 1
     if layer_usage:
         lines.append("## Layer Summary")

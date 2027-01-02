@@ -328,10 +328,10 @@ Required: `ai_id`.
 | Param       | Type   | Required | Notes |
 |-------------|--------|----------|-------|
 | `id`        | string | yes      | Material ai_id; also used as SketchUp material name. |
-| `color_hex` | string | yes      | `"RRGGBB"` (no leading `#`). |
+| `color_hex` | string | yes      | `"RRGGBB"`, a leading `#` is accepted. |
 | `alpha`     | number | no (1.0) | 0..1. |
 
-**Errors:** `"id is required"`, `"color_hex is required"`.
+**Errors:** `"id is required"`, `"color_hex is required"`, or that `color_hex` is not six hex digits.
 **Result:** `{ id, status: "upserted", rgb: [r, g, b] }`.
 
 #### `ops.material.assign`
