@@ -130,7 +130,7 @@ def test_tool_counts_in_the_other_documents():
         assert found, f"{path} gives no number of tools"
         assert {int(n) for n in found} == {len(names)}, path
 
-    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_")
+    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_", "frame_")
     text = (REPO_ROOT / "smithery.yaml").read_text(encoding="utf-8")
     offline = re.search(r"including (\d+) offline", text)
     assert offline is not None
@@ -147,7 +147,7 @@ def test_tool_counts_in_the_other_documents():
 def test_agents_md_names_every_tool_for_files():
     """An agent that reads only AGENTS.md has to learn about all of them."""
     text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_")
+    on_files = ("file_", "drawing_", "library_", "asset_", "standards_", "check_", "frame_")
     missing = [n for n in _registered_tool_names() if n.startswith(on_files) and n not in text]
     assert missing == []
 

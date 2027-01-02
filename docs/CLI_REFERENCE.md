@@ -181,6 +181,9 @@ Use `--output <path>` (`-o`) or `--output-dir <dir>` (`-d`) to override the outp
 ### `saie file provenance <path> [--json]`
 Print OpenSKP's provenance report (format, SketchUp save version, file GUID, stored timestamps, embedded paths, geolocation, and plugin attribute dictionaries).
 
+### `saie file frame <building> [<frame>] [--frame-tag <tag>] [--wall-tag <tag>] [--ignore-tag <tag>] [--stud-gap-mm 1300] [--tolerance-mm 50] [--frame-offset-mm X Y Z] [--max-results 50] [--json]`
+Does the timber or steel frame fit the building? Lists walls without a frame, frame parts outside the walls or above the roof, openings without a header or with a part in them, and sheets over a stair opening. Leave out `<frame>` when both are in one file. Geometry only, no strength. Same check as [`frame_check`](MCP_TOOLS.md).
+
 ### `saie file check <path> [--tolerance-mm 5] [--ignore-tag <tag>] [--max-results 50] [--json]`
 Find objects that overlap, objects that float and walls that hover, in a saved file. `--ignore-tag` can be repeated; the result then says how many objects have that tag and how many findings were left out, and the status is not `ok` when there were any.
 
