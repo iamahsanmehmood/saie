@@ -118,6 +118,15 @@ Delete all entities and reset the `ai_id` cache (`ops.clear_model`). One undo st
 ### `saie sketchup <start|stop|restart> [--file <path>] [--discard-changes]`
 Start, stop, or restart SketchUp (`core/lifecycle.py`). **Windows-only** (uses `winreg` to locate SketchUp).
 
+### `saie livetest [--out <folder>] [--version 2025|2026] [--keep-open] [--json]`
+Try every live tool in a real SketchUp and write `report.html`, with pictures, and `report.json`. Close SketchUp first: the command starts one of its own, makes a new empty model in it and closes it at the end, and it does not start while another SketchUp is open. It takes about two minutes.
+
+- Uses every installed SketchUp of 2025 and 2026, and says which one was not tested. `--version` chooses one.
+- Tests the plugin that is installed in SketchUp. The report says whether that is the one in the source folder.
+- When SketchUp asks a question, such as "Purge Unused?", it is answered with No and named in the report (Windows only).
+- Exit code 1 when a step failed or was not run, or when a live tool has no step.
+- The folder is `livetest_<date>` when `--out` is not given.
+
 ### `saie undo`
 Undo the last operation in SketchUp via the declarative `ops.undo` JSON-RPC handler (`Sketchup.undo`).
 

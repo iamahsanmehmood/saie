@@ -67,9 +67,14 @@ pytest tests/unit/core/test_geometry.py -v
 ruff check src/
 ruff format --check src/
 
+# Every live tool in a real SketchUp 2025, with a report (close SketchUp first)
+saie livetest
+
 # Integration tests (requires SketchUp 2025 running with the plugin loaded)
 pytest tests/integration/test_bridge.py -v
 ```
+
+`saie livetest` uses the plugin that is installed in SketchUp, so install the changed one first. A new live tool needs a step in `src/su_mcp_bridge/core/live_test.py`; a unit test checks that every live tool has one.
 
 ---
 
@@ -96,7 +101,7 @@ saie/
 │       ├── transport/           # WebSocket client
 │       ├── mcp_server/          # MCP server (99 tools, skill prompts & resources)
 │       ├── api_agent/           # Anthropic + Ollama agents
-│       ├── cli/                 # saie / sb CLI (27 subcommands)
+│       ├── cli/                 # saie / sb CLI (28 subcommands)
 │       ├── parser/              # DXF parser
 │       └── tools/               # Tool definition registry
 ├── skills/                      # Domain knowledge skills (project-intake, sketchup-modelling, reading-drawings, construction-basics, construction-systems, lgs-framing, takeoff-and-quantities)

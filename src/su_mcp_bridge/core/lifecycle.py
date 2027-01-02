@@ -49,20 +49,25 @@ def _registry_folders(version: str) -> list[Path]:
     return found
 
 
-def _places() -> list[Path]:
+def _places(versions: tuple[str, ...] = _VERSIONS) -> list[Path]:
     """Every path where SketchUp.exe can be, in the order in which they are looked at."""
     roots = [
         os.environ.get("PROGRAMFILES") or r"C:\Program Files",
         os.environ.get("PROGRAMFILES(X86)") or r"C:\Program Files (x86)",
     ]
     places = []
-    for version in _VERSIONS:
+    for version in versions:
         folders = _registry_folders(version)
         folders += [Path(root) / "SketchUp" / f"SketchUp {version}" for root in roots]
         for folder in folders:
             # SketchUp 2025 is one folder deeper than the versions before it
             places += [folder / "SketchUp" / "SketchUp.exe", folder / "SketchUp.exe"]
     return list(dict.fromkeys(places))
+
+
+def installed_sketchup(version: str) -> Path | None:
+    """SketchUp.exe of one version, or None when that version is not installed."""
+    return next((place for place in _places((version,)) if place.is_file()), None)
 
 
 def find_sketchup_exe() -> Path:
